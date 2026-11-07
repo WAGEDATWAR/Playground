@@ -14,7 +14,7 @@ use crate::component::ComponentRegistry;
 use crate::ids::{ComponentName, Tag, TemplateId};
 use crate::report::ValidationReport;
 use crate::template::ObjectTemplate;
-use pg_canon::{Canon, ToCanon};
+use ob_canon::{Canon, ToCanon};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_EXTENDS_DEPTH: usize = 16;
@@ -249,7 +249,7 @@ pub fn resolve_template(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_canon::json::parse;
+    use ob_canon::json::parse;
 
     fn tid(s: &str) -> TemplateId {
         s.parse().unwrap()

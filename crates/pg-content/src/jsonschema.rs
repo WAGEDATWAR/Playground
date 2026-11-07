@@ -6,7 +6,7 @@
 
 use crate::component::ComponentRegistry;
 use crate::schema::{Field, FieldSchema, ParamSchema};
-use pg_canon::Canon;
+use ob_canon::Canon;
 use std::collections::BTreeMap;
 
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";

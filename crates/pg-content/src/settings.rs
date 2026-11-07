@@ -12,7 +12,7 @@
 
 use crate::report::ValidationReport;
 use crate::schema::Field;
-use pg_canon::Canon;
+use ob_canon::Canon;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const SETTINGS_VERSION: i128 = 1;
@@ -263,7 +263,7 @@ impl SettingsRegistry {
 mod tests {
     use super::*;
     use crate::schema::FieldSchema;
-    use pg_canon::json::parse;
+    use ob_canon::json::parse;
 
     fn registry() -> SettingsRegistry {
         let mut r = SettingsRegistry::new();

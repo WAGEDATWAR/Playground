@@ -5,12 +5,12 @@
 | `docs/oberon/INDEX.md` | this map | draft |
 | `docs/oberon/DECISIONS.md` | engine decision log (`ED-nnn`) | seeded |
 | `docs/oberon/ENGINE-VS-GAME.md` | module register: verdict and destination for every Playground module; measured overlap with Combat Engine; the seams | X0 draft |
-| `docs/reference/architecture-blueprint-v3.22.md` §2.1 | the binding layering, crate rules, seam contracts and extraction invariants | v3.22 draft |
+| `docs/reference/architecture-blueprint-v3.23.md` §2.1 | the binding layering, crate rules, seam contracts and extraction invariants | v3.23 draft |
 | `docs/proposals/engine-extraction.md` | the reasoning, extraction steps X0 to X8 and the interleave with Stage 2 | accepted (D-092) |
 | `docs/DECISIONS.md` D-092 | the Playground-side decision creating Oberon | accepted |
 | `docs/DEFERRALS.md` DF-073 | transformation system, parked indefinitely | parked |
 
-Precedence for Oberon questions: `docs/oberon/DECISIONS.md` > `docs/oberon/ENGINE-VS-GAME.md` > `docs/proposals/engine-extraction.md`. Playground's Blueprint (now v3.22) is binding for Playground; v3.22 (§2.1) adds the Oberon layering and extraction contract.
+Precedence for Oberon questions: `docs/oberon/DECISIONS.md` > `docs/oberon/ENGINE-VS-GAME.md` > `docs/proposals/engine-extraction.md`. Playground's Blueprint (now v3.23) is binding for Playground; v3.23 (§2.1) adds the Oberon layering and extraction contract.
 
 ## Planned, not yet written
 

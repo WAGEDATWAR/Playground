@@ -52,8 +52,8 @@ pub struct ContainerDef {
     pub accepts: AcceptRule,
 }
 
-fn strings(c: Option<&pg_canon::Canon>) -> Vec<String> {
-    c.and_then(pg_canon::Canon::as_list)
+fn strings(c: Option<&ob_canon::Canon>) -> Vec<String> {
+    c.and_then(ob_canon::Canon::as_list)
         .map(|l| {
             l.iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))
@@ -67,7 +67,7 @@ pub fn container_defs(t: &ResolvedTemplate) -> Vec<ContainerDef> {
     let Some(list) = t
         .component("container")
         .and_then(|c| c.get("containers"))
-        .and_then(pg_canon::Canon::as_list)
+        .and_then(ob_canon::Canon::as_list)
     else {
         return Vec::new();
     };
@@ -79,7 +79,7 @@ pub fn container_defs(t: &ResolvedTemplate) -> Vec<ContainerDef> {
                 capacity: usize::try_from(c.get("capacity")?.as_u64()?).ok()?,
                 ordered: c
                     .get("ordered")
-                    .and_then(pg_canon::Canon::as_bool)
+                    .and_then(ob_canon::Canon::as_bool)
                     .unwrap_or(false),
                 accepts: AcceptRule {
                     tags: strings(accepts.and_then(|a| a.get("tags"))),

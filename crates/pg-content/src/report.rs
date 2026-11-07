@@ -1,6 +1,6 @@
 //! Validation reports (Blueprint §12.3, §17): structured errors and warnings with stable codes.
 
-use pg_canon::{Canon, ToCanon};
+use ob_canon::{Canon, ToCanon};
 use std::fmt;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

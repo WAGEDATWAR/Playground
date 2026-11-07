@@ -135,7 +135,8 @@ If you change something and a replay no longer matches, `pg replay --diff a.json
 | --- | --- |
 | `crates/pg-core` | The deterministic simulation core |
 | `crates/pg-content` | Templates, components, content packs |
-| `crates/pg-canon` | Canonical values and the strict JSON parser |
+| `crates/ob-canon` | Canonical values and the strict JSON parser (Oberon) |
+| `crates/ob-kernel` | Hashing, ids, tables, RNG, numerics, reader, test vectors (Oberon kernel; D-092) |
 | `crates/pg-runtime` | Threaded path solving (more in 0.8) |
 | `tools/pg-cli` | The `pg` developer tool |
 | `data/base` | The base game's own content pack |

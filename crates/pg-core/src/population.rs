@@ -496,7 +496,7 @@ mod tests {
     use super::*;
     use crate::canon::ToCanon;
     use crate::map::MapKind;
-    use pg_canon::json;
+    use ob_canon::json;
     use pg_content::gamedata::{parse_files, KNOWN_FILES};
     use pg_content::report::ValidationReport;
 

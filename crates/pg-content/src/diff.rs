@@ -6,7 +6,7 @@
 
 use crate::content_set::ContentSet;
 use crate::ids::TemplateId;
-use pg_canon::Canon;
+use ob_canon::Canon;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

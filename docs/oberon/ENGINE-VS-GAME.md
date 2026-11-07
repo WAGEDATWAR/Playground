@@ -1,4 +1,4 @@
-# Oberon — engine vs game register (X0)
+# Oberon — engine vs game register (X0, updated for X1)
 
 **Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. No code has moved.
 
@@ -111,18 +111,18 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 
 | Module | Lines | Verdict | Destination | Step | Note |
 |---|---:|---|---|---|---|
-| `canon` (crate) | 1,015 | KERNEL | `ob-canon` | X1 | already its own crate |
-| `hash` | 133 | KERNEL | `ob-kernel::hash` | X1 | domain tag becomes a parameter |
-| `rng` | 595 | KERNEL | `ob-kernel::rng` | X1 | stream names registered by modules/games |
-| `table` | 191 | KERNEL | `ob-kernel::table` | X1 | |
-| `read` | 277 | KERNEL | `ob-kernel::read` | X1 | |
-| `vectors` | 211 | KERNEL | `ob-kernel::vectors` | X1 | published and pinned test vectors |
-| `num` | 221 | KERNEL | `ob-kernel::num` | X1 | `fx` joins at X5 |
-| `hooks` | 129 | KERNEL | `ob-kernel::hooks` | X1 | combiners/clamps/attribution |
-| `ext` | 420 | KERNEL | `ob-kernel::ext` | X1 | component store: the game-extension bag, already generic |
-| `reason` | 409 | KERNEL | `ob-kernel::reason` | X1 | code table registered by game/module |
-| `events` | 684 | KERNEL | `ob-kernel::events` | X1 | catalog machinery generic; kinds are data |
-| `id` | 360 | SEAM S1 | `ob-kernel::id` | X2 | |
+| `canon` (crate) | 1,015 | KERNEL | `ob-canon` | **X1 done** (renamed) | already its own crate |
+| `hash` | 133 | KERNEL | `ob-kernel::hash` | **X1 done** | domain tag becomes a parameter |
+| `rng` | 595 | KERNEL | `ob-kernel::rng` | **X1 done** | stream names registered by modules/games |
+| `table` | 191 | KERNEL | `ob-kernel::table` | **X1 done** | |
+| `read` | 277 | KERNEL | `ob-kernel::read` | **X1 done** | |
+| `vectors` | 211 | KERNEL | `ob-kernel::vectors` | **X1 done** | published and pinned test vectors |
+| `num` | 221 | KERNEL | `ob-kernel::num` | **X1 done** | `fx` joins at X5 |
+| `hooks` | 129 | KERNEL | `ob-kernel::hooks` | X3 (depends on `world`; deferred from X1, D-093) | combiners/clamps/attribution |
+| `ext` | 420 | KERNEL | `ob-kernel::ext` | X3 (uses `world`, `map`; deferred from X1) | component store: the game-extension bag, already generic |
+| `reason` | 409 | KERNEL | `ob-kernel::reason` | X3 (carries Playground's sentence table; split machinery from codes first) | code table registered by game/module |
+| `events` | 684 | KERNEL | `ob-kernel::events` | X3 (uses commands, input, pipeline, sim, world; deferred from X1) | catalog machinery generic; kinds are data |
+| `id` | 360 | SEAM S1 | `ob-kernel::id` | moved in **X1** (still the closed `Kind`), opened in X2 | |
 | `pipeline` | 682 | SEAM S2 | `ob-kernel::pipeline` | X2 | systems keep `Cadence` |
 | `input` | 346 | SEAM S4 | `ob-kernel::input` | X3 | |
 | `commands` | 717 | SEAM S4 | split: kernel + `playground` | X3 | |
@@ -230,3 +230,5 @@ For each file in `Playground/crates/pg-<x>/src` also present at the same relativ
 5. `pg-content` split plan (S8): list `gamedata.rs` tables that are generic (`NeedDef`, `MemoryParams`, `Penalty`) versus Playground-only (`OccupationDef`, `LineSet`, `WorldgenParams`).
 6. Mod API naming in `pg-api`: which of the current `pg.*` functions become `eng.*` at API 0.2 (ties to Stage 2.6).
 7. Transformation is out of scope (DF-073). Nothing in this register reserves a slot for it beyond the open `KindId` and module registry.
+
+9. X1 found a tenth seam: `rng::Stream` names Playground's built-in streams (`worldgen.*`, `sched.*`, `social.*`, `path.*`, `dev.*`). Streams become registered per game/module (X2/X3); the kernel keeps `Raw`, `Event` and `Mod` forms.

@@ -8,7 +8,7 @@ use crate::component::container_def_schema;
 use crate::ids::{ComponentName, Tag, TemplateId};
 use crate::report::ValidationReport;
 use crate::schema::{Field, FieldSchema, ParamSchema};
-use pg_canon::{Canon, ToCanon};
+use ob_canon::{Canon, ToCanon};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The template file-format version this build reads.
@@ -284,7 +284,7 @@ impl ToCanon for ObjectTemplate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_canon::json::parse;
+    use ob_canon::json::parse;
 
     fn load(json: &str) -> (Option<ObjectTemplate>, ValidationReport) {
         let mut r = ValidationReport::new();

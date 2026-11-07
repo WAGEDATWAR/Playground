@@ -12,9 +12,10 @@ import sys
 ALLOWED = {
     "pg-host": set(),
     "pg-host-os": {"pg-host"},
-    "pg-canon": set(),
-    "pg-content": {"pg-canon", "pg-api"},
-    "pg-core": {"pg-canon", "pg-content", "pg-host", "pg-api"},
+    "ob-canon": set(),
+    "ob-kernel": {"ob-canon"},
+    "pg-content": {"ob-canon", "pg-api"},
+    "pg-core": {"ob-canon", "ob-kernel", "pg-content", "pg-host", "pg-api"},
     "pg-api": set(),
     "pg-script": {"pg-core", "pg-api", "pg-content"},
     "pg-persist": {"pg-core", "pg-content", "pg-host"},

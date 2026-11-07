@@ -6,7 +6,7 @@
 
 use crate::ids::PackId;
 use crate::report::ValidationReport;
-use pg_canon::Canon;
+use ob_canon::Canon;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
@@ -698,7 +698,7 @@ fn parse_setting(item: &Canon, path: &str, report: &mut ValidationReport) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_canon::json::parse;
+    use ob_canon::json::parse;
 
     fn load(json: &str) -> (Option<PackManifest>, ValidationReport) {
         let mut r = ValidationReport::new();

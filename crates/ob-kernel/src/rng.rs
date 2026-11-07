@@ -483,7 +483,10 @@ mod tests {
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
             &mut files,
         );
-        assert!(files.len() > 10, "the scan should find the source tree");
+        assert!(
+            files.len() >= 7,
+            "the scan should find the kernel source tree"
+        );
         let mut offenders = Vec::new();
         for f in files {
             let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");

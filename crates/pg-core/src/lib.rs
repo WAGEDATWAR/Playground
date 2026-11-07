@@ -8,7 +8,9 @@
     allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)
 )]
 
-pub use pg_canon as canon;
+pub use ob_canon as canon;
+// Moved to the Oberon kernel in step X1 (D-092); re-exported so every `crate::hash::..` path is unchanged.
+pub use ob_kernel::{hash, id, num, read, rng, table, vectors};
 pub mod action;
 pub mod activity;
 pub mod capacity;
@@ -20,9 +22,7 @@ pub mod dev;
 pub mod effects;
 pub mod events;
 pub mod ext;
-pub mod hash;
 pub mod hooks;
-pub mod id;
 pub mod input;
 pub mod journal;
 pub mod life;
@@ -30,25 +30,20 @@ pub mod map;
 pub mod meetup;
 pub mod memory;
 pub mod movement;
-pub mod num;
 pub mod object;
 pub mod occupancy;
 pub mod path;
 pub mod pawn;
 pub mod pipeline;
 pub mod population;
-pub mod read;
 pub mod reason;
 pub mod replay;
 #[cfg(test)]
 mod restore_tests;
-pub mod rng;
 pub mod schedule;
 pub mod sim;
 pub mod social;
-pub mod table;
 pub mod time;
 pub mod town;
-pub mod vectors;
 pub mod world;
 pub mod worldgen;

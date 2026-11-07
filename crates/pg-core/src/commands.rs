@@ -710,7 +710,7 @@ mod tests {
             r#"{"type":"dev_set_blocked","map":"map_1","at":[1,1],"blocked":"yes"}"#,
             r#"{"type":"dev_spawn_pawn","map":"map_1","name":"x"}"#,
         ] {
-            let c = pg_canon::json::parse(bad).unwrap();
+            let c = ob_canon::json::parse(bad).unwrap();
             assert!(Command::from_canon(&c).is_err(), "{bad}");
         }
     }

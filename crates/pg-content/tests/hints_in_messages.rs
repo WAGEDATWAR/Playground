@@ -103,7 +103,7 @@ fn a_misspelled_dependency_suggests_the_installed_pack() {
 #[test]
 fn template_and_manifest_field_typos_are_helped_too() {
     let mut r = ValidationReport::new();
-    let c = pg_canon::json::parse(r#"{"id":"a.b","schema":1,"extnds":"base.object"}"#).unwrap();
+    let c = ob_canon::json::parse(r#"{"id":"a.b","schema":1,"extnds":"base.object"}"#).unwrap();
     pg_content::ObjectTemplate::from_canon(&c, "t", &mut r);
     assert!(
         message_of(&r, "unknown_field").contains("did you mean 'extends'?"),
@@ -112,7 +112,7 @@ fn template_and_manifest_field_typos_are_helped_too() {
 
     let mut r = ValidationReport::new();
     let c =
-        pg_canon::json::parse(r#"{"id":"a","name":"A","version":"1","capabilites":[]}"#).unwrap();
+        ob_canon::json::parse(r#"{"id":"a","name":"A","version":"1","capabilites":[]}"#).unwrap();
     pg_content::PackManifest::from_canon(&c, "pack.json", &mut r);
     assert!(
         message_of(&r, "unknown_field").contains("did you mean 'capabilities'?"),
@@ -121,7 +121,7 @@ fn template_and_manifest_field_typos_are_helped_too() {
 
     let mut r = ValidationReport::new();
     let c =
-        pg_canon::json::parse(r#"{"id":"a","name":"A","version":"1","capabilities":["sytems"]}"#)
+        ob_canon::json::parse(r#"{"id":"a","name":"A","version":"1","capabilities":["sytems"]}"#)
             .unwrap();
     pg_content::PackManifest::from_canon(&c, "pack.json", &mut r);
     assert!(

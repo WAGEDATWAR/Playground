@@ -4,7 +4,7 @@
 //! tags and component names use the same slug grammar. Validation happens once, at construction, so
 //! the rest of the code can treat these as trusted.
 
-use pg_canon::{Canon, ToCanon};
+use ob_canon::{Canon, ToCanon};
 use std::fmt;
 use std::str::FromStr;
 

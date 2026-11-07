@@ -232,7 +232,7 @@ impl Strings {
 /// table when the file is usable.
 pub fn parse_strings_file(
     path: &str,
-    value: &pg_canon::Canon,
+    value: &ob_canon::Canon,
     pack_id: &str,
     is_base: bool,
     report: &mut ValidationReport,
@@ -249,7 +249,7 @@ pub fn parse_strings_file(
         );
         return None;
     }
-    let pg_canon::Canon::Map(map) = value else {
+    let ob_canon::Canon::Map(map) = value else {
         report.error(
             "type_mismatch",
             path,
@@ -299,7 +299,7 @@ pub fn parse_strings_file(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_canon::json::parse;
+    use ob_canon::json::parse;
 
     fn table(pairs: &[(&str, &str)]) -> Table {
         pairs

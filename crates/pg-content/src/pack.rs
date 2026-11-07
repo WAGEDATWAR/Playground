@@ -14,7 +14,7 @@
 use crate::manifest::{is_safe_relative_path, PackManifest};
 use crate::report::ValidationReport;
 use crate::template::ObjectTemplate;
-use pg_canon::json;
+use ob_canon::json;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -326,8 +326,8 @@ pub fn load_pack(source: &dyn PackFiles, limits: &Limits) -> Result<LoadedPack, 
         let Some(value) = parse_json_file(path, bytes, &mut report) else {
             continue;
         };
-        let items: Vec<(&pg_canon::Canon, String)> = match &value {
-            pg_canon::Canon::List(list) => list
+        let items: Vec<(&ob_canon::Canon, String)> = match &value {
+            ob_canon::Canon::List(list) => list
                 .iter()
                 .enumerate()
                 .map(|(i, v)| (v, format!("{path}[{i}]")))
@@ -373,7 +373,7 @@ pub fn load_pack(source: &dyn PackFiles, limits: &Limits) -> Result<LoadedPack, 
     }
 
     // Game data tables.
-    let mut game_files: BTreeMap<String, pg_canon::Canon> = BTreeMap::new();
+    let mut game_files: BTreeMap<String, ob_canon::Canon> = BTreeMap::new();
     for (path, bytes) in &files {
         if path.starts_with(crate::gamedata::GAME_DIR) && path.ends_with(".json") {
             if let Some(value) = parse_json_file(path, bytes, &mut report) {
@@ -435,7 +435,7 @@ fn parse_json_file(
     path: &str,
     bytes: &[u8],
     report: &mut ValidationReport,
-) -> Option<pg_canon::Canon> {
+) -> Option<ob_canon::Canon> {
     let text = match std::str::from_utf8(bytes) {
         Ok(t) => t,
         Err(e) => {

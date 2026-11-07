@@ -20,7 +20,7 @@
 
 use crate::hints::hint;
 use crate::report::ValidationReport;
-use pg_canon::Canon;
+use ob_canon::Canon;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const GAME_DIR: &str = "data/game/";
@@ -2286,7 +2286,7 @@ pub fn parse_files(files: &BTreeMap<String, Canon>, report: &mut ValidationRepor
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_canon::json;
+    use ob_canon::json;
 
     fn parse(path: &str, text: &str) -> (GameData, ValidationReport) {
         let mut report = ValidationReport::new();

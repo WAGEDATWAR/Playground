@@ -2012,6 +2012,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-canon"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
+name = "ob-kernel"
+version = "0.0.1"
+dependencies = [
+ "blake3",
+ "ob-canon",
+ "proptest",
+]
+
+[[package]]
 name = "objc-sys"
 version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2447,13 +2463,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pg-canon"
-version = "0.0.1"
-dependencies = [
- "proptest",
-]
-
-[[package]]
 name = "pg-cli"
 version = "0.0.1"
 dependencies = [
@@ -2474,17 +2483,17 @@ name = "pg-content"
 version = "0.0.1"
 dependencies = [
  "blake3",
+ "ob-canon",
  "pg-api",
- "pg-canon",
 ]
 
 [[package]]
 name = "pg-core"
 version = "0.0.1"
 dependencies = [
- "blake3",
+ "ob-canon",
+ "ob-kernel",
  "pg-api",
- "pg-canon",
  "pg-content",
  "pg-host",
  "proptest",

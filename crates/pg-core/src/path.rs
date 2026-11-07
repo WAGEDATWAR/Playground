@@ -428,11 +428,11 @@ pub fn resolve_destination(
             let points: Vec<Tile> = template
                 .component("interaction")
                 .and_then(|c| c.get("points"))
-                .and_then(pg_canon::Canon::as_list)
+                .and_then(ob_canon::Canon::as_list)
                 .map(|l| {
                     l.iter()
                         .filter(|p| {
-                            p.get("name").and_then(pg_canon::Canon::as_str) == Some(point.as_str())
+                            p.get("name").and_then(ob_canon::Canon::as_str) == Some(point.as_str())
                         })
                         .filter_map(|p| {
                             let dx = i32::try_from(p.get("dx")?.as_i64()?).ok()?;

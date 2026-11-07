@@ -18,7 +18,7 @@ use crate::pack::LoadedPack;
 use crate::report::ValidationReport;
 use crate::resolve::{resolve_template, ResolvedTemplate};
 use crate::template::ObjectTemplate;
-use pg_canon::{Canon, ToCanon};
+use ob_canon::{Canon, ToCanon};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 

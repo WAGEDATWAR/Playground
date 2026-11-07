@@ -7,7 +7,7 @@
 
 use crate::ids::{Tag, TemplateId};
 use crate::report::ValidationReport;
-use pg_canon::Canon;
+use ob_canon::Canon;
 use std::collections::BTreeMap;
 
 /// The shape of one value.
@@ -363,7 +363,7 @@ fn join(path: &str, key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_canon::json::parse;
+    use ob_canon::json::parse;
 
     fn schema() -> ParamSchema {
         ParamSchema::new()
