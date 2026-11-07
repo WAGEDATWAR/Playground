@@ -1,0 +1,20 @@
+# Oberon documentation map
+
+| Doc | Job | Status |
+|---|---|---|
+| `docs/oberon/INDEX.md` | this map | draft |
+| `docs/oberon/DECISIONS.md` | engine decision log (`ED-nnn`) | seeded |
+| `docs/oberon/ENGINE-VS-GAME.md` | module register: verdict and destination for every Playground module; measured overlap with Combat Engine; the seams | X0 draft |
+| `docs/proposals/engine-extraction.md` | the reasoning, extraction steps X0 to X8 and the interleave with Stage 2 | accepted (D-092) |
+| `docs/DECISIONS.md` D-092 | the Playground-side decision creating Oberon | accepted |
+| `docs/DEFERRALS.md` DF-073 | transformation system, parked indefinitely | parked |
+
+Precedence for Oberon questions: `docs/oberon/DECISIONS.md` > `docs/oberon/ENGINE-VS-GAME.md` > `docs/proposals/engine-extraction.md`. Playground's Blueprint v3.21 stays binding for Playground until it is bumped to describe the Oberon crate layout (needed before X1).
+
+## Planned, not yet written
+
+`ARCHITECTURE.md` (kernel contract: world, slots, ids, calendar, replay), `PACK-MODEL.md` (adapted from Playground Blueprint §23 with `eng.*`), `MODULES.md` (module registry and dependency rule), `OWNERSHIP.md` (one-owner rule, drift gate, `UPSTREAM.md` format), `CONSUMERS.md` (Playground and Combat Engine pins and state), `ROADMAP.md` (X0 to X8 with gates).
+
+## Reference (not binding)
+
+Chimera, `Game Projects/chimera-core/docs/`: `ENGINE-VS-GAME.md`, `OWNERSHIP.md`, `CONSUMERS.md`, `FEATURE-GRAPH.md`, `DIRECTED-SIMULATION.md`, `PACK-MODEL.md`. Combat Engine: `docs/FOUNDATION-ABSORPTION.md`, `docs/SIMULATION-LOD.md`.

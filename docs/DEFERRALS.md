@@ -89,6 +89,7 @@ Last reviewed: 2026-10-29, at the start of 1.9 (this page was created then; DF-0
 | DF-070 | Weather, seasons and fire | Roadmap item parked | S-048, D-040 |
 | DF-071 | Animals and non-human humanoids | The physiology profile leaves room | D-040 |
 | DF-072 | Anatomy extensions after Stage 2B's base (eyes and ears, neck, spine segments) | After the base | D-040 |
+| DF-073 | Body-transformation system (genomes, morph, phases) as an Oberon module: parked indefinitely. Not in the first Oberon release; the user decides later whether and how fully to add it. Oberon keeps its body module to capacities and organism so nothing blocks it | Not a priority; large domain | D-092 |
 
 ## Closed
 

@@ -10,6 +10,8 @@ Updated every time work starts, stops or changes direction. Newest status at the
 
 **Parked (come back later):** weather, seasons and fire (S-048, Roadmap section 12 item 8); animals and non-human humanoids (the physiology profile leaves room); anatomy extensions after Stage 2B's base (eyes and ears, neck, spine segments); customisable map sizes (Stage 3 generator controls); real art assets to replace procedural sprites.
 
+**Oberon (D-092, 2026-11-06):** the core is becoming its own engine, Oberon, shared with Combat Engine. Plan and interleave schedule in `docs/proposals/engine-extraction.md` (§7.5). X0 register drafted in `docs/oberon/` (INDEX, DECISIONS ED-001..014, ENGINE-VS-GAME): awaiting your review of its section 8 open items. Next: Blueprint bump, then X1 before 2.6. Transformation parked as DF-073.
+
 ## CI status
 
 The repository is public (D-047), so GitHub Actions minutes are free again. Locally, `cargo run --release -p pg-cli -- check --full` stays the gate before a push; S-050 will make CI cheaper.
