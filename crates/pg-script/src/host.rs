@@ -22,7 +22,7 @@ use pg_api::HookPoint;
 use pg_core::canon::Canon;
 use pg_core::ext::{apply_set_field, ComponentDef, ExtSchemas, FieldDef};
 use pg_core::hooks::HookHost;
-use pg_core::id::{EntityId, Kind};
+use pg_core::id::{EntityId, Kind, KindId};
 use pg_core::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx};
 use pg_core::world::WorldState;
 use std::collections::BTreeMap;
@@ -177,7 +177,7 @@ fn lock(h: &Mutex<ScriptHost>) -> std::sync::MutexGuard<'_, ScriptHost> {
     h.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn kind_of(name: &str) -> Option<Kind> {
+fn kind_of(name: &str) -> Option<KindId> {
     match name {
         "pawn" => Some(Kind::Pawn),
         "object" => Some(Kind::Object),
@@ -422,7 +422,7 @@ impl ScriptHost {
         Val::map(e)
     }
 
-    fn entities_of(world: &WorldState, kind: Kind) -> Vec<EntityId> {
+    fn entities_of(world: &WorldState, kind: KindId) -> Vec<EntityId> {
         match kind {
             Kind::Pawn => world.pawns.iter().map(|(id, _)| id).collect(),
             Kind::Object => world.objects.iter().map(|(id, _)| id).collect(),
@@ -578,8 +578,7 @@ impl ScriptHost {
                     field,
                     value,
                 } = c;
-                let result = target
-                    .parse::<EntityId>()
+                let result = pg_core::id::parse_id(&target)
                     .map_err(|_| format!("'{target}' is not an entity id"))
                     .and_then(|id| {
                         apply_set_field(

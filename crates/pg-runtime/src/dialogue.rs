@@ -163,10 +163,10 @@ impl DialogueService {
             let (Some(a), Some(b)) = (
                 e.detail
                     .get("a")
-                    .and_then(|c| c.as_str()?.parse::<EntityId>().ok()),
+                    .and_then(|c| pg_core::id::parse_id(c.as_str()?).ok()),
                 e.detail
                     .get("b")
-                    .and_then(|c| c.as_str()?.parse::<EntityId>().ok()),
+                    .and_then(|c| pg_core::id::parse_id(c.as_str()?).ok()),
             ) else {
                 continue;
             };

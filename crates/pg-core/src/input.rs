@@ -205,7 +205,7 @@ impl SimInput {
                     other => Some(
                         other
                             .as_str()
-                            .and_then(|s| s.parse::<EntityId>().ok())
+                            .and_then(|s| crate::id::parse_id(s).ok())
                             .ok_or_else(|| CanonError::new("bad actor id"))?,
                     ),
                 };

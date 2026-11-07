@@ -955,7 +955,7 @@ impl Reservation {
             created_tick: r.child("created_tick")?.reader().u64()?,
             reschedulable: r.child("reschedulable")?.reader().bool()?,
             commitment: match r.maybe("commitment")? {
-                Some(c) => Some(c.reader().parse()?),
+                Some(c) => Some(c.reader().entity_id(crate::id::Kind::set())?),
                 None => None,
             },
             reason: ReasonCode::from_reader(r.child("reason")?.reader())?,

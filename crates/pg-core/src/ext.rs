@@ -16,7 +16,7 @@
 //! simulation does and so must survive snapshots, keyframes and saves (Blueprint §23.6).
 
 use crate::canon::{Canon, ToCanon};
-use crate::id::{EntityId, Kind};
+use crate::id::{EntityId, Kind, KindId};
 use crate::read::{ReadError, Reader};
 use crate::world::WorldState;
 use std::collections::BTreeMap;
@@ -36,7 +36,7 @@ pub struct FieldDef {
 pub struct ComponentDef {
     pub name: String,
     pub pack: String,
-    pub applies_to: Vec<Kind>,
+    pub applies_to: Vec<KindId>,
     /// Sorted by field name.
     pub fields: Vec<FieldDef>,
     pub version: u32,
@@ -47,7 +47,7 @@ impl ComponentDef {
         self.fields.iter().find(|f| f.name == name)
     }
 
-    pub fn applies(&self, kind: Kind) -> bool {
+    pub fn applies(&self, kind: KindId) -> bool {
         self.applies_to.contains(&kind)
     }
 }
@@ -295,8 +295,7 @@ impl ExtStore {
 }
 
 fn by_entity_key(r: &Reader<'_>, key: &str) -> Result<EntityId, ReadError> {
-    key.parse()
-        .map_err(|_| r.err(format!("'{key}' is not an entity id")))
+    crate::id::parse_id(key).map_err(|_| r.err(format!("'{key}' is not an entity id")))
 }
 
 fn fields_canon(fields: &BTreeMap<String, i64>) -> Canon {
@@ -356,7 +355,7 @@ impl ToCanon for ExtStore {
     }
 }
 
-fn kind_of_existing(world: &WorldState, entity: EntityId) -> Option<Kind> {
+fn kind_of_existing(world: &WorldState, entity: EntityId) -> Option<KindId> {
     let exists = match entity.kind() {
         Kind::Pawn => world.pawns.get(entity).is_some(),
         Kind::Object => world.objects.get(entity).is_some(),

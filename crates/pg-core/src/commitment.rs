@@ -221,9 +221,15 @@ impl Commitment {
         let state = CommitState::from_name(state_child.reader().str()?)
             .ok_or_else(|| state_child.reader().err("unknown commitment state"))?;
         Ok(Commitment {
-            id: r.child("id")?.reader().parse()?,
-            proposer: r.child("proposer")?.reader().parse()?,
-            invitee: r.child("invitee")?.reader().parse()?,
+            id: r.child("id")?.reader().entity_id(crate::id::Kind::set())?,
+            proposer: r
+                .child("proposer")?
+                .reader()
+                .entity_id(crate::id::Kind::set())?,
+            invitee: r
+                .child("invitee")?
+                .reader()
+                .entity_id(crate::id::Kind::set())?,
             day: r.child("day")?.reader().u64()?,
             start: r.child("start")?.reader().u32()?,
             len: r.child("len")?.reader().u32()?,

@@ -135,7 +135,7 @@ fn text<'a>(e: &'a Event, key: &str) -> Option<&'a str> {
 }
 
 fn pawn_id(e: &Event, key: &str) -> Option<EntityId> {
-    text(e, key)?.parse().ok()
+    crate::id::parse_id(text(e, key)?).ok()
 }
 
 /// Writes the journal entry an event deserves, if any.

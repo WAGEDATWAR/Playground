@@ -93,8 +93,7 @@ fn who(e: &Event, key: &str) -> EntityId {
     e.detail
         .get(key)
         .and_then(Canon::as_str)
-        .unwrap()
-        .parse()
+        .map(|s| crate::id::parse_id(s).unwrap())
         .unwrap()
 }
 

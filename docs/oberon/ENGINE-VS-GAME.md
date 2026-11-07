@@ -1,4 +1,4 @@
-# Oberon — engine vs game register (X0, updated for X1)
+# Oberon — engine vs game register (X0, updated for X1 and X2)
 
 **Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. No code has moved.
 
@@ -89,8 +89,8 @@ About **44,000 lines** (parked crates plus content, canon and host) are already 
 
 | ID | Seam | Today | Oberon form | Step |
 |---|---|---|---|---|
-| S1 | Entity kinds | `Kind` enum, 10 variants | `KindId(u16)` registered per module/game, kernel range reserved, id text format unchanged | X2 |
-| S2 | Pipeline slots | `SystemSlot`, 13 variants, `ALL: [..; 13]` | Named slot registry, total order `(slot order, Before/After, registration seq, id)` (already the contract for pack systems) | X2 |
+| S1 | Entity kinds | `Kind` enum, 10 variants | `KindId` (number + inline prefix) in a validated `KindSet`, kernel range reserved, id text format unchanged | **X2 done** |
+| S2 | Pipeline slots | `SystemSlot`, 13 variants, `ALL: [..; 13]` | `Slot`/`SlotSet`/`OrderKey` in the kernel; the runner moves with the world | **X2 done** (runner X3) |
 | S3 | World state | one concrete `WorldState` | Kernel world + registered state modules (tables, canon, hash, schema, migration); per-table and per-row hashes assembled from registrations | X3 |
 | S4 | Commands | `Command` enum with `GenerateTown` etc. | Kernel commands plus registered domain commands routed to a handler; input-log format preserved | X3 |
 | S5 | Calendar | `TICKS_PER_GAME_MINUTE`, `TimeFlags{minute,slot,new_day}`, `Cadence` | Kernel tick + `Calendar` trait producing boundary flags; cadence counters; Playground supplies the minute/slot/day calendar | X4 |
@@ -122,8 +122,8 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 | `ext` | 420 | KERNEL | `ob-kernel::ext` | X3 (uses `world`, `map`; deferred from X1) | component store: the game-extension bag, already generic |
 | `reason` | 409 | KERNEL | `ob-kernel::reason` | X3 (carries Playground's sentence table; split machinery from codes first) | code table registered by game/module |
 | `events` | 684 | KERNEL | `ob-kernel::events` | X3 (uses commands, input, pipeline, sim, world; deferred from X1) | catalog machinery generic; kinds are data |
-| `id` | 360 | SEAM S1 | `ob-kernel::id` | moved in **X1** (still the closed `Kind`), opened in X2 | |
-| `pipeline` | 682 | SEAM S2 | `ob-kernel::pipeline` | X2 | systems keep `Cadence` |
+| `id` | 360 | SEAM S1 | `ob-kernel::id` | moved in X1, opened in **X2 done** (`KindId`, `KindSet`) | |
+| `pipeline` | 682 | SEAM S2 | `ob-kernel::slot` (order rule, slot registry) now; runner and `System` at X3 | **X2 done** (slots); X3 (runner) | systems keep `Cadence` |
 | `input` | 346 | SEAM S4 | `ob-kernel::input` | X3 | |
 | `commands` | 717 | SEAM S4 | split: kernel + `playground` | X3 | |
 | `world` | 878 | SEAM S3 | `ob-kernel::world` + `playground::world` | X3 | |

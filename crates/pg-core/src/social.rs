@@ -165,7 +165,10 @@ impl Talk {
             "label", "moods", "recalled",
         ])?;
         Ok(Talk {
-            partner: r.child("partner")?.reader().parse()?,
+            partner: r
+                .child("partner")?
+                .reader()
+                .entity_id(crate::id::Kind::set())?,
             topic: r.child("topic")?.reader().str()?.to_owned(),
             tone: r.child("tone")?.reader().str()?.to_owned(),
             started: r.child("started")?.reader().u64()?,
@@ -308,7 +311,7 @@ impl Memory {
             return Err(r.err("severity must be 1 to 5"));
         }
         Ok(Memory {
-            id: r.child("id")?.reader().parse()?,
+            id: r.child("id")?.reader().entity_id(crate::id::Kind::set())?,
             ty: r.child("type")?.reader().str()?.to_owned(),
             tick: r.child("tick")?.reader().u64()?,
             participants: r
@@ -316,7 +319,7 @@ impl Memory {
                 .reader()
                 .list()?
                 .iter()
-                .map(|c| c.reader().parse())
+                .map(|c| c.reader().entity_id(crate::id::Kind::set()))
                 .collect::<Result<Vec<_>, _>>()?,
             severity,
             impact: r.child("impact")?.reader().i32()?,
@@ -357,7 +360,7 @@ impl PairKey {
 
     pub fn parse(s: &str) -> Option<PairKey> {
         let (x, y) = s.split_once('+')?;
-        PairKey::new(x.parse().ok()?, y.parse().ok()?)
+        PairKey::new(crate::id::parse_id(x).ok()?, crate::id::parse_id(y).ok()?)
     }
 
     pub fn contains(&self, id: EntityId) -> bool {
@@ -508,8 +511,8 @@ impl Relationship {
             "forgotten",
         ])?;
         let key = PairKey::new(
-            r.child("a")?.reader().parse()?,
-            r.child("b")?.reader().parse()?,
+            r.child("a")?.reader().entity_id(crate::id::Kind::set())?,
+            r.child("b")?.reader().entity_id(crate::id::Kind::set())?,
         )
         .ok_or_else(|| r.err("a relationship needs two different pawns"))?;
         if key.a.to_string() != r.child("a")?.reader().str()? {
@@ -626,17 +629,17 @@ impl Household {
             .reader()
             .list()?
             .iter()
-            .map(|c| c.reader().parse())
+            .map(|c| c.reader().entity_id(crate::id::Kind::set()))
             .collect::<Result<_, _>>()?;
         if members.windows(2).any(|w| matches!(w, [a, b] if a >= b)) {
             return Err(r.err("members must be listed in ascending order without repeats"));
         }
         Ok(Household {
-            id: r.child("id")?.reader().parse()?,
+            id: r.child("id")?.reader().entity_id(crate::id::Kind::set())?,
             name: r.child("name")?.reader().str()?.to_owned(),
             members,
             home: match r.maybe("home")? {
-                Some(c) => Some(c.reader().parse()?),
+                Some(c) => Some(c.reader().entity_id(crate::id::Kind::set())?),
                 None => None,
             },
         })

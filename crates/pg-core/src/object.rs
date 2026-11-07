@@ -92,14 +92,17 @@ impl ObjectInstance {
             "map" => {
                 l.only(&["kind", "map", "tile"])?;
                 Location::OnMap {
-                    map: l.child("map")?.reader().parse()?,
+                    map: l.child("map")?.reader().entity_id(crate::id::Kind::set())?,
                     tile: Tile::from_reader(l.child("tile")?.reader())?,
                 }
             }
             "container" => {
                 l.only(&["kind", "owner", "container"])?;
                 Location::InContainer(Parent {
-                    owner: l.child("owner")?.reader().parse()?,
+                    owner: l
+                        .child("owner")?
+                        .reader()
+                        .entity_id(crate::id::Kind::set())?,
                     container: l.child("container")?.reader().str()?.to_owned(),
                 })
             }
@@ -115,12 +118,12 @@ impl ObjectInstance {
                 .reader()
                 .list()?
                 .iter()
-                .map(|i| i.reader().parse())
+                .map(|i| i.reader().entity_id(crate::id::Kind::set()))
                 .collect::<Result<Vec<EntityId>, _>>()?;
             containers.insert(name, ContainerState { slots });
         }
         Ok(ObjectInstance {
-            id: r.child("id")?.reader().parse()?,
+            id: r.child("id")?.reader().entity_id(crate::id::Kind::set())?,
             template: r.child("template")?.reader().parse()?,
             location,
             containers,

@@ -215,6 +215,11 @@ impl<'a> Reader<'a> {
             .parse()
             .map_err(|e: T::Err| self.err(e.to_string()))
     }
+
+    /// Reads an entity id, whose prefix must be one of `kinds`, reporting a parse error at this path.
+    pub fn entity_id(&self, kinds: &crate::id::KindSet) -> Result<crate::id::EntityId, ReadError> {
+        crate::id::EntityId::parse(kinds, self.str()?).map_err(|e| self.err(e.to_string()))
+    }
 }
 
 #[cfg(test)]
@@ -266,12 +271,9 @@ mod tests {
         let r = root(r#"{"pawn_1":"pawn_1","x":"nope"}"#);
         let entries = r.reader().entries().unwrap();
         assert_eq!(entries.len(), 2);
-        let id: crate::id::EntityId = entries[0].1.reader().parse().unwrap();
+        let kinds = crate::id::KindSet::new([crate::id::test_kinds::Pawn]).unwrap();
+        let id = entries[0].1.reader().entity_id(&kinds).unwrap();
         assert_eq!(id.to_string(), "pawn_1");
-        assert!(entries[1]
-            .1
-            .reader()
-            .parse::<crate::id::EntityId>()
-            .is_err());
+        assert!(entries[1].1.reader().entity_id(&kinds).is_err());
     }
 }

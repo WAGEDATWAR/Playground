@@ -73,12 +73,8 @@ fn parse_put(text: &str) -> Result<(EntityId, EntityId, String), String> {
     let parts: Vec<&str> = text.split(':').collect();
     match parts.as_slice() {
         [child, owner, container] => Ok((
-            child
-                .parse()
-                .map_err(|e| format!("--put child '{child}': {e}"))?,
-            owner
-                .parse()
-                .map_err(|e| format!("--put owner '{owner}': {e}"))?,
+            pg_core::id::parse_id(child).map_err(|e| format!("--put child '{child}': {e}"))?,
+            pg_core::id::parse_id(owner).map_err(|e| format!("--put owner '{owner}': {e}"))?,
             (*container).to_owned(),
         )),
         _ => Err(format!("--put expects child:owner:container, got '{text}'")),
@@ -155,12 +151,8 @@ fn parse_proposal(text: &str) -> Result<Proposal, String> {
     let (x, y) = crate::args::parse_tile(at)?;
     Ok(Proposal {
         tick: tick.parse().map_err(|_| bad())?,
-        proposer: a
-            .parse()
-            .map_err(|e| format!("--propose proposer '{a}': {e}"))?,
-        invitee: b
-            .parse()
-            .map_err(|e| format!("--propose invitee '{b}': {e}"))?,
+        proposer: pg_core::id::parse_id(a).map_err(|e| format!("--propose proposer '{a}': {e}"))?,
+        invitee: pg_core::id::parse_id(b).map_err(|e| format!("--propose invitee '{b}': {e}"))?,
         start: start.parse().map_err(|_| bad())?,
         len: len.parse().map_err(|_| bad())?,
         at: Tile::new(x, y),

@@ -256,8 +256,7 @@ fn parse_key(text: &str) -> Result<OwnedKey, String> {
             .map_err(|e| format!("bad int key '{rest}': {e}"));
     }
     if let Some(rest) = text.strip_prefix("id:") {
-        return rest
-            .parse()
+        return pg_core::id::parse_id(rest)
             .map(OwnedKey::Id)
             .map_err(|e| format!("bad id key '{rest}': {e}"));
     }
@@ -267,7 +266,7 @@ fn parse_key(text: &str) -> Result<OwnedKey, String> {
     if let Ok(n) = text.parse::<i64>() {
         return Ok(OwnedKey::Int(n));
     }
-    if let Ok(id) = text.parse::<EntityId>() {
+    if let Ok(id) = pg_core::id::parse_id(text) {
         return Ok(OwnedKey::Id(id));
     }
     Ok(OwnedKey::Str(text.to_owned()))
@@ -364,11 +363,11 @@ fn hash_cmd(args: &[String]) -> Result<ExitCode, String> {
 fn id_cmd(args: &[String]) -> Result<ExitCode, String> {
     match args {
         [text] => {
-            let id: EntityId = text.parse().map_err(|e| format!("{e}"))?;
+            let id: EntityId = pg_core::id::parse_id(text).map_err(|e| format!("{e}"))?;
             println!(
                 "{id}  kind={} (code {})  counter={} (decimal)",
                 id.kind().prefix(),
-                id.kind() as u8,
+                id.kind().number(),
                 id.counter()
             );
             Ok(ExitCode::SUCCESS)

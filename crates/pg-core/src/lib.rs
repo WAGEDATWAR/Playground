@@ -10,7 +10,7 @@
 
 pub use ob_canon as canon;
 // Moved to the Oberon kernel in step X1 (D-092); re-exported so every `crate::hash::..` path is unchanged.
-pub use ob_kernel::{hash, id, num, read, rng, table, vectors};
+pub use ob_kernel::{hash, num, read, rng, table, vectors};
 pub mod action;
 pub mod activity;
 pub mod capacity;
@@ -23,6 +23,7 @@ pub mod effects;
 pub mod events;
 pub mod ext;
 pub mod hooks;
+pub mod id;
 pub mod input;
 pub mod journal;
 pub mod life;

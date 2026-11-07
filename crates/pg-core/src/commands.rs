@@ -92,7 +92,7 @@ pub enum Command {
 fn id_of(c: &Canon, key: &str) -> Result<EntityId, CanonError> {
     c.field(key)?
         .as_str()
-        .and_then(|s| s.parse().ok())
+        .and_then(|s| crate::id::parse_id(s).ok())
         .ok_or_else(|| CanonError(format!("'{key}' must be an entity id")))
 }
 
@@ -635,9 +635,9 @@ fn cancel(world: &mut WorldState, tick: u64, events: &mut Vec<Event>, id: Entity
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::Kind;
+    use crate::id::{Kind, KindId};
 
-    fn id(kind: Kind, n: u32) -> EntityId {
+    fn id(kind: KindId, n: u32) -> EntityId {
         EntityId::new(kind, n)
     }
 

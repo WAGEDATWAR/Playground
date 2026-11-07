@@ -444,7 +444,7 @@ impl MapData {
         r.only(&[
             "id", "kind", "w", "h", "terrain", "surface", "blocked", "zone_id", "portals",
         ])?;
-        let id: EntityId = r.child("id")?.reader().parse()?;
+        let id: EntityId = r.child("id")?.reader().entity_id(crate::id::Kind::set())?;
         let kind_child = r.child("kind")?;
         let kind = match kind_child.reader().str()? {
             "overworld" => MapKind::Overworld,
@@ -475,7 +475,10 @@ impl MapData {
             m.portals.push(Portal {
                 id: p.child("id")?.reader().str()?.to_owned(),
                 tile: Tile::from_reader(p.child("tile")?.reader())?,
-                to_map: p.child("to_map")?.reader().parse()?,
+                to_map: p
+                    .child("to_map")?
+                    .reader()
+                    .entity_id(crate::id::Kind::set())?,
                 to_tile: Tile::from_reader(p.child("to_tile")?.reader())?,
             });
         }

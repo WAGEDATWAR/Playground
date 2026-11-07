@@ -365,7 +365,7 @@ fn dialogue_test(args: &[String]) -> Result<ExitCode, String> {
         let id = |k: &str| {
             e.detail
                 .get(k)
-                .and_then(|c| c.as_str()?.parse::<pg_core::id::EntityId>().ok())
+                .and_then(|c| pg_core::id::parse_id(c.as_str()?).ok())
         };
         let (Some(a), Some(b)) = (id("a"), id("b")) else {
             continue;

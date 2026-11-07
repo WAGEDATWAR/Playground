@@ -121,9 +121,8 @@ const INSPECT_USAGE: &str = "usage: pg residents inspect <pawn> --seed <text> --
 fn inspect(args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SIM_SPEC)?;
     let pawn_text = p.positional.first().ok_or(INSPECT_USAGE)?;
-    let id: EntityId = pawn_text
-        .parse()
-        .map_err(|e| format!("pawn '{pawn_text}': {e}"))?;
+    let id: EntityId =
+        pg_core::id::parse_id(pawn_text).map_err(|e| format!("pawn '{pawn_text}': {e}"))?;
     let mut setup = demo_from_flags(&p)?;
     let content = setup
         .content
@@ -261,10 +260,7 @@ recent conversations, as remembered:"
     }
     let with = p
         .one("with")
-        .map(|w| {
-            w.parse::<EntityId>()
-                .map_err(|e| format!("--with '{w}': {e}"))
-        })
+        .map(|w| pg_core::id::parse_id(w).map_err(|e| format!("--with '{w}': {e}")))
         .transpose()?;
     let ctx = Context {
         now: world.clock.tick(),

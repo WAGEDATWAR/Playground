@@ -227,7 +227,7 @@ fn other_pawn(
     let id: EntityId = params
         .get(name)
         .and_then(Canon::as_str)
-        .and_then(|s| s.parse().ok())
+        .and_then(|s| crate::id::parse_id(s).ok())
         .ok_or_else(|| refused(def, format!("'{name}' does not name a pawn")))?;
     if id == pawn {
         return Err(refused(def, format!("'{name}' is the acting pawn")));

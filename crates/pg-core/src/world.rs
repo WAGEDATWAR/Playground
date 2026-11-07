@@ -570,7 +570,7 @@ impl WorldState {
             meta,
             settings,
             clock,
-            id_counters: IdCounters::from_reader(r.child("id_counters")?.reader())?,
+            id_counters: crate::id::counters_from_reader(r.child("id_counters")?.reader())?,
             rng_counters,
             maps: read_table(&r, "maps", MapData::from_reader, |m| m.id)?,
             objects: read_table(&r, "objects", ObjectInstance::from_reader, |o| o.id)?,

@@ -28,9 +28,8 @@ fn clock(slot: u32, slot_minutes: u32) -> String {
 fn explain(args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SIM_SPEC)?;
     let pawn_text = p.positional.first().ok_or(USAGE)?;
-    let pawn_id: EntityId = pawn_text
-        .parse()
-        .map_err(|e| format!("pawn '{pawn_text}': {e}"))?;
+    let pawn_id: EntityId =
+        pg_core::id::parse_id(pawn_text).map_err(|e| format!("pawn '{pawn_text}': {e}"))?;
     let day = p.parse::<u64>("day")?.unwrap_or(0);
     let setup = demo_from_flags(&p)?;
     let mut sim = build_demo(&setup)?;

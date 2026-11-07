@@ -8,7 +8,7 @@
 
 use crate::canon::Canon;
 use crate::hash::{hash_canon, hash_raw};
-use crate::id::{EntityId, Kind};
+use crate::id::{EntityId, KindId};
 use crate::rng::{fnv1a64, hash_bytes, rand, Key, Seed, SplitMix64, Stream};
 
 /// Where a vector comes from.
@@ -143,7 +143,10 @@ pub fn run() -> Vec<VectorResult> {
             rand(
                 seed,
                 Stream::SchedVariation,
-                &[Key::Id(EntityId::new(Kind::Pawn, 46)), Key::Int(7)],
+                &[
+                    Key::Id(EntityId::new(KindId::new(2, "pawn"), 46)),
+                    Key::Int(7)
+                ],
                 3
             )
         ),

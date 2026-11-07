@@ -5,7 +5,7 @@
 //! clock, no scripting VM, no floating point in authoritative state.
 //!
 //! Interim seams, to be opened in later steps (see `docs/oberon/ENGINE-VS-GAME.md` §3):
-//! * `id::Kind` is still the closed list of Playground's entity kinds (S1, step X2).
+//! * Entity kinds are open (`id::KindId`, `id::KindSet`, step X2); each game declares its own.
 //! * `rng::Stream` still names Playground's built-in streams (registered per game from step X2/X3).
 //! * `hash` still mixes the `pg-rows-v1` domain tag (a game-supplied parameter from step X3).
 #![forbid(unsafe_code)]
@@ -22,5 +22,6 @@ pub mod id;
 pub mod num;
 pub mod read;
 pub mod rng;
+pub mod slot;
 pub mod table;
 pub mod vectors;

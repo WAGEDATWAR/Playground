@@ -340,7 +340,7 @@ impl Position {
     pub fn from_reader(r: Reader<'_>) -> Result<Position, ReadError> {
         r.only(&["map", "tile"])?;
         Ok(Position {
-            map: r.child("map")?.reader().parse()?,
+            map: r.child("map")?.reader().entity_id(crate::id::Kind::set())?,
             tile: Tile::from_reader(r.child("tile")?.reader())?,
         })
     }
@@ -478,7 +478,7 @@ impl Pawn {
         let facing = Dir4::from_name(facing_child.reader().str()?)
             .ok_or_else(|| facing_child.reader().err("expected N, E, S or W"))?;
         Ok(Pawn {
-            id: r.child("id")?.reader().parse()?,
+            id: r.child("id")?.reader().entity_id(crate::id::Kind::set())?,
             name: r.child("name")?.reader().str()?.to_owned(),
             position: Position::from_reader(r.child("position")?.reader())?,
             facing,
@@ -524,7 +524,7 @@ impl Pawn {
             },
             mood: r.child("mood")?.reader().str()?.to_owned(),
             household: match r.maybe("household")? {
-                Some(c) => Some(c.reader().parse()?),
+                Some(c) => Some(c.reader().entity_id(crate::id::Kind::set())?),
                 None => None,
             },
             memories: r

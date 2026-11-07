@@ -103,7 +103,7 @@ impl<T: ToCanon> ToCanon for Table<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::Kind;
+    use crate::id::test_kinds as Kind;
     use proptest::prelude::*;
 
     fn pawn(n: u32) -> EntityId {

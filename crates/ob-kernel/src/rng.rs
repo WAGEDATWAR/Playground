@@ -92,7 +92,7 @@ impl Key<'_> {
             Key::Int(v) => combine(hash_bytes(&[1]), *v as u64),
             Key::Str(s) => combine(hash_bytes(&[2]), hash_bytes(s.as_bytes())),
             Key::Id(id) => combine(
-                combine(hash_bytes(&[3]), u64::from(id.kind() as u8)),
+                combine(hash_bytes(&[3]), u64::from(id.kind().number())),
                 u64::from(id.counter()),
             ),
         }
@@ -298,7 +298,7 @@ pub fn rand(seed: Seed, stream: Stream<'_>, keys: &[Key<'_>], counter: u32) -> u
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::Kind;
+    use crate::id::test_kinds as Kind;
     use proptest::prelude::*;
     // Explicit import wins over the two glob imports, which both export an `Rng`.
     use super::Rng;

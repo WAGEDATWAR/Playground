@@ -81,7 +81,7 @@ fn until_talk(sim: &mut Sim) -> (Vec<Event>, EntityId, EntityId, u64) {
             let get = |k: &str| {
                 e.detail
                     .get(k)
-                    .and_then(|c| c.as_str()?.parse::<EntityId>().ok())
+                    .and_then(|c| pg_core::id::parse_id(c.as_str()?).ok())
                     .unwrap()
             };
             let (a, b, tick) = (get("a"), get("b"), e.tick);

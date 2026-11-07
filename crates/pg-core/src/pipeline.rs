@@ -18,6 +18,7 @@ use crate::movement::MovementSystem;
 use crate::path::{BatchExecutor, PathCache, SerialExecutor};
 use crate::time::TimeFlags;
 use crate::world::WorldState;
+use ob_kernel::slot::{OrderKey, Slot, SlotSet};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
@@ -81,6 +82,16 @@ impl SystemSlot {
         SystemSlot::ALL.into_iter().find(|s| s.name() == name)
     }
 
+    /// This slot as the kernel's [`Slot`]: the run position is the discriminant, the name is `name()`.
+    pub const fn slot(self) -> Slot {
+        Slot::new(self as u8 as u16, self.name())
+    }
+
+    /// Playground's slots as the kernel's validated set.
+    pub fn slot_set() -> Option<SlotSet> {
+        SlotSet::new(SystemSlot::ALL.into_iter().map(SystemSlot::slot)).ok()
+    }
+
     /// The slot's cadence from the Blueprint's pipeline table. Event-driven slots (Memory,
     /// Relationship) are driven from the day boundary and by events until those exist.
     pub const fn cadence(self) -> Cadence {
@@ -120,12 +131,7 @@ impl Cadence {
     }
 }
 
-/// Before or after a built-in slot.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Placement {
-    Before,
-    After,
-}
+pub use ob_kernel::slot::Placement;
 
 /// A recorded event (Appendix B). Kinds are text so packs can add `<pack>.<type>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -394,22 +400,16 @@ impl Pipeline {
 
     fn rebuild_order(&mut self) {
         let mut idx: Vec<usize> = (0..self.entries.len()).collect();
-        // Total order: slot; then Before-extensions, the built-in, After-extensions; then
-        // registration sequence; then id.
-        let rank = |e: &Entry| match e.placement {
-            Some(Placement::Before) => 0u8,
-            None => 1,
-            Some(Placement::After) => 2,
-        };
+        // Total order (the kernel's rule): slot; then Before-extensions, the built-in, After-extensions;
+        // then registration sequence; then id.
+        let key = |e: &Entry| OrderKey::new(e.slot.slot(), e.placement, e.seq);
         idx.sort_by(|&a, &b| {
             let (ea, eb) = match (self.entries.get(a), self.entries.get(b)) {
                 (Some(x), Some(y)) => (x, y),
                 _ => return std::cmp::Ordering::Equal,
             };
-            ea.slot
-                .cmp(&eb.slot)
-                .then(rank(ea).cmp(&rank(eb)))
-                .then(ea.seq.cmp(&eb.seq))
+            key(ea)
+                .cmp(&key(eb))
                 .then_with(|| ea.system.id().cmp(eb.system.id()))
         });
         self.order = idx;
@@ -494,6 +494,25 @@ mod tests {
     use super::*;
     use crate::time::{flags_for, SlotMinutes};
     use std::sync::{Arc, Mutex};
+
+    /// The run positions and names are what packs and saved traces refer to: a change is a format break.
+    #[test]
+    fn playground_slots_are_pinned_and_form_a_valid_set() {
+        let set = SystemSlot::slot_set().expect("the thirteen slots are a valid set");
+        let got: Vec<(u16, &str)> = set.iter().map(|s| (s.order(), s.name())).collect();
+        let expected: Vec<(u16, &str)> = (1u16..)
+            .zip(SystemSlot::ALL)
+            .map(|(n, s)| (n, s.name()))
+            .collect();
+        assert_eq!(got, expected);
+        assert_eq!(set.len(), 13);
+        assert_eq!(
+            set.from_name("MovementSystem"),
+            Some(SystemSlot::Movement.slot())
+        );
+        assert_eq!(got.first(), Some(&(1, "NeedsSystem")));
+        assert_eq!(got.last(), Some(&(13, "Maintenance")));
+    }
 
     struct Recorder {
         id: String,

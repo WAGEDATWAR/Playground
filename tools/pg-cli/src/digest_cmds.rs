@@ -140,7 +140,7 @@ pub fn digest(spec: &DigestSpec, content: &Arc<ContentSet>) -> Result<String, St
             .map_or_else(|| id.to_owned(), |(_, _, n)| n.clone())
     };
     let id_of = |e: &pg_core::pipeline::Event, key: &str| -> Option<EntityId> {
-        e.detail.get(key)?.as_str()?.parse().ok()
+        pg_core::id::parse_id(e.detail.get(key)?.as_str()?).ok()
     };
 
     let mut first_talk: Option<(u64, EntityId, EntityId, String, String)> = None;
