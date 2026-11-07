@@ -16,7 +16,7 @@ Engine decisions are `ED-nnn`. Playground game decisions stay `D-nnn` in `docs/D
 | ED-006 | **One owner.** After the split, an Oberon crate changes only in the Oberon tree. A game configures first, extends second, upstreams third; a local patch needs an `UPSTREAM.md` row. A fix found in a game lands in Oberon first. | locked |
 | ED-007 | **Single writer, data over code, then scripts, then engine code.** Carried over unchanged: only the core's apply path writes world state; scripts and AI make typed, validated requests. | locked |
 | ED-008 | **Mod API naming:** `eng.*` for engine areas, `pg.*` stays Playground's namespace (API 0.2, Stage 2.6). | provisional |
-| ED-009 | **Crate prefix `ob-`** (matching `pg-`, `ce-`). | provisional, confirm before X1 |
+| ED-009 | **Crate prefix `ob-`** (matching `pg-`, `ce-`). | locked (confirmed 2026-11-06) |
 | ED-010 | **Scope of the first release:** kernel, content/pack/script/persist/host services, shared CLI, and modules both games use. No transformation system (Playground DF-073), no general renderer (a game owns its renderer), no multiplayer, no marketplace. Room is left for all of them. | locked |
 | ED-011 | **Repo shape:** one workspace while extracting (X0 to X5), then its own repo with tagged pins and drift gates (X8). | locked (D-092) |
 | ED-012 | **Modularity is Cargo-first.** Crates and features are the primary mechanism. A small run-time module registry (id, depends, provides, slots, tables, event kinds, settings) serves validation, mod loading and reports. Chimera's richer feature graph is adopted only as far as something reads it. | provisional |

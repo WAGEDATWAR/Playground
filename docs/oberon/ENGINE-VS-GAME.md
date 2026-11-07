@@ -105,7 +105,7 @@ Also noted, not seams: `pg-core` depends on `pg-content` and `pg-api` (acceptabl
 
 ## 4. Register — `pg-core`
 
-Columns: verdict, Oberon destination (crate prefix `ob-` is proposed, see ED-009), step.
+Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 
 ### 4.1 Kernel and seams
 
@@ -223,7 +223,7 @@ For each file in `Playground/crates/pg-<x>/src` also present at the same relativ
 
 ## 8. Open items for the register review
 
-1. Confirm the crate prefix `ob-` (ED-009) before X1; rename is mechanical but wide.
+1. ~~Confirm the crate prefix `ob-`~~ confirmed 2026-11-06 (ED-009).
 2. Confirm `capacity` goes in `ob-body` or the kernel. It is read by movement, scheduling, conversation and actions in Playground, and by the whole combat stack; a "body-less" game would define capacities directly. Leaning: `ob-body`, with the capacity registry itself in the kernel.
 3. Decide whether `ext` (pack component store) is also the home for *game* components or only pack components. CE uses typed fields; the store is generic enough for both, but game-owned components are better as registered state modules (S3).
 4. Decide whether `reason`/`events` catalogs live in the kernel with game data registered, or per-module. Leaning: kernel machinery, registered data.
