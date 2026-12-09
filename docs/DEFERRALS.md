@@ -61,6 +61,7 @@ Last reviewed: 2026-10-29, at the start of 1.9 (this page was created then; DF-0
 | DF-074 | Deferred | **Oberon kernel carries Playground seams**: `rng::Stream` names Playground's built-in streams (the closed `Kind` part is done in X2) | X1 moved the code unchanged to stay hash-neutral | `crates/ob-kernel/src/rng.rs` | Oberon X3 | Streams are registered per game; the kernel keeps `Raw`, `Event` and `Mod`; Playground goldens unchanged | D-093, D-094 |
 | DF-075 | Deferred | **Hash domain tag `pg-rows-v1` is fixed in the kernel** (Combat Engine still carries it) | A game-supplied parameter needs the composable world | `crates/ob-kernel/src/hash.rs` | Oberon X3 | The tag is supplied by the game; Playground keeps its value and its hashes | D-093 |
 | DF-076 | Deferred | **`hooks`, `ext`, `events` and `reason` still live in `pg-core`, and so do the `Pipeline` runner and `System` trait**; `reason` also carries Playground's sentence table | They depend on the world, map, commands and pipeline, or on game data; moving them is not a pure move | `crates/pg-core/src` | Oberon X3 | The machinery is in `ob-kernel`, the codes and sentences are registered by the game, goldens unchanged | D-093 |
+| DF-078 | Deferred | **Fixed-point `fx` and space traits (seams S6, S7)** | Planned as steps from Combat Engine material; Combat Engine is out of this project's scope and Playground needs neither fractions nor a second kind of space yet | `docs/oberon/ROADMAP.md` §6 | unscheduled (choose by the Oberon split gate, X8) | A game needs fractions or non-tile space; `fx` and `SpatialQuery`/`Navigation` exist in Oberon with the tile map implementing them, Playground pins unchanged | D-095 |
 
 ## C. Known limits and tuning debts
 
@@ -93,6 +94,8 @@ Last reviewed: 2026-10-29, at the start of 1.9 (this page was created then; DF-0
 | DF-071 | Animals and non-human humanoids | The physiology profile leaves room | D-040 |
 | DF-072 | Anatomy extensions after Stage 2B's base (eyes and ears, neck, spine segments) | After the base | D-040 |
 | DF-073 | Body-transformation system (genomes, morph, phases) as an Oberon module: parked indefinitely. Not in the first Oberon release; the user decides later whether and how fully to add it. Oberon keeps its body module to capacities and organism so nothing blocks it | Not a priority; large domain | D-092 |
+| DF-077 | Re-basing Combat Engine on Oberon (old step X6, ED-014): out of this project's scope, which is Playground and Oberon only. Parked, not reversed | Scope set by you on 2026-12-09 | D-095 |
+| DF-079 | Promoting reusable modules (`ob-actions`, `ob-mind`, `ob-items`, `ob-agents`, `ob-journal`, `ob-body`, `ob-space-grid`, `ob-gen`; old step X7) out of Playground. With one real game there is no evidence to promote them (ED-004); they stay in the game crate behind the seams | Needs a second real game | D-095, ED-004 |
 
 ## Closed
 
