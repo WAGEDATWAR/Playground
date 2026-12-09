@@ -10,6 +10,8 @@ Updated every time work starts, stops or changes direction. Newest status at the
 
 **Parked (come back later):** weather, seasons and fire (S-048, Roadmap section 12 item 8); animals and non-human humanoids (the physiology profile leaves room); anatomy extensions after Stage 2B's base (eyes and ears, neck, spine segments); customisable map sizes (Stage 3 generator controls); real art assets to replace procedural sprites.
 
+**Oberon split plan (D-095, 2026-12-09): awaiting your review.** `docs/oberon/ROADMAP.md` lays out how Playground becomes a game on Oberon: X3 clean services and content split, X4 kernel world, X5 generic tick, commands and replay (with `ob-sample` and `ob-conformance`), X6 calendar, X7 service inversion, X8 Playground as a consumer. Scope is Playground and Oberon only (Combat Engine re-base parked, DF-077). Order settled: keep the interleave, so **Stage 2.6 to 2.8 come first** and X3 starts after the 2.8 gate. Still open in §8: `ob.*` vs `eng.*`, the game crate name. Baseline before the work: build and 957 tests green on Linux.
+
 **Oberon (D-092, 2026-11-06):** the core is becoming its own engine, Oberon, shared with Combat Engine. Plan and interleave schedule in `docs/proposals/engine-extraction.md` (§7.5). X0 register drafted in `docs/oberon/` (INDEX, DECISIONS ED-001..014, ENGINE-VS-GAME): awaiting your review of its section 8 open items. Blueprint v3.22 (§2.1) drafted, `ob-` prefix confirmed (ED-009). X1 done (D-093, Blueprint v3.23): `ob-canon` + `ob-kernel` exist, hash-neutral. X2 done (D-094, Blueprint v3.24): open `KindId`/`KindSet` and the slot registry/order rule in `ob-kernel`, hash-neutral. Next: Stage 2.6 proper (the mod API work), then X3 after the 2.8 gate. Transformation parked as DF-073.
 
 ## CI status
