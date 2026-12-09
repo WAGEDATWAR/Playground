@@ -8,6 +8,7 @@ Running list of changes to the project and its documentation, newest first. Star
 - Docs: `docs/oberon/ROADMAP.md`, the plan for making Playground a game that runs on Oberon (steps X3 to X8), proposed for review (D-095).
 - Docs: proposed decisions ED-015 to ED-018 (`docs/oberon/DECISIONS.md`); deferrals DF-077 (Combat Engine re-base, out of scope), DF-078 (`fx` and space traits), DF-079 (module promotion); suggestions S-075 (sample game and conformance suite) and S-076 (the "no `ob-*` on `pg-*`" check); TODO and Oberon index updated.
 - Docs: this changelog created.
+- Docs: split order settled, keep the interleave (Stage 2.6 to 2.8 before X3).
 
 ## Summary of earlier history
 
