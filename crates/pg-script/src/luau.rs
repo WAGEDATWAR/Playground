@@ -7,9 +7,10 @@
 //! pack sees exactly the functions its capabilities allow and nothing else.
 
 use crate::vm::{
-    Cadence, CallResult, ComponentSpec, FieldSpec, Fuel, HandlerId, HookSpec, LogLevel,
-    Registrations, ScriptCommand, ScriptVm, SourceChunk, SystemSpec, Val, VmConfig, VmError,
-    MAX_DEPTH, MAX_INT, MAX_ITEMS, MAX_STRING,
+    ActionEffectSpec, ActionSpec, Cadence, CallResult, ComponentSpec, ConditionSpec,
+    EventHandlerSpec, FieldSpec, Fuel, HandlerId, HookSpec, LogLevel, Registrations, RestoreSpec,
+    ScriptCommand, ScriptVm, SourceChunk, SystemSpec, Val, VmConfig, VmError, MAX_DEPTH, MAX_INT,
+    MAX_ITEMS, MAX_STRING,
 };
 use mlua::chunk::{ChunkMode, Compiler};
 use mlua::{Error, Function, Lua, LuaOptions, RegistryKey, StdLib, Table, Value, VmState};
@@ -64,6 +65,14 @@ const DISABLED_BUILTINS: [&str; 33] = [
     "math.pi",
 ];
 const COMPONENT_KINDS: [&str; 3] = ["pawn", "object", "map"];
+/// At most this many of each list in an action (the core's own bound, `effects::MAX_PER_ACTION`).
+const MAX_ACTION_LIST: usize = 8;
+/// How far from the `at` tile a pack action may count as arrived.
+const MAX_WITHIN: i64 = 8;
+/// Event handlers one pack may register.
+const MAX_EVENT_HANDLERS: usize = 32;
+const CONDITION_KINDS: [&str; 4] = ["need_at_most", "need_at_least", "capacity", "company"];
+const EFFECT_KINDS: [&str; 2] = ["add_need", "add_memory"];
 
 /// What the host and the interrupt callback share about fuel.
 struct FuelState {
@@ -445,6 +454,184 @@ fn parse_system(v: &Val, handler: HandlerId) -> Result<SystemSpec, Error> {
     })
 }
 
+/// The items of a list value (an empty table counts as an empty list).
+fn list_of<'a>(v: Option<&'a Val>, what: &str) -> Result<&'a [Val], Error> {
+    match v {
+        None | Some(Val::Nil) => Ok(&[]),
+        Some(Val::List(l)) => Ok(l),
+        Some(Val::Map(m)) if m.is_empty() => Ok(&[]),
+        Some(_) => Err(rt(format!("{what} must be a list"))),
+    }
+}
+
+fn text_field(items: &[(&str, &Val)], name: &str, what: &str) -> Result<String, Error> {
+    field(items, name)
+        .and_then(Val::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| rt(format!("{what} needs a text `{name}`")))
+}
+
+fn int_field(items: &[(&str, &Val)], name: &str, what: &str) -> Result<i64, Error> {
+    field(items, name)
+        .and_then(Val::as_int)
+        .ok_or_else(|| rt(format!("{what} needs an integer `{name}`")))
+}
+
+fn bool_field(
+    items: &[(&str, &Val)],
+    name: &str,
+    default: bool,
+    what: &str,
+) -> Result<bool, Error> {
+    match field(items, name) {
+        None | Some(Val::Nil) => Ok(default),
+        Some(Val::Bool(b)) => Ok(*b),
+        Some(_) => Err(rt(format!("{what}: `{name}` must be true or false"))),
+    }
+}
+
+fn kind_of_entry<'a>(
+    items: &[(&'a str, &'a Val)],
+    known: &[&str],
+    what: &str,
+) -> Result<&'a str, Error> {
+    let kind = field(items, "kind").and_then(Val::as_str).ok_or_else(|| {
+        rt(format!(
+            "{what} needs a text `kind` (known: {})",
+            known.join(", ")
+        ))
+    })?;
+    if !known.contains(&kind) {
+        return Err(rt(format!(
+            "unknown {what} kind '{kind}'{} (known: {})",
+            pg_api::hint(kind, known.iter().copied()),
+            known.join(", ")
+        )));
+    }
+    Ok(kind)
+}
+
+/// `pg.actions.register` (API 0.2). Shape and types are checked here, with hints; ranges, need names and
+/// memory types are checked by the core when the host registers the action (and again when it runs).
+fn parse_action(v: &Val) -> Result<ActionSpec, Error> {
+    let items = entries(
+        v,
+        "an action",
+        &[
+            "id",
+            "summary",
+            "within",
+            "restores",
+            "preconditions",
+            "effects",
+            "interruptible",
+        ],
+    )?;
+    let id = text_field(&items, "id", "an action")?;
+    if !is_name(&id, 48) {
+        return Err(rt(format!(
+            "action id '{id}' must be lower-case letters, digits and underscores, starting with a letter (the pack's id is added in front)"
+        )));
+    }
+    let summary = text_field(&items, "summary", "an action")?;
+    if summary.trim().is_empty() || summary.chars().count() > 200 {
+        return Err(rt("an action's `summary` must be 1 to 200 characters"));
+    }
+    let within = match field(&items, "within") {
+        None | Some(Val::Nil) => 0,
+        Some(Val::Int(w)) if (0..=MAX_WITHIN).contains(w) => *w as u32,
+        Some(_) => {
+            return Err(rt(format!(
+                "`within` must be an integer from 0 to {MAX_WITHIN} (tiles)"
+            )))
+        }
+    };
+    let mut restores = Vec::new();
+    for r in list_of(field(&items, "restores"), "`restores`")? {
+        let f = entries(r, "a restore", &["need", "per_hour", "company"])?;
+        restores.push(RestoreSpec {
+            need: text_field(&f, "need", "a restore")?,
+            per_hour: int_field(&f, "per_hour", "a restore")?,
+            company: bool_field(&f, "company", false, "a restore")?,
+        });
+    }
+    let mut preconditions = Vec::new();
+    for c in list_of(field(&items, "preconditions"), "`preconditions`")? {
+        let f = entries(
+            c,
+            "a precondition",
+            &["kind", "need", "value", "id", "min", "radius"],
+        )?;
+        let what = "a precondition";
+        preconditions.push(match kind_of_entry(&f, &CONDITION_KINDS, "precondition")? {
+            "need_at_most" => ConditionSpec::NeedAtMost {
+                need: text_field(&f, "need", what)?,
+                value: int_field(&f, "value", what)?,
+            },
+            "need_at_least" => ConditionSpec::NeedAtLeast {
+                need: text_field(&f, "need", what)?,
+                value: int_field(&f, "value", what)?,
+            },
+            "capacity" => ConditionSpec::Capacity {
+                id: text_field(&f, "id", what)?,
+                min: int_field(&f, "min", what)?,
+            },
+            _ => ConditionSpec::Company {
+                radius: int_field(&f, "radius", what)?,
+            },
+        });
+    }
+    let mut effects = Vec::new();
+    for e in list_of(field(&items, "effects"), "`effects`")? {
+        let f = entries(
+            e,
+            "an effect",
+            &[
+                "kind",
+                "need",
+                "delta",
+                "memory_type",
+                "impact",
+                "summary_key",
+            ],
+        )?;
+        let what = "an effect";
+        effects.push(match kind_of_entry(&f, &EFFECT_KINDS, "effect")? {
+            "add_need" => ActionEffectSpec::AddNeed {
+                need: text_field(&f, "need", what)?,
+                delta: int_field(&f, "delta", what)?,
+            },
+            _ => ActionEffectSpec::AddMemory {
+                memory_type: text_field(&f, "memory_type", what)?,
+                impact: int_field(&f, "impact", what)?,
+                summary_key: text_field(&f, "summary_key", what)?,
+            },
+        });
+    }
+    if restores.len() > MAX_ACTION_LIST
+        || preconditions.len() > MAX_ACTION_LIST
+        || effects.len() > MAX_ACTION_LIST
+    {
+        return Err(rt(format!(
+            "an action may have at most {MAX_ACTION_LIST} restores, {MAX_ACTION_LIST} preconditions and {MAX_ACTION_LIST} effects"
+        )));
+    }
+    Ok(ActionSpec {
+        id,
+        summary,
+        within,
+        restores,
+        preconditions,
+        effects,
+        interruptible: bool_field(&items, "interruptible", true, "an action")?,
+    })
+}
+
+/// An event kind as packs write it: dot-separated lower-case names (`task.failed`).
+fn is_event_kind(s: &str) -> bool {
+    s.len() <= 64 && !s.is_empty() && s.split('.').all(|part| is_name(part, 64))
+}
+
 fn parse_commands(v: &Value) -> Result<Vec<ScriptCommand>, VmError> {
     let val = to_val(v)?;
     let Val::List(list) = val else {
@@ -725,6 +912,36 @@ impl LuauVm {
                 let handler = HandlerId(sh.handlers.len() as u32);
                 sh.handlers.push(key);
                 sh.reg.hooks.push(HookSpec { point, handler });
+                Ok(())
+            }),
+            ("actions", "register") => lua.create_function(move |_, t: Table| {
+                gate("pg.actions.register")?;
+                let spec =
+                    parse_action(&to_val(&Value::Table(t)).map_err(|e| rt(e.to_string()))?)?;
+                let mut sh = lock(&shared);
+                if sh.reg.actions.iter().any(|a| a.id == spec.id) {
+                    return Err(rt(format!("action '{}' is registered twice", spec.id)));
+                }
+                sh.reg.actions.push(spec);
+                Ok(())
+            }),
+            ("events", "on") => lua.create_function(move |lua, (kind, f): (String, Function)| {
+                gate("pg.events.on")?;
+                if !is_event_kind(&kind) {
+                    return Err(rt(format!(
+                        "'{kind}' is not an event kind (dot-separated lower-case names, such as task.failed)"
+                    )));
+                }
+                let key = lua.create_registry_value(f)?;
+                let mut sh = lock(&shared);
+                if sh.reg.events.len() >= MAX_EVENT_HANDLERS {
+                    return Err(rt(format!(
+                        "a pack may register at most {MAX_EVENT_HANDLERS} event handlers"
+                    )));
+                }
+                let handler = HandlerId(sh.handlers.len() as u32);
+                sh.handlers.push(key);
+                sh.reg.events.push(EventHandlerSpec { kind, handler });
                 Ok(())
             }),
             ("field", "int") => {

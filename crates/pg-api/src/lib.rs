@@ -10,7 +10,7 @@ mod hints;
 pub use hints::{closest, edit_distance, hint};
 
 /// The API version a build offers. `0.x` is unstable through Stage 10 (Blueprint §23.11).
-pub const API_VERSION: (u32, u32) = (0, 1);
+pub const API_VERSION: (u32, u32) = (0, 2);
 
 /// A capability a pack declares and the player approves (Blueprint §23.2).
 pub const CAPABILITIES: [&str; 7] = [
@@ -96,12 +96,36 @@ pub const TYPES: &[ApiType] = &[
         definition: "{ tick: number, day: number, minute: number, cmd: CommandBuffer }",
     },
     ApiType {
+        name: "Need",
+        definition: "{ need: string, per_hour: number, company: boolean? }",
+    },
+    ApiType {
+        name: "Condition",
+        definition: "{ kind: \"need_at_most\" | \"need_at_least\", need: string, value: number } | { kind: \"capacity\", id: string, min: number } | { kind: \"company\", radius: number }",
+    },
+    ApiType {
+        name: "ActionEffect",
+        definition: "{ kind: \"add_need\", need: string, delta: number } | { kind: \"add_memory\", memory_type: string, impact: number, summary_key: string }",
+    },
+    ApiType {
+        name: "ActionSpec",
+        definition: "{ id: string, summary: string, within: number?, restores: { Need }?, preconditions: { Condition }?, effects: { ActionEffect }?, interruptible: boolean? }",
+    },
+    ApiType {
+        name: "EventContext",
+        definition: "{ tick: number, day: number, minute: number, cmd: CommandBuffer, pawn: Entity? }",
+    },
+    ApiType {
+        name: "Event",
+        definition: "{ kind: string, tick: number, detail: { [string]: any } }",
+    },
+    ApiType {
         name: "SystemSpec",
         definition: "{ id: string, cadence: string, after: string?, query: Query, writes: { string }?, run: (ctx: Context, entity: Entity) -> () }",
     },
 ];
 
-/// Every function in API 0.1.
+/// Every function in API 0.2.
 pub const FUNCTIONS: &[ApiFn] = &[
     ApiFn {
         module: "pack",
@@ -142,6 +166,26 @@ pub const FUNCTIONS: &[ApiFn] = &[
         deprecated_in: None,
         signature: "(point: string, fn: (ctx: { [string]: any }) -> number) -> ()",
         summary: "Adds a bounded value hook; the engine combines the packs' answers and clamps the result.",
+    },
+    ApiFn {
+        module: "actions",
+        name: "register",
+        capability: Some("systems"),
+        phase: Phase::Load,
+        since: "0.2",
+        deprecated_in: None,
+        signature: "(spec: ActionSpec) -> ()",
+        summary: "Adds an action `<pack>.<id>` to the closed action registry: walk to a place (the `at` tile) and stay for the reserved time, restoring needs while there, with declarative preconditions checked when the task starts and effects applied when it finishes. Occupations name it in their duties or leisure.",
+    },
+    ApiFn {
+        module: "events",
+        name: "on",
+        capability: Some("data"),
+        phase: Phase::Load,
+        since: "0.2",
+        deprecated_in: None,
+        signature: "(kind: string, fn: (ctx: EventContext, event: Event) -> ()) -> ()",
+        summary: "Reads the event stream: the built-in EventSystem calls `fn` once for every event of `kind` (a catalogued kind, see `pg events list`) emitted earlier in the same tick, in emission order. `ctx.pawn` is the pawn the event names in its `pawn` field, as a read-only view. The handler may buffer writes to the pack's own components through `ctx.cmd`; it cannot change or emit events.",
     },
     ApiFn {
         module: "field",
@@ -292,7 +336,7 @@ impl HookPoint {
     }
 }
 
-/// Every hook point in API 0.1.
+/// Every hook point in API 0.2.
 pub const HOOK_POINTS: &[HookPoint] = &[
     HookPoint {
     id: "movement.speed_modifier",
@@ -363,6 +407,16 @@ HookPoint {
     since: "0.2",
     summary: "Scales how much a pawn wants to fill free time with planned leisure rather than leave it open, in permille (0 means leave it all open, 2000 twice as keen). Asked when a pawn's day is planned or replanned.",
     context: "pawn: Entity",
+},
+HookPoint {
+    id: "commitment.accept_modifier",
+    combiner: Combiner::Sum,
+    min: -300,
+    max: 300,
+    default: 0,
+    since: "0.2",
+    summary: "Added to how the invitee regards the proposer (affinity points, -1000..1000) when the invitee decides whether they are on too bad terms to meet; positive makes a yes likelier. A busy day still means no: the schedules must fit either way. Asked once per proposal the invitee answers, only for pairs who know each other.",
+    context: "pawn: Entity (the invitee), other: Entity (the proposer)",
 }];
 
 pub fn hook_point(id: &str) -> Option<&'static HookPoint> {

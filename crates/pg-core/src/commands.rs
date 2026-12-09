@@ -87,6 +87,10 @@ pub enum Command {
     },
     /// **Dev:** cancels a live commitment and frees both pawns' reserved slots.
     DevCancelCommitment { commitment: EntityId },
+    /// Quarantines a pack whose script call ran past the wall-clock watchdog (DF-019, Blueprint §23.6). The
+    /// watchdog reads a clock, so its verdict cannot be recomputed on replay; the runtime records it as this
+    /// input instead, and replaying the input reproduces the quarantine. Not a developer command.
+    QuarantinePack { pack: String, reason: String },
 }
 
 fn id_of(c: &Canon, key: &str) -> Result<EntityId, CanonError> {
@@ -218,6 +222,11 @@ impl ToCanon for Command {
                 ("type", Canon::str("dev_cancel_commitment")),
                 ("commitment", commitment.to_canon()),
             ]),
+            Command::QuarantinePack { pack, reason } => Canon::map([
+                ("type", Canon::str("quarantine_pack")),
+                ("pack", Canon::str(pack.clone())),
+                ("reason", Canon::str(reason.clone())),
+            ]),
         }
     }
 }
@@ -309,6 +318,10 @@ impl Command {
             }),
             "dev_cancel_commitment" => Ok(Command::DevCancelCommitment {
                 commitment: id_of(c, "commitment")?,
+            }),
+            "quarantine_pack" => Ok(Command::QuarantinePack {
+                pack: text_of(c, "pack")?,
+                reason: text_of(c, "reason")?,
             }),
             other => Err(CanonError(format!("unknown command type '{other}'"))),
         }
@@ -550,6 +563,20 @@ pub(crate) fn apply(
             ),
         ),
         Command::DevCancelCommitment { commitment } => cancel(world, tick, events, *commitment),
+        Command::QuarantinePack { pack, reason } => {
+            if pack.is_empty() || pack.len() > 64 || reason.len() > 400 {
+                events.push(rejected(tick, "quarantine_pack", "bad pack id or reason"));
+            } else if world.ext.record_error(pack, tick, 1, 1, true) {
+                events.push(event(
+                    tick,
+                    "script.quarantined",
+                    Canon::map([
+                        ("pack", Canon::str(pack.clone())),
+                        ("reason", Canon::str(reason.clone())),
+                    ]),
+                ));
+            }
+        }
         Command::DevSetBlocked { map, at, blocked } => match world.maps.get_mut(*map) {
             None => events.push(rejected(tick, "dev_set_blocked", &format!("no map {map}"))),
             Some(m) => match m.set_blocked(*at, *blocked) {
@@ -642,8 +669,38 @@ mod tests {
     }
 
     #[test]
+    fn a_recorded_watchdog_verdict_quarantines_the_pack_once() {
+        let mut world = WorldState::new("t", "s");
+        let mut events = Vec::new();
+        let q = Command::QuarantinePack {
+            pack: "slowpoke".into(),
+            reason: "system slowpoke.spin ran for 2500 ms".into(),
+        };
+        apply(&mut world, None, 40, &q, &mut events);
+        assert!(world.ext.is_quarantined("slowpoke"));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "script.quarantined");
+        // Applying it again (a replay that also tripped, say) changes nothing more.
+        apply(&mut world, None, 41, &q, &mut events);
+        assert_eq!(events.len(), 1);
+        let bad = Command::QuarantinePack {
+            pack: String::new(),
+            reason: "x".into(),
+        };
+        apply(&mut world, None, 42, &bad, &mut events);
+        assert_eq!(
+            events.last().map(|e| e.kind.as_str()),
+            Some("input_rejected")
+        );
+    }
+
+    #[test]
     fn every_command_round_trips_through_canonical_form() {
         let cmds = vec![
+            Command::QuarantinePack {
+                pack: "slowpoke".into(),
+                reason: "too slow".into(),
+            },
             Command::DevNudge { amount: -5 },
             Command::DevCreateMap {
                 w: 64,

@@ -156,12 +156,66 @@ pub struct HookSpec {
     pub handler: HandlerId,
 }
 
+/// A need an action restores while it is performed (API 0.2, `pg.actions.register`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestoreSpec {
+    pub need: String,
+    pub per_hour: i64,
+    pub company: bool,
+}
+
+/// A declarative precondition, checked by the engine when the task starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConditionSpec {
+    NeedAtMost { need: String, value: i64 },
+    NeedAtLeast { need: String, value: i64 },
+    Capacity { id: String, min: i64 },
+    Company { radius: i64 },
+}
+
+/// A declarative effect, applied by the engine when the task finishes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActionEffectSpec {
+    AddNeed {
+        need: String,
+        delta: i64,
+    },
+    AddMemory {
+        memory_type: String,
+        impact: i64,
+        summary_key: String,
+    },
+}
+
+/// A pack action as registered (API 0.2). Its id is the short name; the registry stores `<pack>.<id>`. Every
+/// pack action has the shape occupations use: walk to the `at` tile (stopping within `within` tiles) and
+/// stay for the reservation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionSpec {
+    pub id: String,
+    pub summary: String,
+    pub within: u32,
+    pub restores: Vec<RestoreSpec>,
+    pub preconditions: Vec<ConditionSpec>,
+    pub effects: Vec<ActionEffectSpec>,
+    pub interruptible: bool,
+}
+
+/// An event handler (`pg.events.on`, API 0.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EventHandlerSpec {
+    pub kind: String,
+    pub handler: HandlerId,
+}
+
 /// What the entry script registered during the load phase.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Registrations {
     pub components: Vec<ComponentSpec>,
     pub systems: Vec<SystemSpec>,
     pub hooks: Vec<HookSpec>,
+    pub actions: Vec<ActionSpec>,
+    pub events: Vec<EventHandlerSpec>,
 }
 
 /// A command a script asked for. The host validates every one before the core sees it.
@@ -248,7 +302,8 @@ pub trait ScriptVm: Send {
         Vec::new()
     }
 
-    /// Calls a registered function. `args` is a map with `ctx` (the context data) and optionally `entity`.
+    /// Calls a registered function. `args` is a map with `ctx` (the context data) and optionally `entity` (a
+    /// system's or hook's subject) or `event` (an event handler's event).
     fn call(&mut self, handler: HandlerId, args: &Val, fuel: Fuel) -> Result<CallResult, VmError>;
 
     /// Calls a registered function once per element of `args`, with the same budget for each. Each call is

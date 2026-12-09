@@ -143,6 +143,34 @@ impl ActionRegistry {
     /// The built-in actions, frozen.
     pub fn builtin() -> ActionRegistry {
         let mut r = ActionRegistry::new();
+        for d in builtin_defs() {
+            // The built-in ids are distinct and valid, and the registry is open here.
+            let _ = r.register(d);
+        }
+        r.freeze();
+        r
+    }
+
+    /// The built-in actions plus `extra` (pack actions registered during the load phase, in pack load order),
+    /// frozen. The first refused definition is the error; nothing is half-registered.
+    pub fn with_extra(
+        extra: impl IntoIterator<Item = ActionDef>,
+    ) -> Result<ActionRegistry, RegisterError> {
+        let mut r = ActionRegistry::new();
+        for d in builtin_defs() {
+            let _ = r.register(d);
+        }
+        for d in extra {
+            r.register(d)?;
+        }
+        r.freeze();
+        Ok(r)
+    }
+}
+
+/// The built-in action definitions.
+fn builtin_defs() -> Vec<ActionDef> {
+    {
         let tile = || Field::required(FieldSchema::Tile);
         let defs = [
             ActionDef {
@@ -257,14 +285,11 @@ impl ActionRegistry {
                 true,
             ),
         ]);
-        for d in defs {
-            // The built-in ids are distinct and valid, and the registry is open here.
-            let _ = r.register(d);
-        }
-        r.freeze();
-        r
+        defs.collect()
     }
+}
 
+impl ActionRegistry {
     /// Registers an action. Refused once the registry is frozen, for a duplicate id, a wrongly namespaced
     /// id, or a step that names a parameter that is not a tile.
     pub fn register(&mut self, def: ActionDef) -> Result<(), RegisterError> {
@@ -389,9 +414,22 @@ impl ActionRegistry {
 
 /// Static checks on an action's declared preconditions and effects: counts, ranges, and that every pawn
 /// reference names a parameter of the action that holds a pawn id.
+/// The most a restore may give per game hour (the built-in meal is 700).
+pub const MAX_RESTORE_PER_HOUR: u32 = 2000;
+
 fn check_declared(def: &ActionDef) -> Result<(), String> {
-    if def.preconditions.len() > MAX_PER_ACTION || def.effects.len() > MAX_PER_ACTION {
+    if def.preconditions.len() > MAX_PER_ACTION
+        || def.effects.len() > MAX_PER_ACTION
+        || def.restores.len() > MAX_PER_ACTION
+    {
         return Err(format!("at most {MAX_PER_ACTION} of each"));
+    }
+    for r in &def.restores {
+        if r.need.is_empty() || r.per_hour == 0 || r.per_hour > MAX_RESTORE_PER_HOUR {
+            return Err(format!(
+                "a restore needs a need and 1 to {MAX_RESTORE_PER_HOUR} points per hour"
+            ));
+        }
     }
     for pre in &def.preconditions {
         pre.check_shape()?;

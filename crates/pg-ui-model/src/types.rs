@@ -61,7 +61,7 @@ pub struct PackAbout {
     pub description: String,
     pub website: String,
     pub license: String,
-    /// The API versions the pack was built for, as the manifest writes them (`>=0.1 <0.2`).
+    /// The API versions the pack was built for, as the manifest writes them (`>=0.1 <0.3`).
     pub api: String,
 }
 

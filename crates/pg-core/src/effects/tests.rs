@@ -258,7 +258,9 @@ fn one_bad_effect_applies_none_of_them() {
     assert_eq!(kinds(&events, "task.failed").len(), 1);
     assert!(kinds(&events, "task.done").is_empty());
     let why = failure(&r);
-    assert_eq!(why.code, "precondition_failed");
+    // The action is the test pack's, so the reason names the pack (Blueprint §23.1 item 7).
+    assert_eq!(why.code, "pack_precondition_failed");
+    assert_eq!(why.param("pack").and_then(Canon::as_str), Some("test"));
     assert!(why.explain().contains("no_such_type"), "{}", why.explain());
 }
 
@@ -305,8 +307,14 @@ fn preconditions_gate_the_start_of_a_task() {
     assert!(!kinds(&events, "task.failed").is_empty());
     assert_eq!(need(&r.sim, r.a, "hunger"), 400);
     let why = failure(&r);
-    assert_eq!(why.code, "precondition_failed");
+    assert_eq!(why.code, "pack_precondition_failed");
     assert!(why.explain().contains("hunger is 400"), "{}", why.explain());
+    assert!(
+        why.explain()
+            .starts_with("The test pack's action test.picky could not start"),
+        "{}",
+        why.explain()
+    );
 }
 
 #[test]

@@ -60,6 +60,19 @@ pub fn schema_cmd(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// `pg api docs [--luau]` and `pg api version`: the API reference from its own command (Stage 2.6).
+pub fn api_cmd(args: &[String]) -> Result<ExitCode, String> {
+    match args.first().map(String::as_str) {
+        Some("docs") => docs(&args[1..]),
+        Some("version") => {
+            println!("{}.{}", pg_api::API_VERSION.0, pg_api::API_VERSION.1);
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(other) => Err(format!("unknown api command '{other}' (try docs, version)")),
+        None => Err("api needs a command: docs, version".into()),
+    }
+}
+
 fn docs(args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SPEC)?;
     if p.has("luau") {
@@ -605,7 +618,7 @@ fn new_pack(args: &[String]) -> Result<ExitCode, String> {
     std::fs::write(
         root.join("pack.json"),
         format!(
-            "{{\n  \"id\": \"{id}\",\n  \"name\": \"{id}\",\n  \"version\": \"0.1.0\",\n  \"api\": \">=0.1 <0.2\",\n  \"depends\": [{{ \"id\": \"base\", \"version\": \">=0.1\" }}],\n  \"capabilities\": [\"data\", \"systems\"],\n  \"entry\": \"scripts/main.luau\"\n}}\n"
+            "{{\n  \"id\": \"{id}\",\n  \"name\": \"{id}\",\n  \"version\": \"0.1.0\",\n  \"api\": \">=0.2 <0.3\",\n  \"depends\": [{{ \"id\": \"base\", \"version\": \">=0.1\" }}],\n  \"capabilities\": [\"data\", \"systems\"],\n  \"entry\": \"scripts/main.luau\"\n}}\n"
         ),
     )
     .map_err(|e| e.to_string())?;

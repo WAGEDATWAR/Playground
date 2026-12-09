@@ -171,10 +171,22 @@ fn lint(args: &[String]) -> Result<ExitCode, String> {
     let dirs = pack_dirs(args);
     match build(&dirs) {
         Ok(set) => {
-            let extra = pg_core::population::check_occupations(
-                set.game(),
-                &pg_core::action::ActionRegistry::builtin(),
+            // Occupations may use actions packs register in their scripts (API 0.2), so start the scripts
+            // to learn them; a pack that fails to start contributes none.
+            let scripts: Vec<pg_script::host::ScriptPackInput> = set
+                .script_packs()
+                .iter()
+                .map(pg_script::host::ScriptPackInput::from_content)
+                .collect();
+            let host = pg_script::host::ScriptHost::new(
+                &scripts,
+                1,
+                pg_script::host::ScriptLimits::default(),
             );
+            let registry =
+                pg_core::action::ActionRegistry::with_extra(host.actions().iter().cloned())
+                    .unwrap_or_else(|_| pg_core::action::ActionRegistry::builtin());
+            let extra = pg_core::population::check_occupations(set.game(), &registry);
             if !extra.is_empty() {
                 for i in extra.issues() {
                     println!("  {i}");

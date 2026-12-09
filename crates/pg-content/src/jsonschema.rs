@@ -130,7 +130,7 @@ pub fn manifest_schema() -> Canon {
                     "api",
                     obj([
                         ("type", s("string")),
-                        ("description", s("A range such as '>=0.1 <0.2'.")),
+                        ("description", s("A range such as '>=0.1 <0.3'.")),
                     ]),
                 ),
                 ("engine", obj([("type", s("string"))])),

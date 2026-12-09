@@ -125,6 +125,17 @@ impl Sim {
         self.services.hooks = hooks;
     }
 
+    /// Wall-clock watchdog trips the hook host saw since the last call (DF-019). The runtime submits each as
+    /// a `QuarantinePack` input for the next tick; a replay or shadow sim never calls this, so its own
+    /// timing cannot change what it simulates.
+    pub fn take_overruns(&mut self) -> Vec<crate::hooks::Overrun> {
+        self.services
+            .hooks
+            .as_mut()
+            .map(|h| h.take_overruns())
+            .unwrap_or_default()
+    }
+
     /// `(hits, misses)` of the path cache.
     pub fn path_cache_stats(&self) -> (u64, u64) {
         self.services.paths.stats()

@@ -81,3 +81,30 @@ fn the_generated_definitions_and_docs_mention_everything() {
     assert!(defs.starts_with("--!strict"));
     assert!(defs.contains("declare pg: {"));
 }
+
+#[test]
+fn api_0_2_adds_actions_events_and_the_commitment_hook() {
+    assert_eq!(API_VERSION, (0, 2));
+    let actions = find_function("actions", "register").unwrap();
+    assert_eq!(actions.capability, Some("systems"));
+    assert_eq!(actions.phase, Phase::Load);
+    assert_eq!(actions.since, "0.2");
+    let events = find_function("events", "on").unwrap();
+    assert_eq!(events.capability, Some("data"));
+    assert_eq!(events.phase, Phase::Load);
+    let data = allowed_functions(["data"]);
+    assert!(data.iter().any(|f| f.path() == "pg.events.on"));
+    assert!(!data.iter().any(|f| f.path() == "pg.actions.register"));
+    let h = hook_point("commitment.accept_modifier").unwrap();
+    assert_eq!(h.combiner, Combiner::Sum);
+    assert_eq!(h.resolve(&[]), 0);
+    assert_eq!(h.resolve(&[100, 50]), 150, "answers add up");
+    assert_eq!(h.resolve(&[1_000, 1_000]), 300, "and are clamped");
+    assert_eq!(h.resolve(&[-1_000]), -300);
+    // Everything new is dated, so the compatibility report can say what a 0.1 pack does not know.
+    for f in FUNCTIONS {
+        assert!(f.since == "0.1" || f.since == "0.2", "{}", f.path());
+    }
+    assert!(render_luau_defs().contains("API 0.2"));
+    assert!(render_docs().starts_with("# The `pg` API 0.2"));
+}

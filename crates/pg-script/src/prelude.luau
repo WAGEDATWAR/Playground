@@ -228,6 +228,8 @@ local function invoke(fn, args)
     local result
     if entity ~= nil then
         result = fn(ctx, view(entity))
+    elseif args.event ~= nil then
+        result = fn(ctx, table_freeze(args.event))
     else
         result = fn(ctx)
     end
