@@ -7,26 +7,37 @@
 //! * builds read-only views of the world as plain data, calls handlers, and applies the commands they
 //!   buffered through the core's validated write path ([`apply_set_field`]),
 //! * meters fuel per call and per tick, records errors in the world (so quarantine survives snapshots,
-//!   keyframes and saves) and reports them as events.
+//!   keyframes and saves) and reports them as events,
+//! * (API 0.2) turns registered actions into entries of the closed action registry, delivers the tick's
+//!   events to pack event handlers when the built-in EventSystem asks, and keeps a wall-clock watchdog over
+//!   every call (DF-019): a call that overruns it is reported to the runtime, which records the quarantine
+//!   as an input so replay reproduces it.
 //!
 //! The host itself holds no simulation state: everything that influences a later tick lives in the
 //! world. Rebuilding the host (and so every VM) at any tick must give identical results; the VM-reload
 //! tests check that.
 
 use crate::vm::{
-    Cadence as VmCadence, ComponentSpec, Fuel, HandlerId, ScriptCommand, ScriptVm, SourceChunk,
-    Val, VmConfig, VmError,
+    ActionEffectSpec, ActionSpec, Cadence as VmCadence, CallResult, ComponentSpec, ConditionSpec,
+    Fuel, HandlerId, ScriptCommand, ScriptVm, SourceChunk, Val, VmConfig, VmError,
 };
 use crate::LuauVm;
 use pg_api::HookPoint;
+use pg_content::schema::{Field, FieldSchema, ParamSchema};
+use pg_content::{ActionId, Origin, PackId};
+use pg_core::action::{ActionDef, ActionRegistry, Restore, StepTemplate};
 use pg_core::canon::Canon;
+use pg_core::effects::{Effect, Precondition};
+use pg_core::events::{Category, EventCatalog};
 use pg_core::ext::{apply_set_field, ComponentDef, ExtSchemas, FieldDef};
-use pg_core::hooks::HookHost;
+use pg_core::hooks::{HookHost, Overrun};
 use pg_core::id::{EntityId, Kind, KindId};
+use pg_core::pipeline::Event;
 use pg_core::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx};
 use pg_core::world::WorldState;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// A pack's scripts, as the host needs them.
 #[derive(Clone, Debug)]
@@ -62,6 +73,9 @@ pub struct ScriptLimits {
     /// Errors inside `error_window_ticks` that quarantine a pack.
     pub max_errors: usize,
     pub error_window_ticks: u64,
+    /// The wall-clock backstop per call, in milliseconds (`script_watchdog_ms`; 0 switches it off). Fuel is
+    /// the real limit; this only catches a hang fuel cannot see, so it is generous.
+    pub watchdog_ms: u64,
 }
 
 impl Default for ScriptLimits {
@@ -73,6 +87,7 @@ impl Default for ScriptLimits {
             memory_bytes: 8 * 1024 * 1024,
             max_errors: 3,
             error_window_ticks: 14_400,
+            watchdog_ms: 2_000,
         }
     }
 }
@@ -168,9 +183,14 @@ pub struct ScriptHost {
     /// Packs whose hook failed this tick: not asked again until the maintenance system has recorded it.
     failed_now: Vec<String>,
     limits: ScriptLimits,
-    /// Fuel spent by systems in the current tick.
+    /// Fuel spent by systems and event handlers in the current tick.
     tick_fuel: u64,
     tick_fuel_for: u64,
+    /// Pack actions, in pack load order, ready for the closed registry.
+    actions: Vec<ActionDef>,
+    /// Watchdog trips not yet collected by the runtime, and the packs that have tripped (each reported once).
+    overruns: Vec<Overrun>,
+    tripped: Vec<String>,
 }
 
 fn lock(h: &Mutex<ScriptHost>) -> std::sync::MutexGuard<'_, ScriptHost> {
@@ -228,6 +248,120 @@ fn component_def(pack: &str, c: &ComponentSpec) -> Result<ComponentDef, String> 
     })
 }
 
+fn int32(v: i64, what: &str) -> Result<i32, String> {
+    i32::try_from(v).map_err(|_| format!("{what} is out of range"))
+}
+
+fn uint32(v: i64, what: &str) -> Result<u32, String> {
+    u32::try_from(v).map_err(|_| format!("{what} must not be negative"))
+}
+
+/// A registered pack action as the core's [`ActionDef`]: `<pack>.<id>`, one `at` tile parameter, walk there
+/// and stay for the reservation. The core's registry checks the rest (ranges, counts, namespace).
+fn action_def(pack: &str, a: &ActionSpec) -> Result<ActionDef, String> {
+    let id = ActionId::new(&format!("{pack}.{}", a.id))
+        .map_err(|e| format!("action '{}': {e}", a.id))?;
+    let origin = Origin::Pack(PackId::new(pack).map_err(|e| format!("pack id: {e}"))?);
+    let mut restores = Vec::new();
+    for r in &a.restores {
+        restores.push(Restore {
+            need: r.need.clone(),
+            per_hour: uint32(r.per_hour, "a restore's per_hour")?,
+            company: r.company,
+        });
+    }
+    let mut preconditions = Vec::new();
+    for c in &a.preconditions {
+        preconditions.push(match c {
+            ConditionSpec::NeedAtMost { need, value } => Precondition::NeedAtMost {
+                need: need.clone(),
+                max: int32(*value, "a need threshold")?,
+            },
+            ConditionSpec::NeedAtLeast { need, value } => Precondition::NeedAtLeast {
+                need: need.clone(),
+                min: int32(*value, "a need threshold")?,
+            },
+            ConditionSpec::Capacity { id, min } => Precondition::Capacity {
+                id: id.clone(),
+                min: int32(*min, "a capacity threshold")?,
+            },
+            ConditionSpec::Company { radius } => Precondition::Company {
+                radius: uint32(*radius, "a company radius")?,
+            },
+        });
+    }
+    let mut effects = Vec::new();
+    for e in &a.effects {
+        effects.push(match e {
+            ActionEffectSpec::AddNeed { need, delta } => Effect::AddNeed {
+                need: need.clone(),
+                delta: int32(*delta, "a need change")?,
+            },
+            ActionEffectSpec::AddMemory {
+                memory_type,
+                impact,
+                summary_key,
+            } => Effect::AddMemory {
+                with: None,
+                memory_type: memory_type.clone(),
+                impact: int32(*impact, "a memory impact")?,
+                summary_key: summary_key.clone(),
+            },
+        });
+    }
+    Ok(ActionDef {
+        id,
+        origin,
+        params: ParamSchema::new().field("at", Field::required(FieldSchema::Tile)),
+        steps: vec![
+            StepTemplate::MoveTo {
+                param: "at".into(),
+                within: a.within,
+            },
+            StepTemplate::PerformUntilSlotEnd,
+        ],
+        interruptible: a.interruptible,
+        // Proposable by the LLM only with the `ai` capability, which arrives in Stage 10.
+        ai_proposable: false,
+        summary: a.summary.clone(),
+        restores,
+        preconditions,
+        effects,
+    })
+}
+
+/// Canonical event detail as a boundary value (integers beyond the script range are clamped).
+fn canon_to_val(c: &Canon) -> Val {
+    match c {
+        Canon::Null => Val::Nil,
+        Canon::Bool(b) => Val::Bool(*b),
+        Canon::Int(i) => Val::Int(
+            i64::try_from(*i)
+                .unwrap_or(if *i < 0 { i64::MIN } else { i64::MAX })
+                .clamp(-crate::vm::MAX_INT, crate::vm::MAX_INT),
+        ),
+        Canon::Str(s) => Val::Str(cap(s, crate::vm::MAX_STRING)),
+        Canon::List(l) => Val::List(l.iter().map(canon_to_val).collect()),
+        Canon::Map(m) => Val::map(m.iter().map(|(k, v)| (k.clone(), canon_to_val(v)))),
+    }
+}
+
+/// Events a pack may handle: catalogued kinds, except the pack diagnostics (a handler must not react to
+/// script errors, which are emitted after the EventSystem in any case).
+fn check_event_kind(kind: &str) -> Result<(), String> {
+    let catalog = EventCatalog::builtin();
+    match catalog.get(kind) {
+        Some(def) if def.category == Category::Pack => Err(format!(
+            "events of kind '{kind}' are pack diagnostics and cannot be handled"
+        )),
+        Some(_) => Ok(()),
+        None => Err(format!(
+            "'{kind}' is not a catalogued event kind{} (see `pg events list`)",
+            pg_api::hint(kind, catalog.iter().map(|d| d.kind.as_str()))
+        )),
+    }
+}
+
 fn cap(text: &str, max: usize) -> String {
     let mut s = text.to_owned();
     if s.len() > max {
@@ -264,6 +398,9 @@ impl ScriptHost {
             limits,
             tick_fuel: 0,
             tick_fuel_for: u64::MAX,
+            actions: Vec::new(),
+            overruns: Vec::new(),
+            tripped: Vec::new(),
         };
         for p in packs {
             if let Err(message) = host.start_pack(p, seed, factory) {
@@ -326,15 +463,81 @@ impl ScriptHost {
                 }
             }
         }
+        let mut actions = Vec::new();
+        for a in &reg.actions {
+            actions.push(action_def(&p.id, a)?);
+        }
+        if !actions.is_empty() {
+            // Registering into a scratch copy finds every refusal before anything is kept.
+            ActionRegistry::with_extra(self.actions.iter().cloned().chain(actions.iter().cloned()))
+                .map_err(|e| e.to_string())?;
+        }
+        for e in &reg.events {
+            check_event_kind(&e.kind)?;
+        }
         for d in defs {
             self.schemas.register(d)?;
         }
+        self.actions.extend(actions);
         self.packs.push(Loaded {
             id: p.id.clone(),
             vm,
             reg,
         });
         Ok(())
+    }
+
+    /// The actions packs registered, in load order (ready for [`ActionRegistry::with_extra`]).
+    pub fn actions(&self) -> &[ActionDef] {
+        &self.actions
+    }
+
+    /// Calls a handler under the wall-clock watchdog. The call's result never depends on the clock: an
+    /// overrun is only noted (once per pack) for the runtime to record as a `QuarantinePack` input.
+    fn timed_call(
+        &mut self,
+        pack_index: usize,
+        handler: HandlerId,
+        args: &Val,
+        fuel: Fuel,
+        point: &str,
+    ) -> Result<CallResult, VmError> {
+        let watchdog = self.limits.watchdog_ms;
+        let Some(pack) = self.packs.get_mut(pack_index) else {
+            return Err(VmError::BadValue("no such pack".into()));
+        };
+        let started = Instant::now();
+        let result = pack.vm.call(handler, args, fuel);
+        let took = started.elapsed();
+        if watchdog > 0
+            && took > Duration::from_millis(watchdog)
+            && !self.tripped.contains(&pack.id)
+        {
+            self.tripped.push(pack.id.clone());
+            self.overruns.push(Overrun {
+                pack: pack.id.clone(),
+                reason: cap(
+                    &format!(
+                        "{point} ran for {} ms, past the {watchdog} ms watchdog",
+                        took.as_millis()
+                    ),
+                    200,
+                ),
+            });
+        }
+        result
+    }
+
+    /// Watchdog trips since the last call.
+    pub fn take_overruns(&mut self) -> Vec<Overrun> {
+        std::mem::take(&mut self.overruns)
+    }
+
+    /// Whether some started pack handles events of `kind`.
+    pub fn listens(&self, kind: &str) -> bool {
+        self.packs
+            .iter()
+            .any(|p| p.reg.events.iter().any(|e| e.kind == kind))
     }
 
     /// Records what every handler costs into `meter` from now on.
@@ -526,9 +729,6 @@ impl ScriptHost {
         let mut printed: Vec<(crate::vm::LogLevel, String)> = Vec::new();
         let per_call = self.limits.fuel_per_call;
         let per_tick = self.limits.fuel_per_tick;
-        let Some(pack) = self.packs.get_mut(pack_index) else {
-            return;
-        };
         for (entity, a) in &args {
             if self.tick_fuel >= per_tick {
                 errors.push(format!(
@@ -537,7 +737,7 @@ impl ScriptHost {
                 break;
             }
             let budget = per_call.min(per_tick - self.tick_fuel);
-            match pack.vm.call(spec.handler, a, Fuel(budget)) {
+            match self.timed_call(pack_index, spec.handler, a, Fuel(budget), &point) {
                 Ok(r) => {
                     if let Some(m) = &self.meter {
                         m.record_call(&pack_id, &point, r.fuel);
@@ -553,11 +753,22 @@ impl ScriptHost {
             }
         }
         // What the pack printed with pg.log reaches the developer console as `script.log` events.
+        Self::emit_log(ctx, &pack_id, printed);
+        // Apply every successful call's commands in entity order, through the core's validation.
+        for (entity, commands) in buffered {
+            self.apply_commands(ctx, &pack_id, &entity.to_string(), commands);
+        }
+        for e in errors {
+            self.report_error(ctx, &pack_id, &point, &e, false);
+        }
+    }
+
+    fn emit_log(ctx: &mut TickCtx<'_>, pack_id: &str, printed: Vec<(crate::vm::LogLevel, String)>) {
         for (level, text) in printed {
             ctx.emit(
                 "script.log",
                 Canon::map([
-                    ("pack", Canon::str(pack_id.clone())),
+                    ("pack", Canon::str(pack_id)),
                     (
                         "level",
                         Canon::str(match level {
@@ -569,48 +780,149 @@ impl ScriptHost {
                 ]),
             );
         }
-        // Apply every successful call's commands in entity order, through the core's validation.
-        for (entity, commands) in buffered {
-            for c in commands {
-                let ScriptCommand::SetField {
-                    entity: target,
-                    component,
-                    field,
-                    value,
-                } = c;
-                let result = pg_core::id::parse_id(&target)
-                    .map_err(|_| format!("'{target}' is not an entity id"))
-                    .and_then(|id| {
-                        apply_set_field(
-                            ctx.world,
-                            &self.schemas,
-                            &pack_id,
-                            id,
-                            &Self::full_name(&pack_id, &component),
-                            &field,
-                            value,
-                        )
-                        .map_err(|e| e.to_string())
-                    });
-                if let Err(reason) = result {
-                    ctx.emit(
-                        "input_rejected",
-                        Canon::map([
-                            ("command", Canon::str("script.set_field")),
-                            (
-                                "reason",
-                                Canon::str(cap(
-                                    &format!("{pack_id}: {reason} (from {entity})"),
-                                    400,
-                                )),
-                            ),
-                        ]),
-                    );
-                }
+    }
+
+    /// Applies one call's buffered commands through the core's validation; a refused command is reported
+    /// as `input_rejected` naming the pack and what the call was about (`from`), and the rest still apply.
+    fn apply_commands(
+        &self,
+        ctx: &mut TickCtx<'_>,
+        pack_id: &str,
+        from: &str,
+        commands: Vec<ScriptCommand>,
+    ) {
+        for c in commands {
+            let ScriptCommand::SetField {
+                entity: target,
+                component,
+                field,
+                value,
+            } = c;
+            let result = pg_core::id::parse_id(&target)
+                .map_err(|_| format!("'{target}' is not an entity id"))
+                .and_then(|id| {
+                    apply_set_field(
+                        ctx.world,
+                        &self.schemas,
+                        pack_id,
+                        id,
+                        &Self::full_name(pack_id, &component),
+                        &field,
+                        value,
+                    )
+                    .map_err(|e| e.to_string())
+                });
+            if let Err(reason) = result {
+                ctx.emit(
+                    "input_rejected",
+                    Canon::map([
+                        ("command", Canon::str("script.set_field")),
+                        (
+                            "reason",
+                            Canon::str(cap(&format!("{pack_id}: {reason} (from {from})"), 400)),
+                        ),
+                    ]),
+                );
             }
         }
-        for e in errors {
-            self.report_error(ctx, &pack_id, &point, &e, false);
+    }
+
+    /// Delivers this tick's events to the packs' handlers (the built-in EventSystem calls this through
+    /// [`HookHost::deliver`]). Order: events in emission order, then packs in load order, then handlers in
+    /// registration order. Each call gets its own fuel and shares the tick budget with pack systems; its
+    /// commands apply as soon as it returns, so a later handler sees an earlier one's writes. A failure is
+    /// recorded against the pack (and may quarantine it, after which it gets no more events).
+    fn deliver_events(&mut self, ctx: &mut TickCtx<'_>, events: &[Event]) {
+        let tick = ctx.flags.tick;
+        if self.tick_fuel_for != tick {
+            self.tick_fuel_for = tick;
+            self.tick_fuel = 0;
+        }
+        let per_call = self.limits.fuel_per_call;
+        let per_tick = self.limits.fuel_per_tick;
+        let ctx_data = Val::map([
+            ("tick", Val::Int(i64::try_from(tick).unwrap_or(i64::MAX))),
+            (
+                "day",
+                Val::Int(i64::try_from(ctx.flags.day).unwrap_or(i64::MAX)),
+            ),
+            ("minute", Val::Int(i64::from(ctx.flags.minute_of_day))),
+        ]);
+        for event in events {
+            // The pawn the event is about, when its detail names a live one.
+            let subject = event
+                .detail
+                .get("pawn")
+                .and_then(Canon::as_str)
+                .and_then(|s| pg_core::id::parse_id(s).ok())
+                .filter(|id| ctx.world.pawns.get(*id).is_some());
+            let point = format!("event {}", event.kind);
+            for pack_index in 0..self.packs.len() {
+                let Some(pack) = self.packs.get(pack_index) else {
+                    continue;
+                };
+                let pack_id = pack.id.clone();
+                let handlers: Vec<HandlerId> = pack
+                    .reg
+                    .events
+                    .iter()
+                    .filter(|h| h.kind == event.kind)
+                    .map(|h| h.handler)
+                    .collect();
+                for handler in handlers {
+                    if ctx.world.ext.is_quarantined(&pack_id) {
+                        break;
+                    }
+                    if self.tick_fuel >= per_tick {
+                        self.report_error(
+                            ctx,
+                            &pack_id,
+                            &point,
+                            &format!("the tick's script fuel budget ({per_tick}) was used up; the event was not delivered"),
+                            false,
+                        );
+                        break;
+                    }
+                    // Built per call, so a handler sees the writes of the handlers before it.
+                    let mut handler_ctx = match &ctx_data {
+                        Val::Map(m) => m.clone(),
+                        _ => Vec::new(),
+                    };
+                    if let Some(p) = subject {
+                        handler_ctx
+                            .push(("pawn".to_owned(), self.entity_view(ctx.world, &pack_id, p)));
+                    }
+                    let args = Val::map([
+                        ("ctx", Val::map(handler_ctx)),
+                        (
+                            "event",
+                            Val::map([
+                                ("kind", Val::Str(event.kind.clone())),
+                                (
+                                    "tick",
+                                    Val::Int(i64::try_from(event.tick).unwrap_or(i64::MAX)),
+                                ),
+                                ("detail", canon_to_val(&event.detail)),
+                            ]),
+                        ),
+                    ]);
+                    let budget = per_call.min(per_tick - self.tick_fuel);
+                    match self.timed_call(pack_index, handler, &args, Fuel(budget), &point) {
+                        Ok(r) => {
+                            if let Some(m) = &self.meter {
+                                m.record_call(&pack_id, &point, r.fuel);
+                            }
+                            self.tick_fuel += r.fuel;
+                            Self::emit_log(ctx, &pack_id, r.log);
+                            self.apply_commands(ctx, &pack_id, &point, r.commands);
+                        }
+                        Err(e) => {
+                            self.tick_fuel += budget;
+                            self.report_error(ctx, &pack_id, &point, &e.to_string(), false);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -656,6 +968,7 @@ impl ScriptHost {
         point: &'static HookPoint,
         world: &WorldState,
         subject: EntityId,
+        other: Option<EntityId>,
         explain: bool,
     ) -> Vec<(String, i64)> {
         let mut answers = Vec::new();
@@ -679,18 +992,25 @@ impl ScriptHost {
                 continue;
             }
             let pack_id = pack.id.clone();
-            let args = Val::map([(
-                "ctx",
-                Val::map([
-                    ("tick", Val::Int(i64::try_from(tick).unwrap_or(i64::MAX))),
-                    ("pawn", self.entity_view(world, &pack_id, subject)),
-                ]),
-            )]);
-            let Some(pack) = self.packs.get_mut(i) else {
-                continue;
-            };
+            let mut context = vec![
+                ("tick", Val::Int(i64::try_from(tick).unwrap_or(i64::MAX))),
+                ("pawn", self.entity_view(world, &pack_id, subject)),
+            ];
+            if let Some(o) = other {
+                context.push(("other", self.entity_view(world, &pack_id, o)));
+            }
+            let args = Val::map([("ctx", Val::map(context))]);
+            let label = format!("hook {}", point.id);
             for h in handlers {
-                match pack.vm.call(h, &args, Fuel(per_call)) {
+                let called = if explain {
+                    match self.packs.get_mut(i) {
+                        Some(pack) => pack.vm.call(h, &args, Fuel(per_call)),
+                        None => break,
+                    }
+                } else {
+                    self.timed_call(i, h, &args, Fuel(per_call), &label)
+                };
+                match called {
                     Ok(r) => {
                         if let (Some(m), false) = (&self.meter, explain) {
                             m.record_call(&pack_id, &format!("hook {}", point.id), r.fuel);
@@ -770,10 +1090,36 @@ impl HookHost for HostHooks {
         subject: EntityId,
     ) -> Vec<i64> {
         lock(&self.0)
-            .answer_hook(point, world, subject, false)
+            .answer_hook(point, world, subject, None, false)
             .into_iter()
             .map(|(_, v)| v)
             .collect()
+    }
+
+    fn ask_about(
+        &mut self,
+        point: &'static HookPoint,
+        world: &WorldState,
+        subject: EntityId,
+        other: Option<EntityId>,
+    ) -> Vec<i64> {
+        lock(&self.0)
+            .answer_hook(point, world, subject, other, false)
+            .into_iter()
+            .map(|(_, v)| v)
+            .collect()
+    }
+
+    fn listens(&self, kind: &str) -> bool {
+        lock(&self.0).listens(kind)
+    }
+
+    fn deliver(&mut self, ctx: &mut TickCtx<'_>, events: &[Event]) {
+        lock(&self.0).deliver_events(ctx, events);
+    }
+
+    fn take_overruns(&mut self) -> Vec<Overrun> {
+        lock(&self.0).take_overruns()
     }
 
     fn explain(
@@ -782,7 +1128,7 @@ impl HookHost for HostHooks {
         world: &WorldState,
         subject: EntityId,
     ) -> Vec<(String, i64)> {
-        lock(&self.0).answer_hook(point, world, subject, true)
+        lock(&self.0).answer_hook(point, world, subject, None, true)
     }
 }
 
@@ -792,6 +1138,12 @@ pub fn install(
     host: &Arc<Mutex<ScriptHost>>,
     pipeline: &mut Pipeline,
 ) -> Result<HostHooks, String> {
+    // Pack actions join the closed registry before anything else is built from it (D-096).
+    let actions: Vec<ActionDef> = lock(host).actions.clone();
+    if !actions.is_empty() {
+        let registry = ActionRegistry::with_extra(actions).map_err(|e| e.to_string())?;
+        pipeline.replace_actions(Arc::new(registry));
+    }
     let layout: Vec<(usize, usize, String, VmCadence, Option<String>)> = {
         let h = lock(host);
         h.packs

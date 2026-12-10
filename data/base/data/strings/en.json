@@ -20,6 +20,7 @@
   "reason.leisure_chosen": "Leisure was chosen at slot {slot} for {slots} slot(s) (weight {weight} of {total}{because}).",
   "reason.moved_later": "A reservation was moved from slot {from} to slot {to} because an urgent need took its slot.",
   "reason.no_free_slot": "{what} was dropped: no free slot remained today.",
+  "reason.pack_precondition_failed": "The {pack} pack's action {action} could not start: {why}.",
   "reason.path_blocked": "The route stayed blocked by other pawns.",
   "reason.precondition_failed": "The action's preconditions did not hold: {why}.",
   "reason.replanned": "The rest of the day was replanned from slot {from}: {why}.",

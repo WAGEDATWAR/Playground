@@ -25,7 +25,7 @@ local ALLOWED_GLOBALS = {
     pcall = true, print = true, rawequal = true, rawget = true, rawlen = true, rawset = true,
     require = true, select = true, setmetatable = true, tonumber = true, tostring = true, type = true,
     typeof = true, unpack = true, xpcall = true, _G = true, _VERSION = true,
-    math = true, string = true, table = true, utf8 = true, bit32 = true, buffer = true, pg = true,
+    math = true, string = true, table = true, utf8 = true, bit32 = true, buffer = true, pg = true, eng = true,
 }
 local doomed, nd = {}, 0
 for k in next, G do
@@ -228,6 +228,8 @@ local function invoke(fn, args)
     local result
     if entity ~= nil then
         result = fn(ctx, view(entity))
+    elseif args.event ~= nil then
+        result = fn(ctx, table_freeze(args.event))
     else
         result = fn(ctx)
     end

@@ -5,6 +5,11 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-09
+- Script API namespace (D-097, your decision): engine areas are now canonical under `eng.*` (`eng.components`, `eng.field`, `eng.systems`, `eng.hooks`, `eng.events`, `eng.pack`, `eng.rand`, `eng.math`, `eng.log`); `pg.actions.register` stays `pg.*`; the 0.1 `pg.*` names keep working as aliases through API 0.x; `events.on` is `eng.events.on` only. Generated docs, `pg.d.luau`, the content lint and the `pg pack new` scaffold follow. ED-008 accepted, Oberon ROADMAP §8 Q2 answered, DF-084 closed, Blueprint v3.25 §23.1 and §23.7. Hash-neutral; 981 tests.
+- Build: `Cargo.lock` updates (url, serde_json, serde, and the yanked async-executor and pin-project-lite) so `cargo-deny` passes on new advisories.
+- Stage 2.6, modding API 0.2 (D-096, Blueprint v3.25): `pg.actions.register` (pack actions in the closed registry, attributed precondition failures), `eng.events.on` (first drafted as `pg.events.on`) read by the new built-in EventSystem (slot 12, every tick), the `commitment.accept_modifier` hook, the wall-clock script watchdog recorded as a `QuarantinePack` input, `pg api docs` / `pg api version`, `pg content lint` aware of pack actions. `API_VERSION` 0.2; cookbook manifests now `>=0.1 <0.3`. No golden moved.
+- Tests: 21 new (API table, VM registration and hostile corpus for actions and events, EventSystem delivery rules, the commitment hook, `QuarantinePack`, and `crates/pg-script/tests/api02.rs`: a pack action in a generated town, attribution, event tallies, VM-reload replay, safe mode, misbehaving handlers, watchdog replay). 978 pass.
+- Docs: DEFERRALS closes DF-004, DF-017, DF-019 and adds DF-080 to DF-084; DF-006 updated; PLAN marks 2.6 done; TODO, SUGGESTIONS (S-077, S-078), Oberon roadmap note.
 - Docs: `docs/oberon/ROADMAP.md`, the plan for making Playground a game that runs on Oberon (steps X3 to X8), proposed for review (D-095).
 - Docs: proposed decisions ED-015 to ED-018 (`docs/oberon/DECISIONS.md`); deferrals DF-077 (Combat Engine re-base, out of scope), DF-078 (`fx` and space traits), DF-079 (module promotion); suggestions S-075 (sample game and conformance suite) and S-076 (the "no `ob-*` on `pg-*`" check); TODO and Oberon index updated.
 - Docs: this changelog created.

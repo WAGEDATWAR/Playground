@@ -1060,7 +1060,7 @@ fn enabling_a_pack_turns_on_what_it_needs_and_installing_again_updates_it_in_pla
     std::fs::create_dir_all(&mornings).unwrap();
     std::fs::write(
         mornings.join("pack.json"),
-        r#"{"id":"mornings","name":"Mornings","version":"0.1.0","api":">=0.1 <0.2","depends":[{"id":"base","version":">=0.1"},{"id":"caffeine","version":">=0.1"}],"capabilities":["data"]}"#,
+        r#"{"id":"mornings","name":"Mornings","version":"0.1.0","api":">=0.1 <0.3","depends":[{"id":"base","version":">=0.1"},{"id":"caffeine","version":">=0.1"}],"capabilities":["data"]}"#,
     )
     .unwrap();
     // Leave and come back, so the list is read again.

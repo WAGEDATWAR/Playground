@@ -47,6 +47,7 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("unreachable_or_too_far", "No path was found to the destination."),
     ("path_blocked", "The route stayed blocked by other pawns."),
     ("precondition_failed", "The action's preconditions did not hold: {why}."),
+    ("pack_precondition_failed", "The {pack} pack's action {action} could not start: {why}."),
     ("interrupted", "The task was interrupted because the schedule moved on."),
     ("unaffordable", "The pawn could not afford the action."),
     ("unauthorized", "The pawn is not permitted to do this."),
