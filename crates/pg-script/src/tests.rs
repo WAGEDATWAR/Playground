@@ -104,6 +104,7 @@ fn only_allow_listed_globals_exist() {
         "assert",
         "bit32",
         "buffer",
+        "eng",
         "error",
         "getmetatable",
         "ipairs",
@@ -218,9 +219,11 @@ fn the_pg_table_is_exactly_what_the_capabilities_allow() {
             name: ENTRY.into(),
             source: r#"
                 local out = {}
-                for module, v in pairs(pg) do
-                    if type(v) == "function" then out[#out + 1] = "pg." .. module
-                    else for name in pairs(v) do out[#out + 1] = "pg." .. module .. "." .. name end end
+                for _, root in ipairs({ "eng", "pg" }) do
+                    for module, v in pairs(_G[root]) do
+                        if type(v) == "function" then out[#out + 1] = root .. "." .. module
+                        else for name in pairs(v) do out[#out + 1] = root .. "." .. module .. "." .. name end end
+                    end
                 end
                 error("LIST:" .. table.concat(out, ","))
             "#
@@ -243,7 +246,7 @@ fn the_pg_table_is_exactly_what_the_capabilities_allow() {
         got.sort_unstable();
         let mut want: Vec<String> = pg_api::allowed_functions(caps.iter().copied())
             .iter()
-            .map(|f| f.path())
+            .flat_map(|f| f.paths())
             .collect();
         want.sort();
         assert_eq!(got, want, "capabilities {caps:?}");
@@ -1298,20 +1301,20 @@ fn hostile_and_mistaken_actions_are_refused_with_precise_messages() {
 fn events_on_takes_a_kind_and_a_function_at_load_only() {
     let (_, reg) = make(
         &all_caps(),
-        r#"pg.events.on("task.failed", function(ctx, e) end)
-           pg.events.on("commitment.declined", function(ctx, e) end)"#,
+        r#"eng.events.on("task.failed", function(ctx, e) end)
+           eng.events.on("commitment.declined", function(ctx, e) end)"#,
     )
     .unwrap();
     let kinds: Vec<&str> = reg.events.iter().map(|e| e.kind.as_str()).collect();
     assert_eq!(kinds, ["task.failed", "commitment.declined"]);
     for (source, needle) in [
         (
-            r#"pg.events.on("Task Failed", function() end)"#,
+            r#"eng.events.on("Task Failed", function() end)"#,
             "not an event kind",
         ),
-        (r#"pg.events.on("task.failed", 5)"#, ""),
+        (r#"eng.events.on("task.failed", 5)"#, ""),
         (
-            r#"for i = 1, 33 do pg.events.on("task.failed", function() end) end"#,
+            r#"for i = 1, 33 do eng.events.on("task.failed", function() end) end"#,
             "at most 32",
         ),
     ] {
@@ -1322,7 +1325,7 @@ fn events_on_takes_a_kind_and_a_function_at_load_only() {
     let (mut vm, reg) = make(
         &all_caps(),
         r#"pg.systems.register({ id = "t", cadence = "tick", query = { kind = "pawn" },
-              run = function() pg.events.on("task.failed", function() end) end })"#,
+              run = function() eng.events.on("task.failed", function() end) end })"#,
     )
     .unwrap();
     match vm.call(reg.systems[0].handler, &entity_args(), Fuel(CALL_FUEL)) {
@@ -1337,14 +1340,15 @@ fn the_new_registries_are_gated_by_capability() {
     let mut vm = LuauVm::new(config(&["data"])).unwrap();
     vm.load(SourceChunk {
         name: ENTRY.into(),
-        source: "assert(pg.actions == nil and pg.events.on ~= nil)".into(),
+        source: "assert(pg.actions == nil and eng.events.on ~= nil and pg.events == nil)".into(),
     })
     .unwrap();
     vm.run_load_phase(ENTRY, Fuel(CALL_FUEL)).unwrap();
     let mut vm = LuauVm::new(config(&["systems"])).unwrap();
     vm.load(SourceChunk {
         name: ENTRY.into(),
-        source: "assert(pg.events == nil and pg.actions.register ~= nil)".into(),
+        source: "assert(eng.events == nil and pg.actions.register ~= nil and eng.actions == nil)"
+            .into(),
     })
     .unwrap();
     vm.run_load_phase(ENTRY, Fuel(CALL_FUEL)).unwrap();
@@ -1354,7 +1358,7 @@ fn the_new_registries_are_gated_by_capability() {
 fn an_event_handler_gets_a_frozen_event_and_buffers_commands() {
     let (mut vm, reg) = make(
         &all_caps(),
-        r#"pg.events.on("task.failed", function(ctx, e)
+        r#"eng.events.on("task.failed", function(ctx, e)
               assert(e.kind == "task.failed" and e.detail.reason.code == "x")
               local ok = pcall(function() e.kind = "other" end)
               assert(not ok, "the event is read-only")
@@ -1408,4 +1412,30 @@ fn an_event_handler_gets_a_frozen_event_and_buffers_commands() {
             value: 3
         }]
     );
+}
+
+#[test]
+fn engine_functions_answer_to_eng_and_their_old_pg_names_alike() {
+    // A 0.1 pack written against `pg.*` and a 0.2 pack written against `eng.*` register the same things.
+    let old = r#"pg.components.register({ name = "c", applies_to = {"pawn"}, fields = { v = pg.field.int(0, 9, 0) } })
+                 pg.hooks.on("movement.speed_modifier", function() return pg.math.idiv(3000, 2) end)"#;
+    let new = r#"eng.components.register({ name = "c", applies_to = {"pawn"}, fields = { v = eng.field.int(0, 9, 0) } })
+                 eng.hooks.on("movement.speed_modifier", function() return eng.math.idiv(3000, 2) end)"#;
+    let (_, a) = make(&all_caps(), old).unwrap();
+    let (_, b) = make(&all_caps(), new).unwrap();
+    assert_eq!(a, b);
+    let (_, r) = make(
+        &all_caps(),
+        "assert(rawequal(eng.rand, pg.rand) and rawequal(eng.components.register, pg.components.register))",
+    )
+    .unwrap();
+    assert_eq!(r, Registrations::default());
+    // Both tables are frozen.
+    let m = load_err("eng.rand = nil");
+    assert!(
+        m.contains("readonly") || m.contains("read-only") || m.contains("attempt"),
+        "{m}"
+    );
+    let m = load_err("eng.extra = 1");
+    assert!(!m.is_empty());
 }

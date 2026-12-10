@@ -15,7 +15,7 @@ Engine decisions are `ED-nnn`. Playground game decisions stay `D-nnn` in `docs/D
 | ED-005 | **Extraction is hash-neutral.** Every Playground golden, digest, pin and scenario is byte-identical across each extraction step. A step that needs a re-pin is a behaviour change and needs its own decision. | locked |
 | ED-006 | **One owner.** After the split, an Oberon crate changes only in the Oberon tree. A game configures first, extends second, upstreams third; a local patch needs an `UPSTREAM.md` row. A fix found in a game lands in Oberon first. | locked |
 | ED-007 | **Single writer, data over code, then scripts, then engine code.** Carried over unchanged: only the core's apply path writes world state; scripts and AI make typed, validated requests. | locked |
-| ED-008 | **Mod API naming:** `eng.*` for engine areas, `pg.*` stays Playground's namespace (API 0.2, Stage 2.6). | provisional |
+| ED-008 | **Mod API naming:** `eng.*` for engine areas, `pg.*` stays Playground's namespace (API 0.2, Stage 2.6); the 0.1 `pg.*` names stay as aliases through API 0.x. | accepted (2026-12-09, D-097) |
 | ED-009 | **Crate prefix `ob-`** (matching `pg-`, `ce-`). | locked (confirmed 2026-11-06) |
 | ED-010 | **Scope of the first release:** kernel, content/pack/script/persist/host services, shared CLI, and modules both games use. No transformation system (Playground DF-073), no general renderer (a game owns its renderer), no multiplayer, no marketplace. Room is left for all of them. | locked |
 | ED-011 | **Repo shape:** one workspace while extracting (X0 to X5), then its own repo with tagged pins and drift gates (X8). | locked (D-092) |

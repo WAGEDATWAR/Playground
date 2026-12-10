@@ -1,4 +1,6 @@
-//! Single source of truth for the scripting API surface (Blueprint §23.1, §23.7, §23.11, §23.12).
+//! Single source of truth for the scripting API surface (Blueprint §23.1, §23.7, §23.11, §23.12). Since API 0.2
+//! (D-097, ED-008) engine areas live under `eng.*` and Playground's own under `pg.*`; the engine functions of
+//! API 0.1 keep their `pg.*` names as aliases through 0.x.
 //!
 //! Pure data, no VM and no dependencies. Everything that must agree about the API reads it from here:
 //! the Luau host installs only what a pack's capabilities allow, the core takes hook clamps and combiners
@@ -32,9 +34,30 @@ pub enum Phase {
     Any,
 }
 
-/// One function of the `pg` namespace.
+/// Which top-level table a function lives in (ED-008, D-097). Engine areas (registries, events, hooks, the
+/// pure helpers) are `eng.*`, shared by every game on Oberon; Playground's own areas stay `pg.*`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Namespace {
+    Eng,
+    Pg,
+}
+
+impl Namespace {
+    pub const fn root(self) -> &'static str {
+        match self {
+            Namespace::Eng => "eng",
+            Namespace::Pg => "pg",
+        }
+    }
+}
+
+/// The top-level tables a script sees.
+pub const NAMESPACES: [&str; 2] = ["eng", "pg"];
+
+/// One function of the API.
 #[derive(Copy, Clone, Debug)]
 pub struct ApiFn {
+    pub namespace: Namespace,
     /// The module path below `pg`, empty for `pg.<name>` itself (for example `components`).
     pub module: &'static str,
     pub name: &'static str,
@@ -48,14 +71,30 @@ pub struct ApiFn {
     pub summary: &'static str,
 }
 
+fn join(root: &str, module: &str, name: &str) -> String {
+    if module.is_empty() {
+        format!("{root}.{name}")
+    } else {
+        format!("{root}.{module}.{name}")
+    }
+}
+
 impl ApiFn {
-    /// `pg.components.register`.
+    /// The canonical path: `eng.components.register`, `pg.actions.register`.
     pub fn path(&self) -> String {
-        if self.module.is_empty() {
-            format!("pg.{}", self.name)
-        } else {
-            format!("pg.{}.{}", self.module, self.name)
-        }
+        join(self.namespace.root(), self.module, self.name)
+    }
+
+    /// The old `pg.*` name of an engine function that API 0.1 published under `pg`, kept working through
+    /// API 0.x so existing packs load unchanged. Engine functions new in 0.2 have no alias.
+    pub fn alias(&self) -> Option<String> {
+        (self.namespace == Namespace::Eng && self.since == "0.1")
+            .then(|| join("pg", self.module, self.name))
+    }
+
+    /// Every path a script may call this by: the canonical one, then the alias.
+    pub fn paths(&self) -> Vec<String> {
+        std::iter::once(self.path()).chain(self.alias()).collect()
     }
 }
 
@@ -128,6 +167,7 @@ pub const TYPES: &[ApiType] = &[
 /// Every function in API 0.2.
 pub const FUNCTIONS: &[ApiFn] = &[
     ApiFn {
+        namespace: Namespace::Eng,
         module: "pack",
         name: "id",
         capability: Some("read"),
@@ -138,6 +178,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "The id of the running pack.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "components",
         name: "register",
         capability: Some("data"),
@@ -148,6 +189,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "Declares a component stored as `<pack>.<name>`; its fields are saved, hashed and validated by the core.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "systems",
         name: "register",
         capability: Some("systems"),
@@ -158,6 +200,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "Registers a system the pipeline runs on the given cadence for every entity matching the query.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "hooks",
         name: "on",
         capability: Some("data"),
@@ -168,6 +211,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "Adds a bounded value hook; the engine combines the packs' answers and clamps the result.",
     },
     ApiFn {
+        namespace: Namespace::Pg,
         module: "actions",
         name: "register",
         capability: Some("systems"),
@@ -178,6 +222,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "Adds an action `<pack>.<id>` to the closed action registry: walk to a place (the `at` tile) and stay for the reserved time, restoring needs while there, with declarative preconditions checked when the task starts and effects applied when it finishes. Occupations name it in their duties or leisure.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "events",
         name: "on",
         capability: Some("data"),
@@ -188,6 +233,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "Reads the event stream: the built-in EventSystem calls `fn` once for every event of `kind` (a catalogued kind, see `pg events list`) emitted earlier in the same tick, in emission order. `ctx.pawn` is the pawn the event names in its `pawn` field, as a read-only view. The handler may buffer writes to the pack's own components through `ctx.cmd`; it cannot change or emit events.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "field",
         name: "int",
         capability: Some("data"),
@@ -198,6 +244,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "An integer field with a range and a default.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "",
         name: "rand",
         capability: None,
@@ -208,6 +255,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "A deterministic 32-bit draw on the pack's stream, a pure function of the world seed, the stream and the keys.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "math",
         name: "idiv",
         capability: None,
@@ -218,6 +266,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "Integer division rounding toward negative infinity; errors on a zero divisor.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "math",
         name: "muldiv",
         capability: None,
@@ -228,6 +277,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "`a * b / c` in exact integer arithmetic, rounding half up.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "math",
         name: "isqrt",
         capability: None,
@@ -238,6 +288,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "The integer square root, rounded down.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "math",
         name: "lerp_permille",
         capability: None,
@@ -248,6 +299,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "Interpolates from `a` to `b` by `t` thousandths.",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "log",
         name: "info",
         capability: None,
@@ -258,6 +310,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
         summary: "Writes to the pack's log (rate-limited).",
     },
     ApiFn {
+        namespace: Namespace::Eng,
         module: "log",
         name: "warn",
         capability: None,
@@ -449,12 +502,19 @@ pub fn find_function(module: &str, name: &str) -> Option<&'static ApiFn> {
         .find(|f| f.module == module && f.name == name)
 }
 
-/// All function paths (`pg.components.register`), for hints.
+/// All function paths a script may use (canonical names and the `pg.*` aliases), for lint and hints.
 pub fn function_paths() -> Vec<String> {
-    FUNCTIONS.iter().map(ApiFn::path).collect()
+    FUNCTIONS.iter().flat_map(ApiFn::paths).collect()
 }
 
-/// The hint for an unknown `pg` path, such as `pg.component.register`.
+/// The function a full path names, by its canonical name or its alias.
+pub fn find_path(path: &str) -> Option<&'static ApiFn> {
+    FUNCTIONS
+        .iter()
+        .find(|f| f.paths().iter().any(|p| p == path))
+}
+
+/// The hint for an unknown path, such as `pg.component.register` or `eng.hook.on`.
 pub fn unknown_path_hint(path: &str) -> String {
     let all = function_paths();
     hint(path, all.iter().map(String::as_str))
@@ -477,45 +537,71 @@ pub fn allowed_functions<'a>(
 pub fn render_luau_defs() -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "--!strict\n-- Generated from pg-api (API {}.{}). Do not edit; regenerate with `pg pack docs --luau`.\n\n",
+        "--!strict\n-- Generated from pg-api (API {}.{}). Do not edit; regenerate with `pg api docs --luau`.\n\n",
         API_VERSION.0, API_VERSION.1
     ));
     for t in TYPES {
         out.push_str(&format!("export type {} = {}\n", t.name, t.definition));
     }
-    out.push_str("\ndeclare pg: {\n");
-    let mut modules: Vec<&str> = FUNCTIONS.iter().map(|f| f.module).collect();
-    modules.sort_unstable();
-    modules.dedup();
-    for m in &modules {
-        if m.is_empty() {
-            continue;
+    for root in NAMESPACES {
+        // What this table holds: its own functions, and for `pg` the aliases of the 0.1 engine functions.
+        let members: Vec<(&ApiFn, bool)> = FUNCTIONS
+            .iter()
+            .filter_map(|f| {
+                if f.namespace.root() == root {
+                    Some((f, false))
+                } else if root == "pg" && f.alias().is_some() {
+                    Some((f, true))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        out.push_str(&format!("\ndeclare {root}: {{\n"));
+        let mut modules: Vec<&str> = members.iter().map(|(f, _)| f.module).collect();
+        modules.sort_unstable();
+        modules.dedup();
+        let line = |f: &ApiFn, alias: bool, indent: &str| {
+            let note = if alias {
+                format!(
+                    "{indent}-- Old name of `{}`, kept through API 0.x.\n",
+                    f.path()
+                )
+            } else {
+                format!("{indent}-- {}\n", f.summary)
+            };
+            format!("{note}{indent}{}: {},\n", f.name, f.signature)
+        };
+        for m in &modules {
+            if m.is_empty() {
+                continue;
+            }
+            out.push_str(&format!("    {m}: {{\n"));
+            for (f, alias) in members.iter().filter(|(f, _)| f.module == *m) {
+                out.push_str(&line(f, *alias, "        "));
+            }
+            out.push_str("    },\n");
         }
-        out.push_str(&format!("    {m}: {{\n"));
-        for f in FUNCTIONS.iter().filter(|f| f.module == *m) {
-            out.push_str(&format!("        -- {}\n", f.summary));
-            out.push_str(&format!("        {}: {},\n", f.name, f.signature));
+        for (f, alias) in members.iter().filter(|(f, _)| f.module.is_empty()) {
+            out.push_str(&line(f, *alias, "    "));
         }
-        out.push_str("    },\n");
+        out.push_str("}\n");
     }
-    for f in FUNCTIONS.iter().filter(|f| f.module.is_empty()) {
-        out.push_str(&format!("    -- {}\n", f.summary));
-        out.push_str(&format!("    {}: {},\n", f.name, f.signature));
-    }
-    out.push_str("}\n");
     out
 }
 
 /// Reference documentation in Markdown, generated from this crate.
 pub fn render_docs() -> String {
     let mut out = format!(
-        "# The `pg` API {}.{}\n\nGenerated from `pg-api`. The API is unstable (`0.x`) until Stage 11.\n\n## Functions\n\n| Function | Capability | When | Since | Description |\n| --- | --- | --- | --- | --- |\n",
+        "# The scripting API {}.{}\n\nGenerated from `pg-api`. The API is unstable (`0.x`) until Stage 11.\n\nEngine areas are under `eng.*` (shared by every game on Oberon); Playground's own areas are under `pg.*`. The engine functions API 0.1 published under `pg.*` keep working under their old names through API 0.x.\n\n## Functions\n\n| Function | Also as | Capability | When | Since | Description |\n| --- | --- | --- | --- | --- | --- |\n",
         API_VERSION.0, API_VERSION.1
     );
     for f in FUNCTIONS {
         out.push_str(&format!(
-            "| `{}` | {} | {} | {} | {} |\n",
+            "| `{}` | {} | {} | {} | {} | {} |\n",
             f.path(),
+            f.alias()
+                .map_or_else(|| "-".to_owned(), |a| format!("`{a}`")),
             f.capability.unwrap_or("none"),
             if f.phase == Phase::Load {
                 "load only"

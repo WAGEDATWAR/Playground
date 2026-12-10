@@ -146,7 +146,7 @@ const PICKY_OCCUPATIONS: &str = r#"[
 ]"#;
 
 const PICKY_SCRIPT: &str = r#"
-pg.components.register({ name = "tally", applies_to = { "pawn" }, fields = { failed = pg.field.int(0, 100000, 0), stretched = pg.field.int(0, 100000, 0) } })
+eng.components.register({ name = "tally", applies_to = { "pawn" }, fields = { failed = eng.field.int(0, 100000, 0), stretched = eng.field.int(0, 100000, 0) } })
 
 pg.actions.register({
     id = "work",
@@ -162,13 +162,13 @@ pg.actions.register({
     effects = { { kind = "add_need", need = "energy", delta = 10 } },
 })
 
-pg.events.on("task.failed", function(ctx, e)
+eng.events.on("task.failed", function(ctx, e)
     if ctx.pawn ~= nil then
         ctx.cmd:set_field(ctx.pawn.id, "tally", "failed", ctx.pawn:get("tally").failed + 1)
     end
 end)
 
-pg.events.on("task.started", function(ctx, e)
+eng.events.on("task.started", function(ctx, e)
     if ctx.pawn ~= nil and e.detail.action == "picky.stretch" then
         ctx.cmd:set_field(ctx.pawn.id, "tally", "stretched", ctx.pawn:get("tally").stretched + 1)
     end
@@ -382,15 +382,15 @@ fn bad_registrations_quarantine_the_pack_at_load_and_leave_no_trace() {
             "0..=1000",
         ),
         (
-            r#"pg.events.on("task.faild", function() end)"#,
+            r#"eng.events.on("task.faild", function() end)"#,
             "did you mean 'task.failed'",
         ),
         (
-            r#"pg.events.on("script.error", function() end)"#,
+            r#"eng.events.on("script.error", function() end)"#,
             "pack diagnostics",
         ),
         (
-            r#"pg.events.on("script.quarantined", function() end)"#,
+            r#"eng.events.on("script.quarantined", function() end)"#,
             "pack diagnostics",
         ),
     ] {
@@ -411,13 +411,13 @@ fn a_misbehaving_event_handler_hurts_only_its_own_pack() {
         pack(
             "spinner",
             r#"["data"]"#,
-            r#"pg.events.on("task.started", function() while true do end end)"#,
+            r#"eng.events.on("task.started", function() while true do end end)"#,
             &[],
         ),
         pack(
             "meddler",
             r#"["data"]"#,
-            r#"pg.events.on("task.started", function(ctx, e) ctx.cmd:set_field(e.detail.pawn, "picky.tally", "failed", 5) end)"#,
+            r#"eng.events.on("task.started", function(ctx, e) ctx.cmd:set_field(e.detail.pawn, "picky.tally", "failed", 5) end)"#,
             &[],
         ),
     ]);

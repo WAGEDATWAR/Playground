@@ -813,35 +813,49 @@ impl LuauVm {
         Ok(vm)
     }
 
-    /// Builds the `pg` table from `pg-api`: exactly the functions the pack's capabilities allow.
+    /// Builds the `eng` and `pg` tables from `pg-api`: exactly the functions the pack's capabilities allow,
+    /// each under its namespace, plus the old `pg.*` names of the API 0.1 engine functions (the same function
+    /// object, so either name behaves identically). Both tables always exist.
     fn install_pg(&mut self) -> mlua::Result<()> {
         let lua = &self.lua;
-        let pg = lua.create_table()?;
+        let roots = [lua.create_table()?, lua.create_table()?];
+        let root_of = |name: &str| if name == "eng" { 0 } else { 1 };
         let caps: Vec<&str> = self.cfg.capabilities.iter().map(String::as_str).collect();
         for f in pg_api::allowed_functions(caps.iter().copied()) {
             let func = self.implementation(f.module, f.name, f.phase)?;
-            let target = if f.module.is_empty() {
-                pg.clone()
-            } else {
-                match pg.get::<Value>(f.module)? {
-                    Value::Table(t) => t,
-                    _ => {
-                        let t = lua.create_table()?;
-                        pg.set(f.module, t.clone())?;
-                        t
+            let mut homes = vec![root_of(f.namespace.root())];
+            if f.alias().is_some() {
+                homes.push(root_of("pg"));
+            }
+            for home in homes {
+                let Some(root) = roots.get(home) else {
+                    continue;
+                };
+                let target = if f.module.is_empty() {
+                    root.clone()
+                } else {
+                    match root.get::<Value>(f.module)? {
+                        Value::Table(t) => t,
+                        _ => {
+                            let t = lua.create_table()?;
+                            root.set(f.module, t.clone())?;
+                            t
+                        }
                     }
-                }
-            };
-            target.set(f.name, func)?;
-        }
-        // Freeze `pg` and its modules: packs cannot add to or replace the API.
-        for pair in pg.pairs::<String, Value>() {
-            if let (_, Value::Table(t)) = pair? {
-                t.set_readonly(true);
+                };
+                target.set(f.name, func.clone())?;
             }
         }
-        pg.set_readonly(true);
-        lua.globals().set("pg", pg)?;
+        // Freeze both tables and their modules: packs cannot add to or replace the API.
+        for (name, root) in pg_api::NAMESPACES.iter().zip(roots) {
+            for pair in root.pairs::<String, Value>() {
+                if let (_, Value::Table(t)) = pair? {
+                    t.set_readonly(true);
+                }
+            }
+            root.set_readonly(true);
+            lua.globals().set(*name, root)?;
+        }
         Ok(())
     }
 
@@ -862,7 +876,7 @@ impl LuauVm {
         match (module, name) {
             ("pack", "id") => lua.create_function(move |_, ()| Ok(pack.clone())),
             ("components", "register") => lua.create_function(move |_, t: Table| {
-                gate("pg.components.register")?;
+                gate("eng.components.register")?;
                 let spec =
                     parse_component(&to_val(&Value::Table(t)).map_err(|e| rt(e.to_string()))?)?;
                 let mut sh = lock(&shared);
@@ -873,7 +887,7 @@ impl LuauVm {
                 Ok(())
             }),
             ("systems", "register") => lua.create_function(move |lua, t: Table| {
-                gate("pg.systems.register")?;
+                gate("eng.systems.register")?;
                 let run: Function = t
                     .get("run")
                     .map_err(|_| rt("a system needs a `run` function"))?;
@@ -898,7 +912,7 @@ impl LuauVm {
                 Ok(())
             }),
             ("hooks", "on") => lua.create_function(move |lua, (point, f): (String, Function)| {
-                gate("pg.hooks.on")?;
+                gate("eng.hooks.on")?;
                 if pg_api::hook_point(&point).is_none() {
                     let known: Vec<&str> = pg_api::HOOK_POINTS.iter().map(|h| h.id).collect();
                     return Err(rt(format!(
@@ -926,7 +940,7 @@ impl LuauVm {
                 Ok(())
             }),
             ("events", "on") => lua.create_function(move |lua, (kind, f): (String, Function)| {
-                gate("pg.events.on")?;
+                gate("eng.events.on")?;
                 if !is_event_kind(&kind) {
                     return Err(rt(format!(
                         "'{kind}' is not an event kind (dot-separated lower-case names, such as task.failed)"
