@@ -354,6 +354,21 @@ impl SimLoop {
                     d.after_tick(&report.events, &mut self.sim, report.tick);
                 }
                 events.extend(report.events);
+                // The script watchdog (DF-019) reads a clock, so its verdict enters the simulation only as a
+                // recorded input on the next tick: the input log, saves and replays then carry it.
+                for o in self.sim.take_overruns() {
+                    let at = self.sim.world().clock.tick().saturating_add(1);
+                    let _ = self.sim.submit(
+                        at,
+                        pg_core::input::SimInput::Command {
+                            actor: None,
+                            cmd: pg_core::commands::Command::QuarantinePack {
+                                pack: o.pack,
+                                reason: o.reason,
+                            },
+                        },
+                    );
+                }
                 self.log_applied();
                 if self.ring.due(self.sim.world().clock.tick()) {
                     self.take_keyframe(out);

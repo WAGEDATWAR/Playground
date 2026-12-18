@@ -98,10 +98,11 @@ impl SystemSlot {
         match self {
             SystemSlot::Needs | SystemSlot::Mood => Cadence::Minute,
             SystemSlot::DayPlanner | SystemSlot::Memory => Cadence::Day,
-            SystemSlot::Commitment | SystemSlot::ReservationActivator | SystemSlot::Event => {
-                Cadence::Slot
-            }
-            SystemSlot::TaskPlanner
+            SystemSlot::Commitment | SystemSlot::ReservationActivator => Cadence::Slot,
+            // The built-in EventSystem delivers each tick's events (API 0.2, D-096); S8's preset and rolled
+            // events will run inside it on their own boundaries.
+            SystemSlot::Event
+            | SystemSlot::TaskPlanner
             | SystemSlot::Movement
             | SystemSlot::Activity
             | SystemSlot::Conversation
@@ -218,6 +219,11 @@ impl<'a> TickCtx<'a> {
         self.report.events.push(event);
     }
 
+    /// The events emitted so far this tick, in emission order (inputs first, then systems in pipeline order).
+    pub fn events_so_far(&self) -> &[Event] {
+        &self.report.events
+    }
+
     /// Marks an entity as changed this tick.
     pub fn mark_changed(&mut self, id: EntityId) {
         self.report.changed.insert(id);
@@ -239,6 +245,36 @@ impl System for NoOp {
         self.0
     }
     fn run(&mut self, _ctx: &mut TickCtx<'_>) {}
+}
+
+/// The built-in EventSystem (slot 12; DF-004 closed in 2.6, D-096): every tick it hands the events emitted
+/// earlier in the tick (by inputs and systems 1 to 11, and extensions before it) to the hook host, which
+/// delivers them to pack event handlers (`pg.events.on`). Events emitted later in the tick (by Maintenance,
+/// for instance script errors) are not delivered: a handler never sees its own failures, and nothing is
+/// carried between ticks, so a rebuilt host delivers exactly the same events. With no host, or no pack
+/// listening, it does nothing and costs one filter pass over the tick's events.
+struct EventSystem;
+
+impl System for EventSystem {
+    fn id(&self) -> &str {
+        SystemSlot::Event.name()
+    }
+
+    fn run(&mut self, ctx: &mut TickCtx<'_>) {
+        let Some(mut host) = ctx.services.hooks.take() else {
+            return;
+        };
+        let wanted: Vec<Event> = ctx
+            .events_so_far()
+            .iter()
+            .filter(|e| host.listens(&e.kind))
+            .cloned()
+            .collect();
+        if !wanted.is_empty() {
+            host.deliver(ctx, &wanted);
+        }
+        ctx.services.hooks = Some(host);
+    }
 }
 
 /// Why an extension could not be registered.
@@ -290,7 +326,6 @@ impl Default for Pipeline {
     }
 }
 
-/// DEFERRED: DF-004 (see docs/DEFERRALS.md): the no-op slots.
 /// The system that ships in a built-in slot: the real behaviour systems, and no-ops for the slots whose
 /// systems arrive in later milestones.
 fn builtin_system(
@@ -307,6 +342,11 @@ fn builtin_system(
         SystemSlot::TaskPlanner => Box::new(TaskPlannerSystem::new(Arc::clone(registry))),
         SystemSlot::Movement => Box::new(MovementSystem),
         SystemSlot::Activity => Box::new(ActivitySystem::new(Arc::clone(registry), None)),
+        SystemSlot::Event => Box::new(EventSystem),
+        // Needs, Mood, Conversation and Memory get their real systems when game data is installed
+        // (`life::install`). Relationship and Maintenance are extension-only anchors (Blueprint §6.2, D-096):
+        // relationship change happens inside the conversation and activity systems, and the script host's
+        // bookkeeping and pack systems attach after Maintenance.
         other => Box::new(NoOp(other.name())),
     }
 }
@@ -348,6 +388,22 @@ impl Pipeline {
     /// The action registry the task planner and the activity system use.
     pub fn actions(&self) -> &Arc<ActionRegistry> {
         &self.actions
+    }
+
+    /// Replaces the action registry (the built-ins plus pack actions, frozen) and rebuilds the two built-in
+    /// systems that hold it, the TaskPlanner and the ActivitySystem. The script host calls this when packs
+    /// registered actions; it must happen before game data is installed (`Sim::with_content`), which builds
+    /// its own systems from [`Pipeline::actions`].
+    pub fn replace_actions(&mut self, registry: Arc<ActionRegistry>) {
+        self.set_builtin(
+            SystemSlot::TaskPlanner,
+            Box::new(TaskPlannerSystem::new(Arc::clone(&registry))),
+        );
+        self.set_builtin(
+            SystemSlot::Activity,
+            Box::new(ActivitySystem::new(Arc::clone(&registry), None)),
+        );
+        self.actions = registry;
     }
 
     /// Replaces the system in a built-in slot (its cadence stays the slot's).
@@ -566,6 +622,162 @@ mod tests {
         );
     }
 
+    /// Emits one event of its kind whenever it runs.
+    struct Emitter(&'static str, &'static str);
+
+    impl System for Emitter {
+        fn id(&self) -> &str {
+            self.0
+        }
+        fn run(&mut self, ctx: &mut TickCtx<'_>) {
+            ctx.emit(self.1, Canon::map([("from", Canon::str(self.0))]));
+        }
+    }
+
+    /// A host that listens to `listen` and records what the EventSystem hands it.
+    struct Listener {
+        listen: &'static str,
+        got: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl crate::hooks::HookHost for Listener {
+        fn ask(
+            &mut self,
+            _p: &'static pg_api::HookPoint,
+            _w: &WorldState,
+            _s: EntityId,
+        ) -> Vec<i64> {
+            Vec::new()
+        }
+        fn listens(&self, kind: &str) -> bool {
+            kind == self.listen
+        }
+        fn deliver(&mut self, ctx: &mut TickCtx<'_>, events: &[Event]) {
+            for e in events {
+                self.got.lock().unwrap().push(format!(
+                    "{}@{} from {}",
+                    e.kind,
+                    e.tick,
+                    e.detail.get("from").and_then(Canon::as_str).unwrap_or("?")
+                ));
+            }
+            // A handler's own output is not fed back to it in the same tick.
+            ctx.emit("x.ping", Canon::map([("from", Canon::str("handler"))]));
+        }
+    }
+
+    #[test]
+    fn the_event_system_delivers_the_events_emitted_before_it_each_tick() {
+        let mut p = Pipeline::new();
+        p.add_extension(
+            SystemSlot::Needs,
+            Placement::Before,
+            Cadence::Tick,
+            Box::new(Emitter("early", "x.ping")),
+        )
+        .unwrap();
+        p.add_extension(
+            SystemSlot::Event,
+            Placement::Before,
+            Cadence::Tick,
+            Box::new(Emitter("late_but_before", "x.ping")),
+        )
+        .unwrap();
+        p.add_extension(
+            SystemSlot::Event,
+            Placement::After,
+            Cadence::Tick,
+            Box::new(Emitter("after", "x.ping")),
+        )
+        .unwrap();
+        p.add_extension(
+            SystemSlot::Needs,
+            Placement::After,
+            Cadence::Tick,
+            Box::new(Emitter("other_kind", "x.pong")),
+        )
+        .unwrap();
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let mut services = Services::new();
+        services.hooks = Some(Box::new(Listener {
+            listen: "x.ping",
+            got: Arc::clone(&got),
+        }));
+        let mut world = WorldState::new("t", "s");
+        for tick in [7, 8] {
+            let flags = flags_for(tick, SlotMinutes::DEFAULT);
+            let mut report = TickReport::new(flags);
+            p.run(&mut world, &flags, &mut report, &mut services, false);
+        }
+        assert_eq!(
+            *got.lock().unwrap(),
+            [
+                "x.ping@7 from early",
+                "x.ping@7 from late_but_before",
+                "x.ping@8 from early",
+                "x.ping@8 from late_but_before",
+            ],
+            "in emission order, only kinds listened to, only before the slot, nothing carried over"
+        );
+        assert!(services.hooks.is_some(), "the host is put back");
+    }
+
+    #[test]
+    fn the_event_system_is_free_without_a_host() {
+        let mut p = Pipeline::new();
+        p.add_extension(
+            SystemSlot::Needs,
+            Placement::Before,
+            Cadence::Tick,
+            Box::new(Emitter("early", "x.ping")),
+        )
+        .unwrap();
+        let r = run_at(&mut p, 7);
+        assert_eq!(r.events.len(), 1);
+    }
+
+    #[test]
+    fn replacing_the_action_registry_reaches_the_task_systems() {
+        use crate::action::{ActionDef, StepTemplate};
+        use pg_content::schema::{Field, FieldSchema, ParamSchema};
+        use pg_content::{ActionId, Origin, PackId};
+        let extra = ActionDef {
+            id: ActionId::new("cozy.nap").unwrap(),
+            origin: Origin::Pack(PackId::new("cozy").unwrap()),
+            params: ParamSchema::new().field("at", Field::required(FieldSchema::Tile)),
+            steps: vec![
+                StepTemplate::MoveTo {
+                    param: "at".into(),
+                    within: 0,
+                },
+                StepTemplate::PerformUntilSlotEnd,
+            ],
+            interruptible: true,
+            ai_proposable: false,
+            summary: "nap".into(),
+            restores: Vec::new(),
+            preconditions: Vec::new(),
+            effects: Vec::new(),
+        };
+        let mut p = Pipeline::new();
+        let reg = ActionRegistry::with_extra([extra.clone()]).unwrap();
+        assert!(reg.is_frozen());
+        p.replace_actions(Arc::new(reg));
+        assert!(p
+            .actions()
+            .get(&ActionId::new("cozy.nap").unwrap())
+            .is_some());
+        assert!(p
+            .actions()
+            .get(&ActionId::new("idle_at").unwrap())
+            .is_some());
+        // The same id twice, or a pack action outside its namespace, is refused as a whole.
+        assert!(ActionRegistry::with_extra([extra.clone(), extra.clone()]).is_err());
+        let mut stray = extra;
+        stray.origin = Origin::Pack(PackId::new("other").unwrap());
+        assert!(ActionRegistry::with_extra([stray]).is_err());
+    }
+
     #[test]
     fn slot_names_round_trip() {
         for s in SystemSlot::ALL {
@@ -578,7 +790,7 @@ mod tests {
     fn cadence_gates_what_runs() {
         let mut p = Pipeline::new();
         let ran = |r: &TickReport| r.ran.clone();
-        // An ordinary tick: only per-tick slots.
+        // An ordinary tick: only per-tick slots (the EventSystem delivers every tick's events, D-096).
         assert_eq!(
             ran(&run_at(&mut p, 7)),
             [
@@ -587,6 +799,7 @@ mod tests {
                 "ActivitySystem",
                 "ConversationSystem",
                 "RelationshipSystem",
+                "EventSystem",
                 "Maintenance"
             ]
         );

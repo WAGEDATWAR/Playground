@@ -780,17 +780,37 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
         ))
     };
     // Bad terms: an invitee who thinks that badly of the proposer says no, whatever their day looks like.
+    // Packs may shift the invitee's regard (`commitment.accept_modifier`, bias only: the schedules below
+    // must still fit). Asked only for pairs who know each other, so a world without packs is unchanged.
+    let mut shift = 0i64;
     if let Some(rel) = data.and_then(|d| d.relationships.as_ref()) {
         let affinity = ctx
             .world
             .relationships
             .get(c.proposer, c.invitee)
-            .map(|r| r.affinity);
-        if affinity.is_some_and(|a| a <= rel.commitment.decline_below) {
-            return decline(format!(
-                "{} does not want to meet {} (they are on bad terms)",
-                c.invitee, c.proposer
-            ));
+            .map(|r| i64::from(r.affinity));
+        if let Some(a) = affinity {
+            if let (Some(point), Some(host)) =
+                (crate::hooks::accept_modifier(), ctx.services.hooks.as_mut())
+            {
+                let answers = host.ask_about(point, &*ctx.world, c.invitee, Some(c.proposer));
+                if !answers.is_empty() {
+                    shift = crate::hooks::resolve(point, &answers);
+                }
+            }
+            if a.saturating_add(shift) <= i64::from(rel.commitment.decline_below) {
+                return decline(if shift == 0 {
+                    format!(
+                        "{} does not want to meet {} (they are on bad terms)",
+                        c.invitee, c.proposer
+                    )
+                } else {
+                    format!(
+                        "{} does not want to meet {} (they are on bad terms; packs moved the invitee's regard by {shift})",
+                        c.invitee, c.proposer
+                    )
+                });
+            }
         }
     }
     let (Some(a), Some(b)) = (
@@ -874,16 +894,20 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
             p.schedule = Some(schedule);
         }
     }
-    Some((
-        CommitState::Accepted,
-        ReasonCode::builtin(
-            "commitment_accepted",
-            [
-                ("start", Canon::Int(i128::from(start))),
-                ("end", Canon::Int(i128::from(start.saturating_add(c.len)))),
-            ],
-        ),
-    ))
+    let mut accepted = ReasonCode::builtin(
+        "commitment_accepted",
+        [
+            ("start", Canon::Int(i128::from(start))),
+            ("end", Canon::Int(i128::from(start.saturating_add(c.len)))),
+        ],
+    );
+    if shift != 0 {
+        // Attribution: packs moved the invitee's regard (only present when a hook answered).
+        accepted
+            .params
+            .insert("regard_shift".to_owned(), Canon::Int(i128::from(shift)));
+    }
+    Some((CommitState::Accepted, accepted))
 }
 
 /// Accepted -> Active -> Completed/Failed.

@@ -60,6 +60,19 @@ pub fn schema_cmd(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// `pg api docs [--luau]` and `pg api version`: the API reference from its own command (Stage 2.6).
+pub fn api_cmd(args: &[String]) -> Result<ExitCode, String> {
+    match args.first().map(String::as_str) {
+        Some("docs") => docs(&args[1..]),
+        Some("version") => {
+            println!("{}.{}", pg_api::API_VERSION.0, pg_api::API_VERSION.1);
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(other) => Err(format!("unknown api command '{other}' (try docs, version)")),
+        None => Err("api needs a command: docs, version".into()),
+    }
+}
+
 fn docs(args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SPEC)?;
     if p.has("luau") {
@@ -115,13 +128,14 @@ fn is_ident_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-/// Every `pg.a.b` path on a line (identifiers separated by dots).
+/// Every `pg.a.b` or `eng.a.b` path on a line (identifiers separated by dots).
 fn pg_paths(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let bytes: Vec<char> = line.chars().collect();
     let mut i = 0;
     while i + 3 <= bytes.len() {
-        let starts = bytes.get(i..i + 3) == Some(&['p', 'g', '.']);
+        let starts = bytes.get(i..i + 3) == Some(&['p', 'g', '.'])
+            || bytes.get(i..i + 4) == Some(&['e', 'n', 'g', '.']);
         let boundary = i == 0
             || bytes
                 .get(i - 1)
@@ -150,10 +164,10 @@ fn pg_paths(line: &str) -> Vec<String> {
 pub fn lint_source(file: &str, source: &str, capabilities: &[&str]) -> Vec<Finding> {
     let mut out = Vec::new();
     let functions = pg_api::function_paths();
-    let mut modules: Vec<String> = pg_api::FUNCTIONS
+    let mut modules: Vec<String> = functions
         .iter()
-        .filter(|f| !f.module.is_empty())
-        .map(|f| format!("pg.{}", f.module))
+        .filter_map(|p| p.rsplit_once('.').map(|(m, _)| m.to_owned()))
+        .filter(|m| m.contains('.'))
         .collect();
     modules.sort();
     modules.dedup();
@@ -171,10 +185,10 @@ pub fn lint_source(file: &str, source: &str, capabilities: &[&str]) -> Vec<Findi
         };
         // 1. `pg` paths: known, and allowed by the capabilities.
         for path in pg_paths(line) {
-            if path == "pg" {
+            if path == "pg" || path == "eng" {
                 continue;
             }
-            if let Some(f) = pg_api::FUNCTIONS.iter().find(|f| f.path() == path) {
+            if let Some(f) = pg_api::find_path(&path) {
                 if let Some(c) = f.capability {
                     if !capabilities.contains(&c) {
                         push(
@@ -187,7 +201,10 @@ pub fn lint_source(file: &str, source: &str, capabilities: &[&str]) -> Vec<Findi
                 && !functions.iter().any(|f| f.starts_with(&format!("{path}.")))
             {
                 let hint = pg_api::unknown_path_hint(&path);
-                push(true, format!("{path} is not part of the pg API{hint}"));
+                push(
+                    true,
+                    format!("{path} is not part of the scripting API{hint}"),
+                );
             }
         }
         // 2. Order-sensitive iteration.
@@ -605,13 +622,13 @@ fn new_pack(args: &[String]) -> Result<ExitCode, String> {
     std::fs::write(
         root.join("pack.json"),
         format!(
-            "{{\n  \"id\": \"{id}\",\n  \"name\": \"{id}\",\n  \"version\": \"0.1.0\",\n  \"api\": \">=0.1 <0.2\",\n  \"depends\": [{{ \"id\": \"base\", \"version\": \">=0.1\" }}],\n  \"capabilities\": [\"data\", \"systems\"],\n  \"entry\": \"scripts/main.luau\"\n}}\n"
+            "{{\n  \"id\": \"{id}\",\n  \"name\": \"{id}\",\n  \"version\": \"0.1.0\",\n  \"api\": \">=0.2 <0.3\",\n  \"depends\": [{{ \"id\": \"base\", \"version\": \">=0.1\" }}],\n  \"capabilities\": [\"data\", \"systems\"],\n  \"entry\": \"scripts/main.luau\"\n}}\n"
         ),
     )
     .map_err(|e| e.to_string())?;
     std::fs::write(
         root.join("scripts/main.luau"),
-        "--!strict\n-- A starting point: one component and one system that counts minutes. See packs/cookbook for more.\n\npg.components.register({\n  name = \"counter\",\n  applies_to = { \"pawn\" },\n  fields = { minutes = pg.field.int(0, 1000000, 0) },\n})\n\npg.systems.register({\n  id = \"count\",\n  cadence = \"minute\",\n  query = { kind = \"pawn\", with = { \"counter\" } },\n  writes = { \"counter\" },\n  run = function(ctx, pawn)\n    ctx.cmd:set_field(pawn.id, \"counter\", \"minutes\", pawn:get(\"counter\").minutes + 1)\n  end,\n})\n",
+        "--!strict\n-- A starting point: one component and one system that counts minutes. See packs/cookbook for more.\n\neng.components.register({\n  name = \"counter\",\n  applies_to = { \"pawn\" },\n  fields = { minutes = eng.field.int(0, 1000000, 0) },\n})\n\neng.systems.register({\n  id = \"count\",\n  cadence = \"minute\",\n  query = { kind = \"pawn\", with = { \"counter\" } },\n  writes = { \"counter\" },\n  run = function(ctx, pawn)\n    ctx.cmd:set_field(pawn.id, \"counter\", \"minutes\", pawn:get(\"counter\").minutes + 1)\n  end,\n})\n",
     )
     .map_err(|e| e.to_string())?;
     println!("created {dir}; try: pg pack lint {dir} && pg pack test {dir}");
@@ -634,9 +651,8 @@ mod tests {
     fn unknown_api_names_and_missing_capabilities_are_errors_with_hints() {
         let m = msgs("pg.component.register({})", &["data"]);
         assert!(
-            m.iter()
-                .any(|x| x.contains("not part of the pg API")
-                    && x.contains("pg.components.register")),
+            m.iter().any(|x| x.contains("not part of the scripting API")
+                && x.contains("pg.components.register")),
             "{m:?}"
         );
         let m = msgs("pg.systems.register({})", &["data"]);
@@ -688,5 +704,28 @@ mod tests {
         );
         assert!(pg_paths("local apg.x = 1").is_empty());
         assert_eq!(pg_paths("pg.hooks.on(\"x\", f)"), ["pg.hooks.on"]);
+        assert_eq!(
+            pg_paths("eng.events.on('task.failed', f) local beng.x = 1"),
+            ["eng.events.on"]
+        );
+    }
+
+    #[test]
+    fn the_eng_namespace_is_linted_like_pg() {
+        assert!(msgs(
+            "eng.components.register({})\neng.events.on('task.failed', f)\npg.rand('a')",
+            &["data"]
+        )
+        .is_empty());
+        let m = msgs("eng.event.on('x', f)", &["data"]);
+        assert!(m.iter().any(|x| x.contains("eng.events.on")), "{m:?}");
+        let m = msgs("pg.events.on('x', f)", &["data"]);
+        assert!(
+            m.iter()
+                .any(|x| x.contains("not part of the scripting API")),
+            "new in 0.2: eng only; {m:?}"
+        );
+        let m = msgs("eng.actions.register({})", &["systems"]);
+        assert!(m.iter().any(|x| x.contains("pg.actions.register")), "{m:?}");
     }
 }

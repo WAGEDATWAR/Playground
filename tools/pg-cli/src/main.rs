@@ -113,6 +113,7 @@ USAGE:
         Run the pack headless under golden hashes (packs/golden/<id>.json), then again rebuilding every VM at
         each day boundary; both must agree.
     pg pack docs [--luau]     The generated API reference, or pg.d.luau for editors.
+    pg api docs [--luau]      The same (the API's own home); `pg api version` prints the API version.
     pg pack new <id> <dir>    Scaffold a pack.
     pg content schema [manifest|templates]   JSON Schema for editors.
     pg tools                  The developer-tool registry (command-line and overlay tools).
@@ -182,6 +183,7 @@ fn main() -> ExitCode {
         Some("strings") => strings_cmds::strings_cmd(&args[1..]),
         Some("events") => events_cmds::events_cmd(&args[1..]),
         Some("pack") => pack_cmds::pack_cmd(&args[1..]),
+        Some("api") => pack_cmds::api_cmd(&args[1..]),
         Some("profile") => runtime_cmds::profile_cmd(&args[1..]),
         Some("run") => runtime_cmds::run_cmd(&args[1..]),
         Some("tools") => Ok(runtime_cmds::tools_cmd()),

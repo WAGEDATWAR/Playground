@@ -104,6 +104,7 @@ fn only_allow_listed_globals_exist() {
         "assert",
         "bit32",
         "buffer",
+        "eng",
         "error",
         "getmetatable",
         "ipairs",
@@ -218,9 +219,11 @@ fn the_pg_table_is_exactly_what_the_capabilities_allow() {
             name: ENTRY.into(),
             source: r#"
                 local out = {}
-                for module, v in pairs(pg) do
-                    if type(v) == "function" then out[#out + 1] = "pg." .. module
-                    else for name in pairs(v) do out[#out + 1] = "pg." .. module .. "." .. name end end
+                for _, root in ipairs({ "eng", "pg" }) do
+                    for module, v in pairs(_G[root]) do
+                        if type(v) == "function" then out[#out + 1] = root .. "." .. module
+                        else for name in pairs(v) do out[#out + 1] = root .. "." .. module .. "." .. name end end
+                    end
                 end
                 error("LIST:" .. table.concat(out, ","))
             "#
@@ -243,7 +246,7 @@ fn the_pg_table_is_exactly_what_the_capabilities_allow() {
         got.sort_unstable();
         let mut want: Vec<String> = pg_api::allowed_functions(caps.iter().copied())
             .iter()
-            .map(|f| f.path())
+            .flat_map(|f| f.paths())
             .collect();
         want.sort();
         assert_eq!(got, want, "capabilities {caps:?}");
@@ -1155,4 +1158,284 @@ fn the_blueprint_example_pack_registers_everything() {
 // Bytecode is produced here only to prove it is refused; no other code names the binding.
 fn luau_bytecode_is_never_accepted_as_text() -> bool {
     crate::luau::bytecode_is_rejected_as_source()
+}
+
+// ---- API 0.2: actions and events (Stage 2.6) ------------------------------------------------------------
+
+const GOOD_ACTION: &str = r#"
+    pg.actions.register({
+        id = "stretch",
+        summary = "Walk somewhere and stretch.",
+        within = 1,
+        restores = { { need = "energy", per_hour = 60 } },
+        preconditions = {
+            { kind = "need_at_most", need = "energy", value = 800 },
+            { kind = "capacity", id = "moving", min = 300 },
+            { kind = "company", radius = 4 },
+        },
+        effects = {
+            { kind = "add_need", need = "energy", delta = 40 },
+            { kind = "add_memory", memory_type = "chat", impact = 5, summary_key = "memory.stretch" },
+        },
+        interruptible = false,
+    })
+"#;
+
+#[test]
+fn actions_register_as_declarative_data() {
+    let (_, reg) = make(&all_caps(), GOOD_ACTION).unwrap();
+    assert_eq!(reg.actions.len(), 1);
+    let a = &reg.actions[0];
+    assert_eq!(a.id, "stretch");
+    assert_eq!(a.within, 1);
+    assert!(!a.interruptible);
+    assert_eq!(
+        a.restores,
+        vec![RestoreSpec {
+            need: "energy".into(),
+            per_hour: 60,
+            company: false
+        }]
+    );
+    assert_eq!(
+        a.preconditions,
+        vec![
+            ConditionSpec::NeedAtMost {
+                need: "energy".into(),
+                value: 800
+            },
+            ConditionSpec::Capacity {
+                id: "moving".into(),
+                min: 300
+            },
+            ConditionSpec::Company { radius: 4 },
+        ]
+    );
+    assert_eq!(a.effects.len(), 2);
+    // The minimum: an id and a summary.
+    let (_, reg) = make(
+        &all_caps(),
+        r#"pg.actions.register({ id = "loiter", summary = "Hang about." })"#,
+    )
+    .unwrap();
+    assert!(reg.actions[0].interruptible && reg.actions[0].effects.is_empty());
+}
+
+#[test]
+fn hostile_and_mistaken_actions_are_refused_with_precise_messages() {
+    let cases: &[(&str, &str)] = &[
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", efects = {} })"#,
+            "did you mean 'effects'",
+        ),
+        (
+            r#"pg.actions.register({ id = "Bad", summary = "s" })"#,
+            "lower-case",
+        ),
+        (
+            r#"pg.actions.register({ id = "other.x", summary = "s" })"#,
+            "lower-case",
+        ),
+        (r#"pg.actions.register({ summary = "s" })"#, "text `id`"),
+        (
+            r#"pg.actions.register({ id = "x", summary = "" })"#,
+            "1 to 200",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = string.rep("a", 201) })"#,
+            "1 to 200",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", within = 9 })"#,
+            "`within`",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", within = 1.5 })"#,
+            "integer",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", preconditions = { { kind = "need_at_mots", need = "a", value = 1 } } })"#,
+            "did you mean 'need_at_most'",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", effects = { { kind = "set_flag" } } })"#,
+            "unknown effect kind",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", effects = { { kind = "add_need", need = "a" } } })"#,
+            "integer `delta`",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", effects = { { kind = "add_need", need = "a", delta = 1, pawn = "pawn_2" } } })"#,
+            "no field 'pawn'",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", restores = { { need = "a", per_hour = 1, company = "yes" } } })"#,
+            "true or false",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", restores = "energy" })"#,
+            "must be a list",
+        ),
+        (
+            r#"local e = {} for i = 1, 9 do e[i] = { kind = "add_need", need = "a", delta = 1 } end
+            pg.actions.register({ id = "x", summary = "s", effects = e })"#,
+            "at most 8",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s" }) pg.actions.register({ id = "x", summary = "t" })"#,
+            "registered twice",
+        ),
+        (
+            r#"pg.actions.register({ id = "x", summary = "s", effects = function() end })"#,
+            "",
+        ),
+    ];
+    for (source, needle) in cases {
+        let m = load_err(source);
+        assert!(m.contains(needle), "{source}\n=> {m}");
+    }
+}
+
+#[test]
+fn events_on_takes_a_kind_and_a_function_at_load_only() {
+    let (_, reg) = make(
+        &all_caps(),
+        r#"eng.events.on("task.failed", function(ctx, e) end)
+           eng.events.on("commitment.declined", function(ctx, e) end)"#,
+    )
+    .unwrap();
+    let kinds: Vec<&str> = reg.events.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["task.failed", "commitment.declined"]);
+    for (source, needle) in [
+        (
+            r#"eng.events.on("Task Failed", function() end)"#,
+            "not an event kind",
+        ),
+        (r#"eng.events.on("task.failed", 5)"#, ""),
+        (
+            r#"for i = 1, 33 do eng.events.on("task.failed", function() end) end"#,
+            "at most 32",
+        ),
+    ] {
+        let m = load_err(source);
+        assert!(m.contains(needle), "{source}\n=> {m}");
+    }
+    // After load the registry is closed, like every other.
+    let (mut vm, reg) = make(
+        &all_caps(),
+        r#"pg.systems.register({ id = "t", cadence = "tick", query = { kind = "pawn" },
+              run = function() eng.events.on("task.failed", function() end) end })"#,
+    )
+    .unwrap();
+    match vm.call(reg.systems[0].handler, &entity_args(), Fuel(CALL_FUEL)) {
+        Err(VmError::Runtime(m)) => assert!(m.contains("registries are closed"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_new_registries_are_gated_by_capability() {
+    // `data` may read events but not add actions; `systems` alone may add actions but not read events.
+    let mut vm = LuauVm::new(config(&["data"])).unwrap();
+    vm.load(SourceChunk {
+        name: ENTRY.into(),
+        source: "assert(pg.actions == nil and eng.events.on ~= nil and pg.events == nil)".into(),
+    })
+    .unwrap();
+    vm.run_load_phase(ENTRY, Fuel(CALL_FUEL)).unwrap();
+    let mut vm = LuauVm::new(config(&["systems"])).unwrap();
+    vm.load(SourceChunk {
+        name: ENTRY.into(),
+        source: "assert(eng.events == nil and pg.actions.register ~= nil and eng.actions == nil)"
+            .into(),
+    })
+    .unwrap();
+    vm.run_load_phase(ENTRY, Fuel(CALL_FUEL)).unwrap();
+}
+
+#[test]
+fn an_event_handler_gets_a_frozen_event_and_buffers_commands() {
+    let (mut vm, reg) = make(
+        &all_caps(),
+        r#"eng.events.on("task.failed", function(ctx, e)
+              assert(e.kind == "task.failed" and e.detail.reason.code == "x")
+              local ok = pcall(function() e.kind = "other" end)
+              assert(not ok, "the event is read-only")
+              ctx.cmd:set_field(e.detail.pawn, "tally", "failed", ctx.pawn:get("tally").failed + 1)
+              return nil
+           end)"#,
+    )
+    .unwrap();
+    let args = Val::map([
+        (
+            "ctx",
+            Val::map([
+                ("tick", Val::Int(9)),
+                (
+                    "pawn",
+                    Val::map([
+                        ("id", Val::Str("pawn_1".into())),
+                        ("kind", Val::Str("pawn".into())),
+                        (
+                            "components",
+                            Val::map([("tally", Val::map([("failed", Val::Int(2))]))]),
+                        ),
+                    ]),
+                ),
+            ]),
+        ),
+        (
+            "event",
+            Val::map([
+                ("kind", Val::Str("task.failed".into())),
+                ("tick", Val::Int(9)),
+                (
+                    "detail",
+                    Val::map([
+                        ("pawn", Val::Str("pawn_1".into())),
+                        ("reason", Val::map([("code", Val::Str("x".into()))])),
+                    ]),
+                ),
+            ]),
+        ),
+    ]);
+    let r = vm
+        .call(reg.events[0].handler, &args, Fuel(CALL_FUEL))
+        .unwrap();
+    assert_eq!(
+        r.commands,
+        vec![ScriptCommand::SetField {
+            entity: "pawn_1".into(),
+            component: "tally".into(),
+            field: "failed".into(),
+            value: 3
+        }]
+    );
+}
+
+#[test]
+fn engine_functions_answer_to_eng_and_their_old_pg_names_alike() {
+    // A 0.1 pack written against `pg.*` and a 0.2 pack written against `eng.*` register the same things.
+    let old = r#"pg.components.register({ name = "c", applies_to = {"pawn"}, fields = { v = pg.field.int(0, 9, 0) } })
+                 pg.hooks.on("movement.speed_modifier", function() return pg.math.idiv(3000, 2) end)"#;
+    let new = r#"eng.components.register({ name = "c", applies_to = {"pawn"}, fields = { v = eng.field.int(0, 9, 0) } })
+                 eng.hooks.on("movement.speed_modifier", function() return eng.math.idiv(3000, 2) end)"#;
+    let (_, a) = make(&all_caps(), old).unwrap();
+    let (_, b) = make(&all_caps(), new).unwrap();
+    assert_eq!(a, b);
+    let (_, r) = make(
+        &all_caps(),
+        "assert(rawequal(eng.rand, pg.rand) and rawequal(eng.components.register, pg.components.register))",
+    )
+    .unwrap();
+    assert_eq!(r, Registrations::default());
+    // Both tables are frozen.
+    let m = load_err("eng.rand = nil");
+    assert!(
+        m.contains("readonly") || m.contains("read-only") || m.contains("attempt"),
+        "{m}"
+    );
+    let m = load_err("eng.extra = 1");
+    assert!(!m.is_empty());
 }

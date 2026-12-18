@@ -4,8 +4,15 @@
 //! combiners and their clamps are described once, in `pg-api`. A hook can bias a decision but never
 //! replace a hard rule: whatever the packs answer, [`resolve`] clamps the combined value into the range
 //! the engine allows.
+//!
+//! The same trait is the host's door for the other two things the core asks of scripts (API 0.2): the
+//! built-in EventSystem hands it the tick's events to deliver to pack event handlers
+//! ([`HookHost::deliver`]), and the runtime collects wall-clock watchdog trips from it
+//! ([`HookHost::take_overruns`]) so they can enter the simulation as recorded inputs. Every method beyond
+//! [`HookHost::ask`] has a default that does nothing, so a host that only answers hooks stays a few lines.
 
 use crate::id::EntityId;
+use crate::pipeline::{Event, TickCtx};
 use crate::world::WorldState;
 pub use pg_api::HookPoint;
 
@@ -27,6 +34,44 @@ pub trait HookHost: Send {
     ) -> Vec<(String, i64)> {
         Vec::new()
     }
+
+    /// Like [`HookHost::ask`] for a question about a pair: `other` is the second entity (the proposer, for
+    /// `commitment.accept_modifier`). The default ignores `other`.
+    fn ask_about(
+        &mut self,
+        point: &'static HookPoint,
+        world: &WorldState,
+        subject: EntityId,
+        other: Option<EntityId>,
+    ) -> Vec<i64> {
+        let _ = other;
+        self.ask(point, world, subject)
+    }
+
+    /// Whether any pack handles events of `kind` (the EventSystem only collects those). Default: none.
+    fn listens(&self, _kind: &str) -> bool {
+        false
+    }
+
+    /// Delivers `events` (emitted earlier this tick, in emission order, already filtered by
+    /// [`HookHost::listens`]) to the pack handlers. Handlers write only through the core's validated paths;
+    /// what goes wrong is reported through `ctx`. Default: nothing.
+    fn deliver(&mut self, _ctx: &mut TickCtx<'_>, _events: &[Event]) {}
+
+    /// Wall-clock watchdog trips since the last call (DF-019): packs whose call overran the backstop. Not
+    /// simulation state: the runtime turns each into a recorded `QuarantinePack` input, so a replay
+    /// reproduces the quarantine without a clock. Default: none.
+    fn take_overruns(&mut self) -> Vec<Overrun> {
+        Vec::new()
+    }
+}
+
+/// A pack whose script call ran past the wall-clock watchdog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Overrun {
+    pub pack: String,
+    /// A short, human description (which handler, how long), for the quarantine notice.
+    pub reason: String,
 }
 
 /// What packs are doing to one pawn through one hook point: each pack's answer and the combined, clamped value.
@@ -91,6 +136,12 @@ pub fn memory_importance() -> Option<&'static HookPoint> {
 }
 
 /// `relationship.delta_modifier`: permille scaling a conversation's change to a relationship.
+/// `commitment.accept_modifier`: affinity points added to the invitee's regard for the proposer when deciding
+/// whether they are on bad terms.
+pub fn accept_modifier() -> Option<&'static HookPoint> {
+    pg_api::hook_point("commitment.accept_modifier")
+}
+
 pub fn relationship_delta() -> Option<&'static HookPoint> {
     pg_api::hook_point("relationship.delta_modifier")
 }

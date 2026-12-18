@@ -811,6 +811,108 @@ fn an_invitee_on_bad_terms_declines() {
     }
 }
 
+// ---- the commitment hook (2.6) ------------------------------------------------------------------------
+
+/// Who the commitment hook was asked about: `(subject, other)`.
+type Asked = Vec<(EntityId, Option<EntityId>)>;
+
+/// Answers `commitment.accept_modifier` with a fixed shift and remembers who it was asked about.
+struct Regard(i64, std::sync::Arc<std::sync::Mutex<Asked>>);
+
+impl crate::hooks::HookHost for Regard {
+    fn ask(&mut self, _p: &'static pg_api::HookPoint, _w: &WorldState, _s: EntityId) -> Vec<i64> {
+        Vec::new()
+    }
+
+    fn ask_about(
+        &mut self,
+        point: &'static pg_api::HookPoint,
+        _w: &WorldState,
+        subject: EntityId,
+        other: Option<EntityId>,
+    ) -> Vec<i64> {
+        if point.id == "commitment.accept_modifier" {
+            self.1.lock().unwrap().push((subject, other));
+            vec![self.0]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+/// A proposal between two pawns whose affinity sits `below` points under the decline line, with a pack
+/// answering `shift` (or no pack). Returns the outcome and who the hook was asked about.
+fn answer_with_regard(below: i32, shift: Option<i64>) -> (Commitment, Asked, [EntityId; 2]) {
+    let (sim, _, ids) = outcome_world();
+    let data = outcome_data();
+    let rel_params = data.relationships.as_ref().unwrap();
+    let mut snap = sim.snapshot();
+    snap.world.relationships.set(crate::social::Relationship {
+        key: crate::social::PairKey::new(ids[0], ids[1]).unwrap(),
+        affinity: rel_params.commitment.decline_below - below,
+        label: rel_params.labels[0].id.clone(),
+        last_interaction_tick: 0,
+        day: 0,
+        day_change: 0,
+        last_topic: None,
+        forgotten: 0,
+    });
+    let mut sim = Sim::restore(snap, outcome_pipeline());
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    if let Some(v) = shift {
+        sim.set_hooks(Some(Box::new(Regard(v, std::sync::Arc::clone(&asked)))));
+    }
+    run_to(&mut sim, 305);
+    propose(&mut sim, ids[0], ids[1], 4, 2, t(5, 5), 100_000);
+    run_to(&mut sim, 605);
+    let c = only_commitment(&sim).clone();
+    let asked = asked.lock().unwrap().clone();
+    (c, asked, [ids[0], ids[1]])
+}
+
+#[test]
+fn a_pack_can_soften_bad_terms_but_only_within_the_clamp_and_is_named_for_it() {
+    // No pack: on bad terms, so no.
+    let (c, _, _) = answer_with_regard(50, None);
+    assert_eq!(c.state, CommitState::Declined);
+    // A pack that thinks better of the proposer (+100) lifts the invitee over the line: yes, attributed.
+    let (c, asked, ids) = answer_with_regard(50, Some(100));
+    assert_eq!(c.state, CommitState::Accepted, "{:?}", c.reason);
+    assert_eq!(
+        c.reason.as_ref().unwrap().param("regard_shift"),
+        Some(&Canon::Int(100))
+    );
+    assert_eq!(
+        asked,
+        vec![(ids[1], Some(ids[0]))],
+        "asked once, about the invitee, with the proposer"
+    );
+    // Bias, never override: a huge answer is clamped to +300, which does not rescue a pair 400 under.
+    let (c, _, _) = answer_with_regard(400, Some(1_000_000));
+    assert_eq!(c.state, CommitState::Declined);
+    let why = c.reason.as_ref().unwrap().explain();
+    assert!(
+        why.contains("packs moved the invitee's regard by 300"),
+        "{why}"
+    );
+    // And a pack can sour a pair that would have met: 50 above the line, shifted by -100.
+    let (c, _, _) = answer_with_regard(-50, Some(-100));
+    assert_eq!(c.state, CommitState::Declined);
+}
+
+#[test]
+fn the_commitment_hook_is_not_asked_for_strangers() {
+    let (sim, _, ids) = outcome_world();
+    let mut sim = Sim::restore(sim.snapshot(), outcome_pipeline());
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    sim.set_hooks(Some(Box::new(Regard(-300, std::sync::Arc::clone(&asked)))));
+    run_to(&mut sim, 305);
+    propose(&mut sim, ids[0], ids[1], 4, 2, t(5, 5), 100_000);
+    run_to(&mut sim, 605);
+    assert_eq!(only_commitment(&sim).state, CommitState::Accepted);
+    assert!(asked.lock().unwrap().is_empty());
+}
+
 // ---- the leisure hook (2.2) --------------------------------------------------------------------------
 
 struct Answer(i64);

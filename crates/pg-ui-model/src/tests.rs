@@ -1573,7 +1573,7 @@ fn the_mods_polish_search_about_compatibility_copy_error_and_base_size() {
             description: "Makes mornings better.".into(),
             website: "https://example.com/caffeine".into(),
             license: "MIT".into(),
-            api: ">=0.1 <0.2".into(),
+            api: ">=0.1 <0.3".into(),
         },
         ..pack_row("caffeine", true, true, &[("data", false, false)])
     };
@@ -1618,7 +1618,7 @@ fn the_mods_polish_search_about_compatibility_copy_error_and_base_size() {
         "ui.mods.fact.author: Ada",
         "ui.mods.fact.license: MIT",
         "ui.mods.fact.website: https://example.com/caffeine",
-        "ui.mods.fact.api: >=0.1 <0.2",
+        "ui.mods.fact.api: >=0.1 <0.3",
     ] {
         assert!(s.contains(want), "missing {want:?} in\n{s}");
     }

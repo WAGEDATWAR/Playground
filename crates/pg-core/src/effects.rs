@@ -176,14 +176,27 @@ impl Precondition {
     }
 }
 
+/// The reason a task could not start. A pack's action names its pack (Blueprint §23.1 item 7): the engine
+/// made the check, so the sentence stays the engine's, but the reason carries the pack that declared the
+/// condition, for the inspector and the event stream.
 fn refused(action: &ActionDef, why: impl Into<String>) -> ReasonCode {
-    ReasonCode::builtin(
-        "precondition_failed",
-        [
-            ("action", Canon::str(action.id.as_str())),
-            ("why", Canon::str(why)),
-        ],
-    )
+    match &action.origin {
+        pg_content::Origin::Pack(pack) => ReasonCode::builtin(
+            "pack_precondition_failed",
+            [
+                ("action", Canon::str(action.id.as_str())),
+                ("pack", Canon::str(pack.as_str())),
+                ("why", Canon::str(why)),
+            ],
+        ),
+        _ => ReasonCode::builtin(
+            "precondition_failed",
+            [
+                ("action", Canon::str(action.id.as_str())),
+                ("why", Canon::str(why)),
+            ],
+        ),
+    }
 }
 
 /// Checks every precondition of `def` for `pawn`; the first that fails becomes the reason.

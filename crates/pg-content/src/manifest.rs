@@ -13,7 +13,7 @@ use std::str::FromStr;
 
 /// The engine and modding-API versions this build provides (checked against pack requirements).
 pub const ENGINE_VERSION: Version = Version::new(0, 0, 1);
-pub const API_VERSION: Version = Version::new(0, 1, 0);
+pub const API_VERSION: Version = Version::new(pg_api::API_VERSION.0, pg_api::API_VERSION.1, 0);
 
 const MANIFEST_KEYS: &[&str] = &[
     "id",
