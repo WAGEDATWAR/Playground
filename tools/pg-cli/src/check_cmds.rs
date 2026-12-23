@@ -342,6 +342,16 @@ pub fn check_cmd(rest: &[String]) -> Result<ExitCode, String> {
             needs: Some("scenarios/gate-stage1-packs.json"),
         },
         Check {
+            name: "Stage 2 gate: residents make plans and both keep the time",
+            args: args(&["scenario", "run", "scenarios/gate-stage2-town.json"]),
+            needs: Some("scenarios/gate-stage2-town.json"),
+        },
+        Check {
+            name: "Stage 2 gate: a sample pack in a town that makes plans",
+            args: args(&["scenario", "run", "scenarios/gate-stage2-pack.json"]),
+            needs: Some("scenarios/gate-stage2-pack.json"),
+        },
+        Check {
             name: "cookbook: a pack's action and system in a town, shadow-verified",
             args: args(&["scenario", "run", "scenarios/cookbook-tai-chi.json"]),
             needs: Some("scenarios/cookbook-tai-chi.json"),

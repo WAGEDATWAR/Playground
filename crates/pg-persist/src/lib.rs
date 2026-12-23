@@ -8,6 +8,7 @@ pub mod crash;
 pub mod export;
 pub mod logfile;
 pub mod migrate;
+pub mod plan_watch;
 pub mod scenario;
 pub mod store;
 
