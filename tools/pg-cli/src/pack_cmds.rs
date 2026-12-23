@@ -4,6 +4,7 @@
 //!   scripts, start it in the script host and report everything a load would hit.
 //! * `pg pack test <dir> [--days N] [--pawns N] [--update]`: run the pack in a headless world under golden
 //!   hashes, then again rebuilding every VM at each day boundary (the VM-reload variant); both must agree.
+//!   A pack that registers actions runs in a small generated town, so residents plan and perform them.
 //! * `pg pack docs [--luau]`: the generated API reference, or `pg.d.luau`.
 //! * `pg pack new <id> <dir>`: scaffold a pack.
 //! * `pg content schema [manifest|templates]`: JSON Schema for editors.
@@ -349,18 +350,33 @@ fn lint(args: &[String]) -> Result<ExitCode, String> {
 
 // ---- headless test under golden hashes --------------------------------------------------------------------------
 
-fn hashes_of(
+fn run_test(
     factory: &SimFactory,
     seed: &str,
     pawns: u32,
     days: u64,
     reload: bool,
-) -> Result<Vec<String>, String> {
+    town: bool,
+) -> Result<TestRun, String> {
     let mut sim = factory.new_sim(WorldState::new("Pack Test", seed));
     let cmd = |c| SimInput::Command {
         actor: None,
         cmd: c,
     };
+    if town {
+        sim.submit(
+            0,
+            cmd(Command::GenerateTown {
+                w: 48,
+                h: 36,
+                water: 10,
+                residents: pawns,
+                tone: "standard".into(),
+            }),
+        )
+        .map_err(|e| e.to_string())?;
+        return run_days(factory, sim, days, reload);
+    }
     sim.submit(
         0,
         cmd(Command::DevCreateMap {
@@ -381,10 +397,40 @@ fn hashes_of(
         )
         .map_err(|e| e.to_string())?;
     }
-    let mut out = Vec::new();
+    run_days(factory, sim, days, reload)
+}
+
+/// What a headless test run produced.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct TestRun {
+    /// The state hash at the end of each day.
+    hashes: Vec<String>,
+    /// How many tasks of each action started and finished.
+    tasks: std::collections::BTreeMap<String, (u64, u64)>,
+}
+
+fn run_days(
+    factory: &SimFactory,
+    mut sim: pg_core::sim::Sim,
+    days: u64,
+    reload: bool,
+) -> Result<TestRun, String> {
+    let mut out = TestRun::default();
     for _ in 0..days {
-        sim.run_ticks(TICKS_PER_DAY).map_err(|e| e.to_string())?;
-        out.push(sim.world().state_hash().to_hex());
+        for _ in 0..TICKS_PER_DAY {
+            for e in sim.step().map_err(|e| e.to_string())?.events {
+                let Some(action) = e.detail.get("action").and_then(|a| a.as_str()) else {
+                    continue;
+                };
+                let row = out.tasks.entry(action.to_owned()).or_default();
+                match e.kind.as_str() {
+                    "task.started" => row.0 += 1,
+                    "task.done" => row.1 += 1,
+                    _ => {}
+                }
+            }
+        }
+        out.hashes.push(sim.world().state_hash().to_hex());
         if reload {
             // Throw every VM away and carry on with new ones.
             sim = factory.restore(sim.snapshot());
@@ -410,23 +456,58 @@ fn test(args: &[String]) -> Result<ExitCode, String> {
     let days = p.parse::<u64>("days")?.unwrap_or(3);
     let pawns = p.parse::<u32>("pawns")?.unwrap_or(10);
     let seed = p.one("seed").unwrap_or("pack-test");
+    // Nobody on the plain test map has an occupation, so a pack's actions would never run there: a pack that
+    // registers actions is tested in a small generated town instead.
+    let own_actions: Vec<String> =
+        ScriptHost::new(&script_inputs(&set), 1, ScriptLimits::default())
+            .actions()
+            .iter()
+            .map(|a| a.id.to_string())
+            .filter(|a| a.starts_with(&format!("{pack_id}.")))
+            .collect();
+    let town = !own_actions.is_empty();
     let factory = SimFactory::dev(Some(set), 1);
     if !factory.runs_scripts() {
         println!("note: the pack has no scripts; running it as data only");
     }
-    let straight = hashes_of(&factory, seed, pawns, days, false)?;
-    let reloaded = hashes_of(&factory, seed, pawns, days, true)?;
+    // Two independent runs, side by side.
+    let (first, reloaded) = std::thread::scope(|s| {
+        let again = s.spawn(|| run_test(&factory, seed, pawns, days, true, town));
+        let first = run_test(&factory, seed, pawns, days, false, town);
+        let again = again
+            .join()
+            .unwrap_or_else(|_| Err("the VM-reload run panicked".into()));
+        (first, again)
+    });
+    let (first, reloaded) = (first?, reloaded?);
+    if town {
+        println!("the pack registers actions: running in a generated town of {pawns}");
+    }
+    for a in &own_actions {
+        let (started, done) = first.tasks.get(a).copied().unwrap_or_default();
+        println!(
+            "action {a}: {started} started, {done} finished{}",
+            if started == 0 {
+                "  (never ran: does an occupation name it?)"
+            } else {
+                ""
+            }
+        );
+    }
+    let same = first == reloaded;
+    let straight = first.hashes;
     for (d, h) in straight.iter().enumerate() {
         println!("day {}: {}", d + 1, &h[..16]);
     }
-    if straight != reloaded {
+    if !same {
         println!("FAILED: rebuilding every VM at the day boundary changed the result (hidden script state?)");
         return Ok(ExitCode::FAILURE);
     }
     println!("VM-reload variant: identical");
     let golden_path = std::path::Path::new("packs/golden").join(format!("{pack_id}.json"));
     let text = format!(
-        "{{\"pack\":\"{pack_id}\",\"seed\":\"{seed}\",\"pawns\":{pawns},\"days\":{days},\"hashes\":[{}]}}\n",
+        "{{\"pack\":\"{pack_id}\",\"seed\":\"{seed}\",\"pawns\":{pawns},\"days\":{days},{}\"hashes\":[{}]}}\n",
+        if town { "\"town\":true," } else { "" },
         straight.iter().map(|h| format!("\"{h}\"")).collect::<Vec<_>>().join(",")
     );
     if p.has("update") {
@@ -471,6 +552,7 @@ fn bench(args: &[String]) -> Result<ExitCode, String> {
             "packs/cookbook/evening_legs".into(),
             "packs/cookbook/birthdays".into(),
             "packs/cookbook/hardy".into(),
+            "packs/cookbook/tai_chi".into(),
         ]
     } else {
         p.positional.clone()

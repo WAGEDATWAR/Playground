@@ -102,6 +102,15 @@ fn api_0_2_adds_actions_events_and_the_commitment_hook() {
     assert!(!data.iter().any(|f| f.path() == "pg.actions.register"));
     let h = hook_point("commitment.accept_modifier").unwrap();
     assert_eq!(h.combiner, Combiner::Sum);
+    let pairs: Vec<&str> = HOOK_POINTS
+        .iter()
+        .filter(|p| p.pair)
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(pairs, [h.id], "the only question about a pair");
+    for p in HOOK_POINTS {
+        assert_eq!(p.pair, p.context.contains("other: Entity"), "{}", p.id);
+    }
     assert_eq!(h.resolve(&[]), 0);
     assert_eq!(h.resolve(&[100, 50]), 150, "answers add up");
     assert_eq!(h.resolve(&[1_000, 1_000]), 300, "and are clamped");

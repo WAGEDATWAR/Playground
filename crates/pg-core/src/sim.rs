@@ -104,20 +104,44 @@ impl Sim {
         let Some(host) = self.services.hooks.as_mut() else {
             return Vec::new();
         };
-        let mut out = Vec::new();
-        for point in pg_api::HOOK_POINTS {
-            let packs = host.explain(point, &self.world, subject);
-            if packs.is_empty() {
-                continue;
-            }
-            let answers: Vec<i64> = packs.iter().map(|(_, v)| *v).collect();
-            out.push(crate::hooks::HookEffect {
-                point: point.id,
-                resolved: point.resolve(&answers),
-                packs,
-            });
-        }
-        out
+        pg_api::HOOK_POINTS
+            .iter()
+            .filter(|p| !p.pair)
+            .filter_map(|p| crate::hooks::HookEffect::of(p, host.explain(p, &self.world, subject)))
+            .collect()
+    }
+
+    /// [`Sim::explain_hooks`] for the questions asked about a pair (`commitment.accept_modifier`): what packs
+    /// would answer about `subject` when `other` is the second entity, leaving out points where the answers
+    /// together change nothing. Read-only in the same way.
+    pub fn explain_hooks_about(
+        &mut self,
+        subject: crate::id::EntityId,
+        other: crate::id::EntityId,
+    ) -> Vec<crate::hooks::HookEffect> {
+        let Some(host) = self.services.hooks.as_mut() else {
+            return Vec::new();
+        };
+        pg_api::HOOK_POINTS
+            .iter()
+            .filter(|p| p.pair)
+            .filter_map(|p| {
+                crate::hooks::HookEffect::of(p, host.explain_about(p, &self.world, subject, other))
+                    .filter(|e| e.resolved != p.default)
+            })
+            .collect()
+    }
+
+    /// The components packs keep about `subject` and what may change them, for the inspector.
+    pub fn pack_components(
+        &self,
+        subject: crate::id::EntityId,
+    ) -> Vec<crate::hooks::PackComponent> {
+        self.services
+            .hooks
+            .as_ref()
+            .map(|h| h.describe(&self.world, subject))
+            .unwrap_or_default()
     }
 
     /// Installs the host that answers pack hooks (the script host).

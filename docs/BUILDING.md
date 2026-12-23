@@ -241,6 +241,16 @@ cargo run -q -p pg-cli -- ai dialogue-test --seed demo --reply '["Hello.","Hi th
 cargo run -q -p pg-cli -- ai dialogue-test --tone cozy --filter off
 ```
 
+### The action and system sample (2.7)
+
+```bash
+cargo run -p pg-app -- --pack packs/cookbook/tai_chi   # turn on developer mode, click a tai chi teacher
+cargo run -q -p pg-cli -- pack test packs/cookbook/tai_chi   # its golden, in a small generated town
+cargo run --release -q -p pg-cli -- scenario run scenarios/cookbook-tai-chi.json   # a shadow-verified week
+# The same facts in the terminal (pawn_3 is a tai chi teacher in this town):
+cargo run --release -q -p pg-cli -- residents inspect pawn_3 --seed pack-test --town 48x36 --water 10 --residents 10 --content data/base --content packs/cookbook/tai_chi --days 2
+```
+
 ### The sample pack (1.8)
 
 ```bash

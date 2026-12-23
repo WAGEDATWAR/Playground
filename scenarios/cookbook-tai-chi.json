@@ -1,0 +1,20 @@
+{
+  "format": "playground-scenario",
+  "version": 1,
+  "name": "Cookbook: a pack's action and system in a generated town, shadow-verified",
+  "description": "A generated town with the base game and the tai_chi cookbook pack, which adds an action that residents plan and perform, a system, an event handler and a hook on plan answers. Every day of a week is re-simulated from its snapshot on another thread count with every script VM rebuilt; the state then reloads identically and resumes identically from a snapshot.",
+  "world": {
+    "name": "Tai Chi Town",
+    "seed": "cookbook-tai-chi",
+    "packs": ["data/base", "packs/cookbook/tai_chi"]
+  },
+  "steps": [
+    { "op": "command", "cmd": { "type": "generate_town", "w": 64, "h": 48, "water": 18, "residents": 14, "tone": "standard" } },
+    { "op": "soak", "days": 7, "shadow_threads": 2, "max_growth_permille": 3000 },
+    { "op": "expect", "pawns": 14, "day": 7, "relationships_min": 20, "memories_min": 80 },
+    { "op": "reload", "slot": "main" },
+    { "op": "fork", "ticks": 6000 },
+    { "op": "save", "slot": "main" },
+    { "op": "expect", "pawns": 14, "day": 7, "hash": "6b511935" }
+  ]
+}

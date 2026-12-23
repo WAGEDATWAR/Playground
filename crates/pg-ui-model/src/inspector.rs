@@ -60,6 +60,8 @@ pub struct PlanRow {
     pub from: u32,
     pub to: u32,
     pub action: String,
+    /// The pack whose action this is; `None` for the game's own.
+    pub pack: Option<String>,
     /// The planner's own sentence for the decision (attributed to a pack when one was involved).
     pub because: String,
     /// Whether the resident is in this stretch now.
@@ -71,13 +73,15 @@ pub struct PlanRow {
 pub struct ResidentView {
     pub id: EntityId,
     pub name: String,
-    /// The occupation template id (`barista`); its string key is `occupation.<id>`.
+    /// The string key of the occupation's name (`occupation.barista`; a pack's own is `<pack>.<...>`).
     pub occupation: Option<String>,
     pub mood: String,
     /// -500 (reserved) to 500 (outgoing).
     pub outgoing: i32,
     /// What they are doing (an action id, or `free`).
     pub activity: String,
+    /// The pack whose action they are doing; `None` for the game's own.
+    pub activity_pack: Option<String>,
     pub talking_with: Option<String>,
     /// `(need id, level 0..=1000)`; its string key is `need.<id>`.
     pub needs: Vec<(String, i32)>,
@@ -86,6 +90,12 @@ pub struct ResidentView {
     pub conversations: Vec<ConversationRow>,
     /// What content packs are doing to this resident right now.
     pub pack_effects: Vec<PackEffectRow>,
+    /// The data packs keep about this resident, and what changes it.
+    pub pack_components: Vec<PackComponentRow>,
+    /// How packs would move this resident's answer if someone they know proposed a plan now.
+    pub pack_pair_effects: Vec<PairEffectRow>,
+    /// Today's plans whose answer packs moved, as recorded when the answer was given.
+    pub plan_answers: Vec<PlanAnswerRow>,
     /// Today's reservations in time order, with the reason for each.
     pub plan: Vec<PlanRow>,
     /// What was dropped from the day and why, and the latest thing that went wrong.
@@ -98,6 +108,117 @@ pub struct PackEffectRow {
     pub point: String,
     pub value: i64,
     pub packs: Vec<(String, i64)>,
+}
+
+/// One pack component on this resident.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackComponentRow {
+    pub component: String,
+    pub fields: Vec<(String, i64)>,
+    /// The pack's systems and event handlers that may change it; empty while the pack is quarantined.
+    pub changed_by: Vec<String>,
+}
+
+/// A hook effect that depends on who the other person is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PairEffectRow {
+    pub other: String,
+    pub effect: PackEffectRow,
+}
+
+/// A plan whose answer packs moved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanAnswerRow {
+    pub proposer: String,
+    pub invitee: String,
+    /// The plan's state (`accepted`, `declined`, ...); its string key is `ui.inspect.plan_state.<id>`.
+    pub state: String,
+    /// The clamped shift of the invitee's regard, and each pack's own answer.
+    pub shift: i64,
+    pub packs: Vec<(String, i64)>,
+}
+
+/// `hardy 700, tai_chi 60`.
+fn answers(packs: &[(String, i64)]) -> String {
+    let by: Vec<String> = packs.iter().map(|(p, a)| format!("{p} {a}")).collect();
+    by.join(", ")
+}
+
+/// An action's name, with the pack it comes from when a pack added it.
+fn action_name(action: &str, pack: Option<&String>, t: Text) -> String {
+    match pack {
+        Some(p) => t("ui.inspect.pack_action", &[("action", action), ("pack", p)]),
+        None => action.to_owned(),
+    }
+}
+
+/// What content packs are doing to this resident, one line each: actions of theirs in today's plan, hook
+/// answers, the data they keep, and plan answers. The inspector's developer section, and what
+/// `pg residents inspect` prints.
+pub fn pack_lines(v: &ResidentView, t: Text) -> Vec<String> {
+    let mut rows = Vec::new();
+    let mut planned: Vec<(&String, &String)> = v
+        .plan
+        .iter()
+        .filter_map(|r| Some((&r.action, r.pack.as_ref()?)))
+        .collect();
+    planned.sort();
+    planned.dedup();
+    for (action, pack) in planned {
+        rows.push(t(
+            "ui.inspect.pack_planned",
+            &[("action", action), ("pack", pack)],
+        ));
+    }
+    for e in &v.pack_effects {
+        rows.push(t(
+            "ui.inspect.effect",
+            &[
+                ("point", &e.point),
+                ("value", &e.value.to_string()),
+                ("packs", &answers(&e.packs)),
+            ],
+        ));
+    }
+    for c in &v.pack_components {
+        let args = [
+            ("component", c.component.as_str()),
+            ("fields", &answers(&c.fields)),
+            ("by", &c.changed_by.join(", ")),
+        ];
+        rows.push(if c.changed_by.is_empty() {
+            t("ui.inspect.pack_data_idle", &args[..2])
+        } else {
+            t("ui.inspect.pack_data", &args)
+        });
+    }
+    for a in &v.plan_answers {
+        rows.push(t(
+            "ui.inspect.plan_answer",
+            &[
+                ("proposer", &a.proposer),
+                ("invitee", &a.invitee),
+                (
+                    "state",
+                    &t(&format!("ui.inspect.plan_state.{}", a.state), &[]),
+                ),
+                ("shift", &a.shift.to_string()),
+                ("packs", &answers(&a.packs)),
+            ],
+        ));
+    }
+    for p in &v.pack_pair_effects {
+        rows.push(t(
+            "ui.inspect.pair_effect",
+            &[
+                ("other", &p.other),
+                ("point", &p.effect.point),
+                ("value", &p.effect.value.to_string()),
+                ("packs", &answers(&p.effect.packs)),
+            ],
+        ));
+    }
+    rows
 }
 
 fn clock(minutes: u32) -> String {
@@ -116,7 +237,7 @@ fn plan_rows(v: &ResidentView, t: Text) -> Vec<Widget> {
             &[
                 ("from", &clock(r.from)),
                 ("to", &clock(r.to)),
-                ("action", &r.action),
+                ("action", &action_name(&r.action, r.pack.as_ref(), t)),
                 ("because", &r.because),
             ],
         );
@@ -138,7 +259,7 @@ pub fn tree(v: &ResidentView, t: Text, dev: bool) -> Tree {
     let job = v
         .occupation
         .as_ref()
-        .map_or_else(String::new, |o| t(&format!("occupation.{o}"), &[]));
+        .map_or_else(String::new, |o| t(o, &[]));
     w.push(Widget::Label(t(
         "ui.inspect.summary",
         &[
@@ -157,7 +278,13 @@ pub fn tree(v: &ResidentView, t: Text, dev: bool) -> Tree {
     )));
     w.push(Widget::Note(match &v.talking_with {
         Some(other) => t("ui.inspect.talking", &[("other", other)]),
-        None => t("ui.inspect.doing", &[("activity", &v.activity)]),
+        None => t(
+            "ui.inspect.doing",
+            &[(
+                "activity",
+                &action_name(&v.activity, v.activity_pack.as_ref(), t),
+            )],
+        ),
     }));
     let mut sections: Vec<Widget> = Vec::new();
     sections.push(Widget::Group {
@@ -262,25 +389,12 @@ pub fn tree(v: &ResidentView, t: Text, dev: bool) -> Tree {
     if talks.is_empty() {
         talks.push(Widget::Note(t("ui.inspect.none", &[])));
     }
-    if dev && !v.pack_effects.is_empty() {
+    let packs = if dev { pack_lines(v, t) } else { Vec::new() };
+    if !packs.is_empty() {
         sections.push(Widget::Group {
             border: crate::widget::Border::between(1, crate::widget::BorderTone::Normal),
             title: t("ui.inspect.pack_effects", &[]),
-            children: v
-                .pack_effects
-                .iter()
-                .map(|e| {
-                    let by: Vec<String> = e.packs.iter().map(|(p, a)| format!("{p} {a}")).collect();
-                    Widget::Note(t(
-                        "ui.inspect.effect",
-                        &[
-                            ("point", &e.point),
-                            ("value", &e.value.to_string()),
-                            ("packs", &by.join(", ")),
-                        ],
-                    ))
-                })
-                .collect(),
+            children: packs.into_iter().map(Widget::Note).collect(),
         });
     }
     sections.push(Widget::Group {
@@ -315,10 +429,11 @@ mod tests {
         ResidentView {
             id: EntityId::new(Kind::Pawn, 1),
             name: "Ivan Bauer".into(),
-            occupation: Some("gardener".into()),
+            occupation: Some("occupation.gardener".into()),
             mood: "content".into(),
             outgoing: 320,
             activity: "idle_at".into(),
+            activity_pack: None,
             talking_with: None,
             needs: vec![("hunger".into(), 640), ("social".into(), 2000)],
             memories: vec![MemoryRow {
@@ -339,13 +454,15 @@ mod tests {
                     from: 480,
                     to: 780,
                     action: "idle_at".into(),
+                    pack: None,
                     because: "A required duty was placed.".into(),
                     now: false,
                 },
                 PlanRow {
                     from: 780,
                     to: 840,
-                    action: "meet_at".into(),
+                    action: "tai_chi.practise".into(),
+                    pack: Some("tai_chi".into()),
                     because: "A commitment was moved from slot 26 to slot 27.".into(),
                     now: true,
                 },
@@ -355,6 +472,33 @@ mod tests {
                 point: "need.decay_modifier".into(),
                 value: 700,
                 packs: vec![("hardy".into(), 700)],
+            }],
+            pack_components: vec![
+                PackComponentRow {
+                    component: "tai_chi.poise".into(),
+                    fields: vec![("calm".into(), 300), ("sessions".into(), 2)],
+                    changed_by: vec!["system tai_chi.settle".into(), "event task.done".into()],
+                },
+                PackComponentRow {
+                    component: "broken.c".into(),
+                    fields: vec![("v".into(), 1)],
+                    changed_by: Vec::new(),
+                },
+            ],
+            pack_pair_effects: vec![PairEffectRow {
+                other: "Tess Fischer".into(),
+                effect: PackEffectRow {
+                    point: "commitment.accept_modifier".into(),
+                    value: 60,
+                    packs: vec![("tai_chi".into(), 60)],
+                },
+            }],
+            plan_answers: vec![PlanAnswerRow {
+                proposer: "Tess Fischer".into(),
+                invitee: "Ivan Bauer".into(),
+                state: "accepted".into(),
+                shift: 90,
+                packs: vec![("sour".into(), -20), ("tai_chi".into(), 110)],
             }],
             conversations: vec![ConversationRow {
                 summary_key: Some("memory.conversation.food".into()),
@@ -392,9 +536,14 @@ mod tests {
             "Tess: Same here.",
             "ui.inspect.rebuilt",
             "ui.inspect.plan_row{from=08:00,to=13:00,action=idle_at,because=A required duty was placed.}",
-            "ui.inspect.plan_now{from=13:00,to=14:00,action=meet_at,because=A commitment was moved from slot 26 to slot 27.}",
+            "ui.inspect.plan_now{from=13:00,to=14:00,action=ui.inspect.pack_action{action=tai_chi.practise,pack=tai_chi},because=A commitment was moved from slot 26 to slot 27.}",
             "ui.inspect.plan_note{note=A commitment at slot 30 could not be kept.}",
             "ui.inspect.effect{point=need.decay_modifier,value=700,packs=hardy 700}",
+            "ui.inspect.pack_planned{action=tai_chi.practise,pack=tai_chi}",
+            "ui.inspect.pack_data{component=tai_chi.poise,fields=calm 300, sessions 2,by=system tai_chi.settle, event task.done}",
+            "ui.inspect.pack_data_idle{component=broken.c,fields=v 1}",
+            "ui.inspect.plan_answer{proposer=Tess Fischer,invitee=Ivan Bauer,state=ui.inspect.plan_state.accepted,shift=90,packs=sour -20, tai_chi 110}",
+            "ui.inspect.pair_effect{other=Tess Fischer,point=commitment.accept_modifier,value=60,packs=tai_chi 60}",
         ] {
             assert!(snap.contains(want), "missing {want:?} in\n{snap}");
         }
@@ -425,7 +574,10 @@ mod tests {
     fn pack_effects_show_only_in_developer_mode() {
         let plain = tree(&view(), &show, false).snapshot(None);
         assert!(
-            !plain.contains("ui.inspect.pack_effects") && !plain.contains("need.decay_modifier"),
+            !plain.contains("ui.inspect.pack_effects")
+                && !plain.contains("need.decay_modifier")
+                && !plain.contains("ui.inspect.pack_data")
+                && !plain.contains("ui.inspect.plan_answer"),
             "{plain}"
         );
         let dev = tree(&view(), &show, true).snapshot(None);

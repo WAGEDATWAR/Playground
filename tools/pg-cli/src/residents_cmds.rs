@@ -129,6 +129,7 @@ fn inspect(args: &[String]) -> Result<ExitCode, String> {
         .clone()
         .map_or_else(|| load_content(&[DEFAULT_CONTENT_DIR.to_owned()]), Ok)?;
     setup.content = Some(content.clone());
+    setup.scripts = true;
     let mut sim = build_demo(&setup)?;
     let ticks = match (p.parse::<u64>("ticks")?, p.parse::<u64>("days")?) {
         (Some(t), _) => t,
@@ -136,6 +137,7 @@ fn inspect(args: &[String]) -> Result<ExitCode, String> {
         (None, None) => pg_core::time::TICKS_PER_DAY,
     };
     sim.run_ticks(ticks).map_err(|e| e.to_string())?;
+    let packs = pg_runtime::inspect::pack_lines(&mut sim, id);
     let world = sim.world();
     let pawn = world
         .pawns
@@ -300,6 +302,15 @@ relationships:"
             r.last_topic.as_deref().unwrap_or("-"),
             r.forgotten
         );
+    }
+    if !packs.is_empty() {
+        println!(
+            "
+what content packs are doing:"
+        );
+        for line in packs {
+            println!("  {line}");
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

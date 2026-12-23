@@ -20,7 +20,7 @@ Deferral discipline: nothing is postponed in conversation only. If it is not bui
    *Limit* is a known weakness of something that exists. *Process* is a check or habit we do not have yet.
    *Parked* is an idea set aside on purpose with no target.
 
-Last reviewed: 2026-10-29, at the start of 1.9 (this page was created then; DF-004 and DF-006 verified in step 1). Updated 2026-12-09 at 2.6 (DF-004, DF-017, DF-019 closed; DF-080 to DF-084 added; DF-084 closed the same day by D-097).
+Last reviewed: 2026-10-29, at the start of 1.9 (this page was created then; DF-004 and DF-006 verified in step 1). Updated 2026-12-09 at 2.6 (DF-004, DF-017, DF-019 closed; DF-080 to DF-084 added; DF-084 closed the same day by D-097), and 2026-12-23 at 2.7 (DF-082 closed).
 
 ## A. Stubs and scaffolding in the code
 
@@ -61,7 +61,6 @@ Last reviewed: 2026-10-29, at the start of 1.9 (this page was created then; DF-0
 | DF-078 | Deferred | **Fixed-point `fx` and space traits (seams S6, S7)** | Planned as steps from Combat Engine material; Combat Engine is out of this project's scope and Playground needs neither fractions nor a second kind of space yet | `docs/oberon/ROADMAP.md` §6 | unscheduled (choose by the Oberon split gate, X8) | A game needs fractions or non-tile space; `fx` and `SpatialQuery`/`Navigation` exist in Oberon with the tile map implementing them, Playground pins unchanged | D-095 |
 | DF-080 | Deferred | **Pack actions are declarative and one shape only** (2.6): walk to the `at` tile and stay; preconditions and effects are data. Not built: script predicates and effect functions (Blueprint §8.7 `EffectSource`), other parameters (entity, item), `pg.step.*` step templates, `AdjustRelationship`/`AddMemory` about another pawn (they need a pawn parameter), `ai_proposable` | The shape occupations use covers the Stage 2 "Done when" (a pack adds an action); script effects need a per-call view and validated effect lists | `crates/pg-script/src/host.rs` (`action_def`), `luau.rs` (`parse_action`) | Stage 3 (with the mutation API), or sooner if a cookbook sample needs it; `ai_proposable` Stage 10 | A pack can declare a script precondition or effect function and a pawn parameter, validated and replayable | D-096 |
 | DF-081 | Deferred | **Pack event kinds**: `eng.events.register` (abstract record and filter variants) and `eng.events.emit` | 2.6 is read-only (DF-017's scope); emitting needs the filter variants and tone rules of §16.5 | `crates/pg-api`, `crates/pg-core/src/events.rs` | Stage 3 (with `pg.world` and the editor), events proper in Stage 8 | A pack registers `<pack>.<kind>` with its variants and emits it through a validated effect | D-096 |
-| DF-082 | Deferred | **Inspector attribution for `commitment.accept_modifier`**: the hook is asked about a pair, but `Sim::explain_hooks` asks every point about one pawn only, so the inspector cannot show it per pair; acceptances carry `regard_shift` and declines say the shift | The inspector rework for actions and systems is 2.7's | `crates/pg-core/src/sim.rs` (`explain_hooks`), inspector | 2.7 (the cookbook sample is "shown attributed in the inspector") | The inspector shows which pack moved a plan's answer | D-096 |
 
 ## C. Known limits and tuning debts
 
@@ -102,6 +101,7 @@ Last reviewed: 2026-10-29, at the start of 1.9 (this page was created then; DF-0
 
 | ID | What | Closed | Commit |
 | --- | --- | --- | --- |
+| DF-082 | Inspector attribution for `commitment.accept_modifier`: asked per pair (`Sim::explain_hooks_about`), and each moved answer records which pack said what (`regard_by`), shown for today's plans | 2026-12-23 | 2.7 (D-098) |
 | DF-004 | Empty pipeline slots: the Event slot now runs the built-in EventSystem every tick (delivers the tick's events to pack handlers; S8 presets will run inside it), and Relationship and Maintenance are documented in Blueprint §6.2 as extension-only anchors | 2026-12-09 | 2.6 (D-096) |
 | DF-084 | Engine namespace for the script API: engine areas are `eng.*`, Playground's stay `pg.*`, the 0.1 `pg.*` names stay as aliases through 0.x | 2026-12-09 | 2.6 (D-097) |
 | DF-017 | Events (read) for scripts: `eng.events.on(kind, fn)` (capability `data`), delivered by the EventSystem with the pawn as a read-only view; errors and refused writes attributed to the pack and `event <kind>` | 2026-12-09 | 2.6 (D-096) |

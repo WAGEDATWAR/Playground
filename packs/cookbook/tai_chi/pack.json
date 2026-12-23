@@ -1,0 +1,9 @@
+{
+  "id": "tai_chi",
+  "name": "Tai chi in the square (cookbook)",
+  "version": "0.1.0",
+  "api": ">=0.2 <0.3",
+  "depends": [{ "id": "base", "version": ">=0.1" }],
+  "capabilities": ["data", "systems"],
+  "entry": "scripts/main.luau"
+}

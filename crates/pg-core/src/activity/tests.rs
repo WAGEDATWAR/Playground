@@ -814,7 +814,7 @@ fn an_invitee_on_bad_terms_declines() {
 // ---- the commitment hook (2.6) ------------------------------------------------------------------------
 
 /// Who the commitment hook was asked about: `(subject, other)`.
-type Asked = Vec<(EntityId, Option<EntityId>)>;
+type Asked = Vec<(EntityId, EntityId)>;
 
 /// Answers `commitment.accept_modifier` with a fixed shift and remembers who it was asked about.
 struct Regard(i64, std::sync::Arc<std::sync::Mutex<Asked>>);
@@ -829,11 +829,14 @@ impl crate::hooks::HookHost for Regard {
         point: &'static pg_api::HookPoint,
         _w: &WorldState,
         subject: EntityId,
-        other: Option<EntityId>,
-    ) -> Vec<i64> {
+        other: EntityId,
+    ) -> Vec<(String, i64)> {
         if point.id == "commitment.accept_modifier" {
             self.1.lock().unwrap().push((subject, other));
-            vec![self.0]
+            vec![
+                ("kind".into(), self.0 / 2),
+                ("kinder".into(), self.0 - self.0 / 2),
+            ]
         } else {
             Vec::new()
         }
@@ -884,8 +887,16 @@ fn a_pack_can_soften_bad_terms_but_only_within_the_clamp_and_is_named_for_it() {
     );
     assert_eq!(
         asked,
-        vec![(ids[1], Some(ids[0]))],
+        vec![(ids[1], ids[0])],
         "asked once, about the invitee, with the proposer"
+    );
+    let by = |kind: i128, kinder: i128| {
+        Canon::map([("kind", Canon::Int(kind)), ("kinder", Canon::Int(kinder))])
+    };
+    assert_eq!(
+        c.reason.as_ref().unwrap().param(REGARD_BY),
+        Some(&by(50, 50)),
+        "each pack's own answer is on record"
     );
     // Bias, never override: a huge answer is clamped to +300, which does not rescue a pair 400 under.
     let (c, _, _) = answer_with_regard(400, Some(1_000_000));
@@ -895,6 +906,15 @@ fn a_pack_can_soften_bad_terms_but_only_within_the_clamp_and_is_named_for_it() {
         why.contains("packs moved the invitee's regard by 300"),
         "{why}"
     );
+    assert_eq!(
+        c.reason.as_ref().unwrap().param(REGARD_BY),
+        Some(&by(500_000, 500_000)),
+        "a refusal says who moved it too"
+    );
+    // A pack that answers zero leaves no trace in the saved world.
+    let (c, asked, _) = answer_with_regard(-50, Some(0));
+    assert_eq!((c.state, asked.len()), (CommitState::Accepted, 1));
+    assert_eq!(c.reason.as_ref().unwrap().param(REGARD_BY), None);
     // And a pack can sour a pair that would have met: 50 above the line, shifted by -100.
     let (c, _, _) = answer_with_regard(-50, Some(-100));
     assert_eq!(c.state, CommitState::Declined);

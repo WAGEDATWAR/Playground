@@ -762,6 +762,10 @@ fn plan_broken(ctx: &mut TickCtx<'_>, c: &Commitment, culprits: &[EntityId], dat
 
 type Outcome = Option<(CommitState, ReasonCode)>;
 
+/// Reason parameters of a plan's answer that packs moved: the clamped shift, and each pack's own answer.
+pub const REGARD_SHIFT: &str = "regard_shift";
+pub const REGARD_BY: &str = "regard_by";
+
 /// The invitee's answer, evaluated at a slot boundary. Both schedules reserve, or neither does.
 fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameData>) -> Outcome {
     if ctx.flags.tick >= c.expires_tick || c.day < ctx.flags.day {
@@ -782,7 +786,7 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
     // Bad terms: an invitee who thinks that badly of the proposer says no, whatever their day looks like.
     // Packs may shift the invitee's regard (`commitment.accept_modifier`, bias only: the schedules below
     // must still fit). Asked only for pairs who know each other, so a world without packs is unchanged.
-    let mut shift = 0i64;
+    let mut regard: Option<crate::hooks::HookEffect> = None;
     if let Some(rel) = data.and_then(|d| d.relationships.as_ref()) {
         let affinity = ctx
             .world
@@ -793,13 +797,16 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
             if let (Some(point), Some(host)) =
                 (crate::hooks::accept_modifier(), ctx.services.hooks.as_mut())
             {
-                let answers = host.ask_about(point, &*ctx.world, c.invitee, Some(c.proposer));
-                if !answers.is_empty() {
-                    shift = crate::hooks::resolve(point, &answers);
-                }
+                // Kept only when it moved something, so a neutral pack leaves no trace.
+                regard = crate::hooks::HookEffect::of(
+                    point,
+                    host.ask_about(point, &*ctx.world, c.invitee, c.proposer),
+                )
+                .filter(|e| e.resolved != 0);
             }
+            let shift = regard.as_ref().map_or(0, |e| e.resolved);
             if a.saturating_add(shift) <= i64::from(rel.commitment.decline_below) {
-                return decline(if shift == 0 {
+                let why = if shift == 0 {
                     format!(
                         "{} does not want to meet {} (they are on bad terms)",
                         c.invitee, c.proposer
@@ -809,7 +816,11 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
                         "{} does not want to meet {} (they are on bad terms; packs moved the invitee's regard by {shift})",
                         c.invitee, c.proposer
                     )
-                });
+                };
+                let mut declined =
+                    ReasonCode::builtin("commitment_declined", [("why", Canon::str(why))]);
+                attribute_regard(&mut declined, regard.as_ref());
+                return Some((CommitState::Declined, declined));
             }
         }
     }
@@ -901,13 +912,33 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
             ("end", Canon::Int(i128::from(start.saturating_add(c.len)))),
         ],
     );
-    if shift != 0 {
-        // Attribution: packs moved the invitee's regard (only present when a hook answered).
-        accepted
-            .params
-            .insert("regard_shift".to_owned(), Canon::Int(i128::from(shift)));
-    }
+    attribute_regard(&mut accepted, regard.as_ref());
     Some((CommitState::Accepted, accepted))
+}
+
+/// Notes in a plan's answer that packs moved the invitee's regard, and which pack answered what (DF-082).
+/// Nothing is added when no pack moved it, so worlds without such a pack are unchanged.
+fn attribute_regard(reason: &mut ReasonCode, regard: Option<&crate::hooks::HookEffect>) {
+    let Some(e) = regard else {
+        return;
+    };
+    reason
+        .params
+        .insert(REGARD_SHIFT.to_owned(), Canon::Int(i128::from(e.resolved)));
+    // A pack may hook the point more than once: its answers add up, like the point's combiner.
+    let mut by: std::collections::BTreeMap<String, i64> = std::collections::BTreeMap::new();
+    for (pack, v) in &e.packs {
+        let total = by.entry(pack.clone()).or_default();
+        *total = total.saturating_add(*v);
+    }
+    reason.params.insert(
+        REGARD_BY.to_owned(),
+        Canon::Map(
+            by.into_iter()
+                .map(|(pack, v)| (pack, Canon::Int(i128::from(v))))
+                .collect(),
+        ),
+    );
 }
 
 /// Accepted -> Active -> Completed/Failed.
@@ -934,8 +965,16 @@ fn progress(ctx: &mut TickCtx<'_>, c: &Commitment) -> Outcome {
     let slot = ctx.flags.slot_of_day;
     let end = c.start.saturating_add(c.len);
     if c.state == CommitState::Accepted {
-        return (slot >= c.start)
-            .then(|| (CommitState::Active, ReasonCode::simple("commitment_active")));
+        return (slot >= c.start).then(|| {
+            let mut active = ReasonCode::simple("commitment_active");
+            // Who moved the answer stays with the plan while it is under way, for the inspector.
+            for key in [REGARD_SHIFT, REGARD_BY] {
+                if let Some(v) = c.reason.as_ref().and_then(|r| r.param(key)) {
+                    active.params.insert(key.to_owned(), v.clone());
+                }
+            }
+            (CommitState::Active, active)
+        });
     }
     if slot < end {
         return None;
