@@ -111,7 +111,7 @@ USAGE:
         iteration, module-level state) and start it in the script host.
     pg pack test <dir> [--days N] [--pawns N] [--update] [--with dir]...
         Run the pack headless under golden hashes (packs/golden/<id>.json), then again rebuilding every VM at
-        each day boundary; both must agree.
+        each day boundary; both must agree. A pack that registers actions runs in a small generated town.
     pg pack docs [--luau]     The generated API reference, or pg.d.luau for editors.
     pg api docs [--luau]      The same (the API's own home); `pg api version` prints the API version.
     pg pack new <id> <dir>    Scaffold a pack.

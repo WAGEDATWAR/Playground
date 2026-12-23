@@ -30,7 +30,7 @@ use pg_core::canon::Canon;
 use pg_core::effects::{Effect, Precondition};
 use pg_core::events::{Category, EventCatalog};
 use pg_core::ext::{apply_set_field, ComponentDef, ExtSchemas, FieldDef};
-use pg_core::hooks::{HookHost, Overrun};
+use pg_core::hooks::{HookHost, Overrun, PackComponent};
 use pg_core::id::{EntityId, Kind, KindId};
 use pg_core::pipeline::Event;
 use pg_core::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx};
@@ -634,6 +634,48 @@ impl ScriptHost {
         }
     }
 
+    /// The components of `entity` that active packs declare, with what may change each (for the inspector).
+    pub fn describe(&self, world: &WorldState, entity: EntityId) -> Vec<PackComponent> {
+        if world.pawns.get(entity).is_none() && world.objects.get(entity).is_none() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for def in self.schemas.iter().filter(|d| d.applies(entity.kind())) {
+            // A quarantined pack's data stays, but nothing changes it any more.
+            let changed_by = match self.packs.iter().find(|p| p.id == def.pack) {
+                Some(p) if !world.ext.is_quarantined(&p.id) => {
+                    let systems = p
+                        .reg
+                        .systems
+                        .iter()
+                        .filter(|s| {
+                            kind_of(&s.kind) == Some(entity.kind())
+                                && s.writes
+                                    .iter()
+                                    .any(|w| Self::full_name(&p.id, w) == def.name)
+                        })
+                        .map(|s| format!("system {}.{}", p.id, s.id));
+                    let mut by: Vec<String> = systems.collect();
+                    for e in &p.reg.events {
+                        let point = format!("event {}", e.kind);
+                        if !by.contains(&point) {
+                            by.push(point);
+                        }
+                    }
+                    by
+                }
+                _ => Vec::new(),
+            };
+            out.push(PackComponent {
+                component: def.name.clone(),
+                pack: def.pack.clone(),
+                fields: world.ext.fields_of(def, entity).into_iter().collect(),
+                changed_by,
+            });
+        }
+        out
+    }
+
     /// The full stored name for a component a script named: its own short name or a full name.
     fn full_name(pack: &str, name: &str) -> String {
         if name.contains('.') {
@@ -1101,13 +1143,23 @@ impl HookHost for HostHooks {
         point: &'static HookPoint,
         world: &WorldState,
         subject: EntityId,
-        other: Option<EntityId>,
-    ) -> Vec<i64> {
-        lock(&self.0)
-            .answer_hook(point, world, subject, other, false)
-            .into_iter()
-            .map(|(_, v)| v)
-            .collect()
+        other: EntityId,
+    ) -> Vec<(String, i64)> {
+        lock(&self.0).answer_hook(point, world, subject, Some(other), false)
+    }
+
+    fn explain_about(
+        &mut self,
+        point: &'static HookPoint,
+        world: &WorldState,
+        subject: EntityId,
+        other: EntityId,
+    ) -> Vec<(String, i64)> {
+        lock(&self.0).answer_hook(point, world, subject, Some(other), true)
+    }
+
+    fn describe(&self, world: &WorldState, subject: EntityId) -> Vec<PackComponent> {
+        lock(&self.0).describe(world, subject)
     }
 
     fn listens(&self, kind: &str) -> bool {

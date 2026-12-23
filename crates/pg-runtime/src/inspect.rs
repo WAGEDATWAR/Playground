@@ -1,11 +1,19 @@
 //! Building the resident inspector's data from the world (milestone 1.7). Read-only: the inspector looks at
 //! the simulation, never changes it.
 
+use pg_content::{ActionId, Origin};
+use pg_core::activity::{REGARD_BY, REGARD_SHIFT};
+use pg_core::canon::Canon;
 use pg_core::conversation::{recall, Spoken};
+use pg_core::hooks::HookEffect;
 use pg_core::id::EntityId;
 use pg_core::memory::{is_persistent, select_relevant_memories, Context};
+use pg_core::reason::ReasonCode;
 use pg_core::sim::Sim;
-use pg_ui_model::inspector::{ConversationRow, MemoryRow, RelationshipRow, ResidentView, Said};
+use pg_ui_model::inspector::{
+    ConversationRow, MemoryRow, PackComponentRow, PackEffectRow, PairEffectRow, PlanAnswerRow,
+    RelationshipRow, ResidentView, Said,
+};
 
 /// Memories shown, best first.
 const MEMORIES: usize = 6;
@@ -18,9 +26,62 @@ fn given(full: &str) -> String {
     full.split_whitespace().next().unwrap_or(full).to_owned()
 }
 
+/// The people `id` feels most strongly about, strongest first (ties by pair).
+fn strongest_ties(sim: &Sim, id: EntityId) -> Vec<EntityId> {
+    let mut rels: Vec<_> = sim.world().relationships.of(id).collect();
+    rels.sort_by(|a, b| {
+        b.affinity
+            .abs()
+            .cmp(&a.affinity.abs())
+            .then(a.key.cmp(&b.key))
+    });
+    rels.into_iter()
+        .filter_map(|r| r.key.other(id))
+        .take(RELATIONSHIPS)
+        .collect()
+}
+
+fn effect_row(e: HookEffect) -> PackEffectRow {
+    PackEffectRow {
+        point: e.point.to_owned(),
+        value: e.resolved,
+        packs: e.packs,
+    }
+}
+
+/// The pack that registered `action`, or `None` for the game's own actions and ones nobody registered.
+fn pack_of(sim: &Sim, action: &ActionId) -> Option<String> {
+    match &sim.pipeline().actions().get(action)?.origin {
+        Origin::Pack(p) => Some(p.to_string()),
+        Origin::Builtin => None,
+    }
+}
+
+/// What packs did to the answer of a plan, if its reason says they moved it.
+fn moved_by_packs(reason: &ReasonCode) -> Option<(i64, Vec<(String, i64)>)> {
+    let int = |c: &Canon| match c {
+        Canon::Int(i) => i64::try_from(*i).ok(),
+        _ => None,
+    };
+    let shift = int(reason.param(REGARD_SHIFT)?)?;
+    let packs = match reason.param(REGARD_BY) {
+        Some(Canon::Map(m)) => m
+            .iter()
+            .filter_map(|(p, v)| Some((p.clone(), int(v)?)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    Some((shift, packs))
+}
+
 /// What the inspector shows for `id`, or `None` if there is no such resident.
 pub fn resident_view(sim: &mut Sim, id: EntityId) -> Option<ResidentView> {
     let effects = sim.explain_hooks(id);
+    let known = strongest_ties(sim, id);
+    let pairs: Vec<_> = known
+        .iter()
+        .flat_map(|o| sim.explain_hooks_about(id, *o).into_iter().map(|e| (*o, e)))
+        .collect();
     let sim: &Sim = sim;
     let world = sim.world();
     let p = world.pawns.get(id)?;
@@ -59,16 +120,9 @@ pub fn resident_view(sim: &mut Sim, id: EntityId) -> Option<ResidentView> {
         reasons: r.reasons.iter().map(|x| x.text()).collect(),
     })
     .collect();
-    let mut rels: Vec<_> = world.relationships.of(id).collect();
-    rels.sort_by(|a, b| {
-        b.affinity
-            .abs()
-            .cmp(&a.affinity.abs())
-            .then(a.key.cmp(&b.key))
-    });
-    let relationships = rels
-        .into_iter()
-        .take(RELATIONSHIPS)
+    let relationships = known
+        .iter()
+        .filter_map(|o| world.relationships.get(id, *o))
         .map(|r| RelationshipRow {
             other: r.key.other(id).map_or_else(String::new, name),
             label: r.label.clone(),
@@ -132,6 +186,7 @@ pub fn resident_view(sim: &mut Sim, id: EntityId) -> Option<ResidentView> {
                 from,
                 to,
                 action: r.action.to_string(),
+                pack: pack_of(sim, &r.action),
                 because: sentence(&r.reason),
                 now: (from..to).contains(&minute_now),
             });
@@ -146,13 +201,20 @@ pub fn resident_view(sim: &mut Sim, id: EntityId) -> Option<ResidentView> {
     Some(ResidentView {
         id,
         name: p.name.clone(),
-        occupation: p.occupation.as_ref().map(|o| o.template.clone()),
+        occupation: p.occupation.as_ref().map(|o| {
+            data.and_then(|d| d.occupations.get(&o.template))
+                .map_or_else(
+                    || format!("occupation.{}", o.template),
+                    |d| d.name_key.clone(),
+                )
+        }),
         mood: p.mood.clone(),
         outgoing: p.outgoing,
         activity: p
             .task
             .as_ref()
             .map_or_else(|| "free".to_owned(), |t| t.action.to_string()),
+        activity_pack: p.task.as_ref().and_then(|t| pack_of(sim, &t.action)),
         talking_with: p.talk.as_ref().map(|t| given(&name(t.partner))),
         needs: p.needs.iter().map(|(k, v)| (k.clone(), *v)).collect(),
         memories,
@@ -160,15 +222,53 @@ pub fn resident_view(sim: &mut Sim, id: EntityId) -> Option<ResidentView> {
         conversations,
         plan,
         plan_notes,
-        pack_effects: effects
+        pack_effects: effects.into_iter().map(effect_row).collect(),
+        pack_components: sim
+            .pack_components(id)
             .into_iter()
-            .map(|e| pg_ui_model::inspector::PackEffectRow {
-                point: e.point.to_owned(),
-                value: e.resolved,
-                packs: e.packs,
+            .map(|c| PackComponentRow {
+                component: c.component,
+                fields: c.fields,
+                changed_by: c.changed_by,
+            })
+            .collect(),
+        pack_pair_effects: pairs
+            .into_iter()
+            .map(|(other, e)| PairEffectRow {
+                other: name(other),
+                effect: effect_row(e),
+            })
+            .collect(),
+        plan_answers: world
+            .commitments
+            .iter()
+            .map(|(_, c)| c)
+            .filter(|c| c.day == world.clock.day() && c.parties().contains(&id))
+            .filter_map(|c| {
+                let (shift, packs) = moved_by_packs(c.reason.as_ref()?)?;
+                Some(PlanAnswerRow {
+                    proposer: name(c.proposer),
+                    invitee: name(c.invitee),
+                    state: c.state.name().to_owned(),
+                    shift,
+                    packs,
+                })
             })
             .collect(),
     })
+}
+
+/// What packs are doing to `id`, one English line each: the inspector's developer section as text, for
+/// `pg residents inspect`.
+pub fn pack_lines(sim: &mut Sim, id: EntityId) -> Vec<String> {
+    let Some(view) = resident_view(sim, id) else {
+        return Vec::new();
+    };
+    let Some(content) = sim.content() else {
+        return Vec::new();
+    };
+    let strings = content.strings();
+    pg_ui_model::inspector::pack_lines(&view, &|key, args| strings.text("en", key, args))
 }
 
 #[cfg(test)]

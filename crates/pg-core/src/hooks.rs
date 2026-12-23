@@ -36,16 +36,33 @@ pub trait HookHost: Send {
     }
 
     /// Like [`HookHost::ask`] for a question about a pair: `other` is the second entity (the proposer, for
-    /// `commitment.accept_modifier`). The default ignores `other`.
+    /// `commitment.accept_modifier`). Each answer names its pack, because the decision records who moved it.
+    /// The default has no opinion.
     fn ask_about(
         &mut self,
-        point: &'static HookPoint,
-        world: &WorldState,
-        subject: EntityId,
-        other: Option<EntityId>,
-    ) -> Vec<i64> {
-        let _ = other;
-        self.ask(point, world, subject)
+        _point: &'static HookPoint,
+        _world: &WorldState,
+        _subject: EntityId,
+        _other: EntityId,
+    ) -> Vec<(String, i64)> {
+        Vec::new()
+    }
+
+    /// [`HookHost::explain`] for a question about a pair. Changes and records nothing. Default: none.
+    fn explain_about(
+        &mut self,
+        _point: &'static HookPoint,
+        _world: &WorldState,
+        _subject: EntityId,
+        _other: EntityId,
+    ) -> Vec<(String, i64)> {
+        Vec::new()
+    }
+
+    /// The components packs keep about `subject`, with their values and what may change them, in component
+    /// name order. For the inspector; read-only. Default: none.
+    fn describe(&self, _world: &WorldState, _subject: EntityId) -> Vec<PackComponent> {
+        Vec::new()
     }
 
     /// Whether any pack handles events of `kind` (the EventSystem only collects those). Default: none.
@@ -81,6 +98,34 @@ pub struct HookEffect {
     pub resolved: i64,
     /// `(pack id, its answer)` in load order.
     pub packs: Vec<(String, i64)>,
+}
+
+impl HookEffect {
+    /// The effect of the packs' answers at `point`, or `None` when no pack answered.
+    pub fn of(point: &'static HookPoint, packs: Vec<(String, i64)>) -> Option<HookEffect> {
+        if packs.is_empty() {
+            return None;
+        }
+        let answers: Vec<i64> = packs.iter().map(|(_, v)| *v).collect();
+        Some(HookEffect {
+            point: point.id,
+            resolved: point.resolve(&answers),
+            packs,
+        })
+    }
+}
+
+/// One pack component of an entity, as the inspector shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackComponent {
+    /// The full name, `<pack>.<component>`.
+    pub component: String,
+    pub pack: String,
+    /// `(field, value)`, stored values over the defaults, by field name.
+    pub fields: Vec<(String, i64)>,
+    /// What may change it: the systems that declare it in `writes` (`system <pack>.<id>`), then the event kinds
+    /// the pack handles (`event <kind>`; a handler may write any component of its own pack).
+    pub changed_by: Vec<String>,
 }
 
 /// The combined, clamped answer of the packs at `point` for `subject`, or `None` when nothing is installed
@@ -135,13 +180,13 @@ pub fn memory_importance() -> Option<&'static HookPoint> {
     pg_api::hook_point("memory.importance_modifier")
 }
 
-/// `relationship.delta_modifier`: permille scaling a conversation's change to a relationship.
 /// `commitment.accept_modifier`: affinity points added to the invitee's regard for the proposer when deciding
 /// whether they are on bad terms.
 pub fn accept_modifier() -> Option<&'static HookPoint> {
     pg_api::hook_point("commitment.accept_modifier")
 }
 
+/// `relationship.delta_modifier`: permille scaling a conversation's change to a relationship.
 pub fn relationship_delta() -> Option<&'static HookPoint> {
     pg_api::hook_point("relationship.delta_modifier")
 }

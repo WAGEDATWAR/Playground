@@ -6,7 +6,7 @@
 | `docs/oberon/DECISIONS.md` | engine decision log (`ED-nnn`) | seeded |
 | `docs/oberon/ROADMAP.md` | the split plan: Playground as a game on Oberon, steps X3 to X8, risks, open questions | proposed (D-095) |
 | `docs/oberon/ENGINE-VS-GAME.md` | module register: verdict and destination for every Playground module; measured overlap with Combat Engine; the seams | X0 draft |
-| `docs/reference/architecture-blueprint-v3.25.md` §2.1 | the binding layering, crate rules, seam contracts and extraction invariants | v3.24 draft |
+| `docs/reference/architecture-blueprint-v3.26.md` §2.1 | the binding layering, crate rules, seam contracts and extraction invariants | v3.24 draft |
 | `docs/proposals/engine-extraction.md` | the reasoning, extraction steps X0 to X8 and the interleave with Stage 2 | accepted (D-092) |
 | `docs/DECISIONS.md` D-092 | the Playground-side decision creating Oberon | accepted |
 | `docs/DEFERRALS.md` DF-073 | transformation system, parked indefinitely | parked |

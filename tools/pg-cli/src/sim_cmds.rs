@@ -14,6 +14,7 @@ use pg_core::sim::Sim;
 use pg_core::time::{flags_for, SlotMinutes, TICKS_PER_DAY};
 use pg_core::world::WorldState;
 use pg_runtime::exec::ScopedThreads;
+use pg_runtime::keyframes::SimFactory;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -129,6 +130,8 @@ pub struct DemoSetup {
     pub proposals: Vec<Proposal>,
     pub content: Option<Arc<ContentSet>>,
     pub threads: Option<usize>,
+    /// Run the content's script packs too, on the pipeline the game builds (`residents inspect`).
+    pub scripts: bool,
 }
 
 /// `--propose <tick>:<proposer>:<invitee>:<start>:<len>:<x>,<y>`.
@@ -160,10 +163,16 @@ fn parse_proposal(text: &str) -> Result<Proposal, String> {
 }
 
 pub fn build_demo(setup: &DemoSetup) -> Result<Sim, String> {
-    let mut sim = Sim::with_dev_systems(WorldState::new(setup.name.clone(), setup.seed.clone()));
-    if let Some(c) = &setup.content {
-        sim = sim.with_content(Arc::clone(c));
-    }
+    let world = WorldState::new(setup.name.clone(), setup.seed.clone());
+    let mut sim = if setup.scripts {
+        SimFactory::dev(setup.content.clone(), 1).new_sim(world)
+    } else {
+        let sim = Sim::with_dev_systems(world);
+        match &setup.content {
+            Some(c) => sim.with_content(Arc::clone(c)),
+            None => sim,
+        }
+    };
     if let Some(n) = setup.threads {
         sim.set_executor(Box::new(ScopedThreads::new(n)));
     }
@@ -322,6 +331,7 @@ pub fn demo_from_flags(p: &Parsed) -> Result<DemoSetup, String> {
             Some(load_content(&content_dirs)?)
         },
         threads: p.parse::<usize>("threads")?,
+        scripts: false,
     })
 }
 

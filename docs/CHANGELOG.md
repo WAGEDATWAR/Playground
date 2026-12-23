@@ -4,6 +4,15 @@ Running list of changes to the project and its documentation, newest first. Star
 
 ## Unreleased
 
+### 2026-12-23
+- Stage 2.7, the cookbook sample for actions and systems (D-098, Blueprint v3.26): `packs/cookbook/tai_chi` adds the action `tai_chi.practise`, the `settle` system, a `task.done` handler, a `commitment.accept_modifier` hook and an occupation that uses the action. New pack golden (with VM reload) and `scenarios/cookbook-tai-chi.json` (a week in a generated town, shadow-verified on two threads). No existing golden moved.
+- Inspector: actions added by a pack are named with their pack; developer mode shows the data packs keep on a resident and what changes it, plan answers that packs moved, and what packs would answer per known person. `pg residents inspect` prints the same and now runs script packs. DF-082 closed.
+- Plan answers record which pack moved them (`regard_by` beside `regard_shift`, on refusals as well as acceptances, kept while the plan is under way).
+- Fixed: the inspector showed a raw string key for an occupation added by a pack; it now uses the occupation's own name.
+- `pg pack test` runs a pack that registers actions in a generated town and reports how often each action ran. `pg check`, CI and `pg pack bench` include the new pack.
+- Build: `owned_ttf_parser` 0.25.1 to 0.25.3 and `ab_glyph` 0.2.32 to 0.2.33 (the release that matches it) in `Cargo.lock`; the old `owned_ttf_parser` was yanked, which had `cargo-deny` failing on `main` too.
+- Docs: PLAN, TODO, DEFERRALS, BUILDING, SUGGESTIONS (S-079).
+
 ### 2026-12-09
 - Script API namespace (D-097, your decision): engine areas are now canonical under `eng.*` (`eng.components`, `eng.field`, `eng.systems`, `eng.hooks`, `eng.events`, `eng.pack`, `eng.rand`, `eng.math`, `eng.log`); `pg.actions.register` stays `pg.*`; the 0.1 `pg.*` names keep working as aliases through API 0.x; `events.on` is `eng.events.on` only. Generated docs, `pg.d.luau`, the content lint and the `pg pack new` scaffold follow. ED-008 accepted, Oberon ROADMAP §8 Q2 answered, DF-084 closed, Blueprint v3.25 §23.1 and §23.7. Hash-neutral; 981 tests.
 - Build: `Cargo.lock` updates (url, serde_json, serde, and the yanked async-executor and pin-project-lite) so `cargo-deny` passes on new advisories.

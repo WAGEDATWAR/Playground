@@ -116,6 +116,7 @@ pub fn digest(spec: &DigestSpec, content: &Arc<ContentSet>) -> Result<String, St
         proposals: Vec::new(),
         content: Some(Arc::clone(content)),
         threads: None,
+        scripts: false,
     };
     let mut sim = build_demo(&setup)?;
     let data = content.game();

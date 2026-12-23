@@ -251,6 +251,16 @@ pub fn check_cmd(rest: &[String]) -> Result<ExitCode, String> {
             needs: Some("packs/golden/hardy.json"),
         },
         Check {
+            name: "pack lint: tai_chi",
+            args: args(&["pack", "lint", "packs/cookbook/tai_chi"]),
+            needs: Some("packs/cookbook/tai_chi"),
+        },
+        Check {
+            name: "pack golden + VM reload: tai_chi",
+            args: args(&["pack", "test", "packs/cookbook/tai_chi"]),
+            needs: Some("packs/golden/tai_chi.json"),
+        },
+        Check {
             name: "API docs and type definitions",
             args: args(&["pack", "docs", "--luau"]),
             needs: None,
@@ -330,6 +340,11 @@ pub fn check_cmd(rest: &[String]) -> Result<ExitCode, String> {
             name: "Stage 1 gate: sample packs in a town",
             args: args(&["scenario", "run", "scenarios/gate-stage1-packs.json"]),
             needs: Some("scenarios/gate-stage1-packs.json"),
+        },
+        Check {
+            name: "cookbook: a pack's action and system in a town, shadow-verified",
+            args: args(&["scenario", "run", "scenarios/cookbook-tai-chi.json"]),
+            needs: Some("scenarios/cookbook-tai-chi.json"),
         },
         Check {
             name: "save create",

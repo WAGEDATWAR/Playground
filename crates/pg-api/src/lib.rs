@@ -378,6 +378,9 @@ pub struct HookPoint {
     pub summary: &'static str,
     /// The fields of the context table the hook receives.
     pub context: &'static str,
+    /// Whether the question is about a pair: the context also has `other`, the second entity. The inspector
+    /// asks these points per relationship, never about one pawn alone (DF-082).
+    pub pair: bool,
 }
 
 impl HookPoint {
@@ -400,6 +403,7 @@ pub const HOOK_POINTS: &[HookPoint] = &[
     since: "0.1",
     summary: "Scales how fast a pawn walks, in permille (1000 is normal, 1500 is one and a half times as fast).",
     context: "pawn: Entity",
+    pair: false,
 },
 HookPoint {
     id: "memory.importance_modifier",
@@ -410,6 +414,7 @@ HookPoint {
     since: "0.1",
     summary: "Scales how important a new memory is to the pawn who forms it, in permille (1000 leaves it alone). Important memories fade more slowly and the most important never fade.",
     context: "pawn: Entity",
+    pair: false,
 },
 HookPoint {
     id: "relationship.delta_modifier",
@@ -420,6 +425,7 @@ HookPoint {
     since: "0.1",
     summary: "Scales the change a conversation makes to a relationship, in permille (1000 leaves it alone, 0 cancels it). The pair's daily cap still applies afterwards.",
     context: "pawn: Entity (the lower id of the pair)",
+    pair: false,
 },
 HookPoint {
     id: "need.decay_modifier",
@@ -430,6 +436,7 @@ HookPoint {
     since: "0.1",
     summary: "Scales how fast all of a pawn's needs fall, in permille (1000 is normal, 700 means the pawn needs to eat, sleep and socialise less often, 1500 more often). Asked once a game minute for each pawn.",
     context: "pawn: Entity",
+    pair: false,
 },
 HookPoint {
     id: "mood.comfort_shift",
@@ -440,6 +447,7 @@ HookPoint {
     since: "0.1",
     summary: "Added to each need level the mood rules look at, so a positive answer makes a pawn feel better off than its needs say and a negative one worse off. Needs and their effects on what a pawn can do are unchanged; only the mood is. Asked once a game minute for each pawn.",
     context: "pawn: Entity",
+    pair: false,
 },
 HookPoint {
     id: "conversation.chance_modifier",
@@ -450,6 +458,7 @@ HookPoint {
     since: "0.1",
     summary: "Scales the chance that two residents who are free to talk start a conversation, in permille (0 means never, 2000 twice as likely). Asked for each pair that could talk, once a game minute.",
     context: "pawn: Entity (the lower id of the pair)",
+    pair: false,
 },
 HookPoint {
     id: "schedule.leisure_weight",
@@ -460,6 +469,7 @@ HookPoint {
     since: "0.2",
     summary: "Scales how much a pawn wants to fill free time with planned leisure rather than leave it open, in permille (0 means leave it all open, 2000 twice as keen). Asked when a pawn's day is planned or replanned.",
     context: "pawn: Entity",
+    pair: false,
 },
 HookPoint {
     id: "commitment.accept_modifier",
@@ -470,6 +480,7 @@ HookPoint {
     since: "0.2",
     summary: "Added to how the invitee regards the proposer (affinity points, -1000..1000) when the invitee decides whether they are on too bad terms to meet; positive makes a yes likelier. A busy day still means no: the schedules must fit either way. Asked once per proposal the invitee answers, only for pairs who know each other.",
     context: "pawn: Entity (the invitee), other: Entity (the proposer)",
+    pair: true,
 }];
 
 pub fn hook_point(id: &str) -> Option<&'static HookPoint> {
