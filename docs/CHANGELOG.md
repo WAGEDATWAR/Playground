@@ -5,6 +5,8 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-23
+- Releases (D-100): pushing a release tag (`m*`, `x*`, `v*`) now publishes a GitHub release with Windows, Linux and macOS packages, checksums and the performance numbers of each system compared with the previous release, once the full checks and the soak pass. New `scripts/release.py` (with tests) and `.github/workflows/release.yml`. Applies to new tags only.
+- `pg bench` reports also record the processor, the cost of one tick, tenths of a millisecond, and whether a benchmark failed to run or only missed its budget.
 - Stage 2.7, the cookbook sample for actions and systems (D-098, Blueprint v3.26): `packs/cookbook/tai_chi` adds the action `tai_chi.practise`, the `settle` system, a `task.done` handler, a `commitment.accept_modifier` hook and an occupation that uses the action. New pack golden (with VM reload) and `scenarios/cookbook-tai-chi.json` (a week in a generated town, shadow-verified on two threads). No existing golden moved.
 - Inspector: actions added by a pack are named with their pack; developer mode shows the data packs keep on a resident and what changes it, plan answers that packs moved, and what packs would answer per known person. `pg residents inspect` prints the same and now runs script packs. DF-082 closed.
 - Plan answers record which pack moved them (`regard_by` beside `regard_shift`, on refusals as well as acceptances, kept while the plan is under way).
