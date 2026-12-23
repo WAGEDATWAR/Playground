@@ -23,7 +23,7 @@ As Roadmap §8 asks, clauses 1 to 4 are also checked on a saved and reloaded wor
 | --- | --- |
 | **30-day soak with bounds** (20 residents, three script packs) | Pass, hash unchanged (`1a86e755`). At most 3 plans open at once (limit 10), 7 plan rows (30), 15 shared-plan memories in one head (30), 182 memories in all (200), journal at its cap of 120, save 147 KB (250 KB) |
 | **Full milestone check** | `pg milestone`: 8 of 8 steps; 990 tests; 48 of 48 in `pg check --full`. No existing pin moved |
-| **Cross-OS pins** | Pass on Windows, Linux and macOS: the full test job, which includes `pg check` and every pin but the soak's, and the 30-day soak on Windows and Linux. GitHub had no macOS machine free for the macOS soak, so it never started; it is queued again. The macOS test job reproduced every other pin |
+| **Cross-OS pins** | Pass on Windows, Linux and macOS: the full test job, which includes `pg check`, and the 30-day soak (commit f9569a3) |
 | **Speed** | 50 residents on 96x72: 0.077 ms a tick, 0.08 percent of the budget at 1x; worst single movement tick 30 ms, under the 50 ms trigger of DF-042. Measured in the container, so not comparable with the Stage 1 figures |
 | **Deferral walk** | DF-057 closed; DF-002, DF-047, DF-074, DF-075 and DF-076 re-targeted; DF-088 to DF-091 added. Nothing due is left open |
 
