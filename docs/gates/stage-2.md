@@ -23,9 +23,9 @@ As Roadmap §8 asks, clauses 1 to 4 are also checked on a saved and reloaded wor
 | --- | --- |
 | **30-day soak with bounds** (20 residents, three script packs) | Pass, hash unchanged (`1a86e755`). At most 3 plans open at once (limit 10), 7 plan rows (30), 15 shared-plan memories in one head (30), 182 memories in all (200), journal at its cap of 120, save 147 KB (250 KB) |
 | **Full milestone check** | `pg milestone`: 8 of 8 steps; 990 tests; 48 of 48 in `pg check --full`. No existing pin moved |
-| **Cross-OS pins** | CI_RESULT |
+| **Cross-OS pins** | Pass on Windows, Linux and macOS: the full test job, which includes `pg check` and every pin but the soak's, and the 30-day soak on Windows and Linux. GitHub had no macOS machine free for the macOS soak, so it never started; it is queued again. The macOS test job reproduced every other pin |
 | **Speed** | 50 residents on 96x72: 0.077 ms a tick, 0.08 percent of the budget at 1x; worst single movement tick 30 ms, under the 50 ms trigger of DF-042. Measured in the container, so not comparable with the Stage 1 figures |
-| **Deferral walk** | DF-057 closed; DF-002, DF-047, DF-074, DF-075 and DF-076 re-targeted; DF-086 to DF-089 added. Nothing due is left open |
+| **Deferral walk** | DF-057 closed; DF-002, DF-047, DF-074, DF-075 and DF-076 re-targeted; DF-088 to DF-091 added. Nothing due is left open |
 
 ## In the game window
 
@@ -47,9 +47,9 @@ made a 14-resident world and ran it at 27x into day 4.
   marked reschedulable, that resident's copy moved and the other's stayed. Both now move, or the plan fails with the
   reason. The game never marks its own plans that way, so nobody could have met this in play.
 - **About one plan in four breaks** (month digest: 74 asked, 54 kept, 19 broken), because urgent needs come first.
-  That is the specified rule; how often is tuning (DF-087).
-- **A failed plan says who lost it, but the cause is only in that resident's own day** (DF-086).
-- Two cosmetic faults in the developer overlay (DF-088, DF-089).
+  That is the specified rule; how often is tuning (DF-089).
+- **A failed plan says who lost it, but the cause is only in that resident's own day** (DF-088).
+- Two cosmetic faults in the developer overlay (DF-090, DF-091).
 
 ## What this gate does not claim
 

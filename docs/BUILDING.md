@@ -233,6 +233,31 @@ cargo run --release -p pg-cli -- check --full
 installs a git pre-push hook that runs it for you (`git push --no-verify` skips it knowingly). CI runs the
 same checks, so a pin that passes here passes there.
 
+## Releases
+
+Pushing a release tag (`m*`, `x*` or `v*`) publishes a GitHub release. CI first runs the full checks and the
+30-day soak on the three systems; if they pass, `.github/workflows/release.yml` builds the game from scratch on
+each system, unpacks each package outside the repository and runs the smoke test on it, measures it with
+`pg bench --all`, and publishes the packages, the checksums, the performance numbers (a table in the notes and
+`bench-<platform>.json` files) and the list of merged pull requests. Numbers are compared with the previous
+release. Everything before `v1` is marked as a pre-release.
+
+```bash
+cargo run --release -p pg-cli -- milestone --tag m2.8   # the local checklist, then the tag
+git push origin m2.8                                    # publishes the release
+```
+
+A missed benchmark budget is shown in the notes but does not stop a release; a failing check, or a benchmark that
+does not run, does. If a job fails for an outside reason, use "Re-run failed jobs" on the tag's CI run. To try the
+packaging without releasing, run the "Release packages" workflow by hand (the result is attached to the run), or
+locally:
+
+```bash
+cargo build --release --locked -p pg-app -p pg-cli
+python scripts/release.py package --version test --out target/dist
+python scripts/release.py verify target/dist/playground-test-windows-x86_64.zip
+```
+
 ### Conversation lines (1.5)
 
 ```bash

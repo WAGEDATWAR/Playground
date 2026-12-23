@@ -8,6 +8,7 @@ A deterministic 2D pixel-art life-simulation sandbox for desktop. A small fictio
 
 **Licence:** [MIT](LICENSE).
 
+- **Download:** [releases](https://github.com/WAGEDATWAR/Playground/releases) (Windows, Linux and macOS packages with performance numbers, from the next release tag on)
 - Specification: [`docs/reference/`](docs/reference/)
 - **Build and test it yourself:** [`docs/BUILDING.md`](docs/BUILDING.md)
 - Build plan: [`docs/PLAN.md`](docs/PLAN.md) · rolling todo: [`docs/TODO.md`](docs/TODO.md)
