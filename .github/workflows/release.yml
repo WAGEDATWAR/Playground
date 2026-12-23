@@ -1,0 +1,139 @@
+name: Release packages
+
+# Builds the game for each system, measures it with `pg bench`, and (for a release tag) publishes a GitHub release
+# with the packages and the numbers. See "Releases" in docs/BUILDING.md.
+#   * ci.yml calls this for a release tag after the tests and the soak have passed; only that publishes.
+#   * A pull request that changes the release tooling, or "Run workflow", does everything except publish: the
+#     packages and the notes are attached to the run instead.
+on:
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release.py
+      - tools/pg-cli/src/bench_cmds.rs
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.publish && github.ref_name || format('dev-{0}', github.run_number) }}
+        run: |
+          # The newest other release is what the performance numbers are compared with (none the first time).
+          previous=$(gh release list --exclude-drafts --limit 10 --json tagName --jq 'map(.tagName | select(. != env.VERSION)) | first // ""')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "version '$VERSION', previous release '$previous'"
+
+  package:
+    name: ${{ matrix.platform }}
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, platform: windows-x86_64 }
+          - { os: ubuntu-latest, platform: linux-x86_64 }
+          - { os: macos-latest, platform: macos-arm64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # No build cache: what people download is built from scratch.
+      - run: cargo build --release --locked -p pg-app -p pg-cli
+      - run: python scripts/release.py package --version "$VERSION" --out target/dist
+      - run: python scripts/release.py verify "target/dist/playground-$VERSION-$PLATFORM.zip"
+      - name: Measure performance
+        run: |
+          baseline=()
+          if [ -n "$PREVIOUS" ] && gh release download "$PREVIOUS" --pattern "bench-$PLATFORM.json" --output target/baseline.json; then
+            baseline=(--baseline target/baseline.json)
+          fi
+          # A missed budget fails `pg bench` but not the release: the notes show it. A benchmark that does not run
+          # does stop the release (release.py notes checks each one), and so does a missing report (mv).
+          target/release/pg bench --all --runs 5 --out target/bench ${baseline[@]+"${baseline[@]}"} || echo "::warning::pg bench reported a failure on $PLATFORM"
+          mv target/bench/*.json "target/dist/bench-$PLATFORM.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.platform }}
+          path: target/dist/
+          if-no-files-found: error
+
+  notes:
+    name: Notes
+    needs: [plan, package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+        run: |
+          python scripts/release.py notes --version "$VERSION" --dist dist --previous "$PREVIOUS"
+          cat dist/RELEASE_NOTES.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/
+
+  publish:
+    name: Publish
+    needs: [plan, notes]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          files=(dist/playground-*.zip dist/bench-*.json dist/SHA256SUMS.txt)
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            # A re-run for the same tag refreshes the release it made before.
+            gh release upload "$VERSION" "${files[@]}" --clobber
+            gh release edit "$VERSION" --notes-file dist/RELEASE_NOTES.md
+          else
+            # Everything before v1 is a pre-release.
+            stage=(--prerelease)
+            if [[ "$VERSION" =~ ^v[1-9][0-9.]*$ ]]; then stage=(--latest); fi
+            # The list of merged pull requests is added below the notes.
+            gh release create "$VERSION" "${files[@]}" --verify-tag --title "Playground $VERSION" --notes-file dist/RELEASE_NOTES.md --generate-notes "${stage[@]}"
+          fi
