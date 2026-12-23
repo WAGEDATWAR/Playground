@@ -1,13 +1,13 @@
 # Building and testing Playground
 
-This is everything you need to build the project, run the full test suite, and try the developer tools on your own machine. Playground is a Rust workspace; nothing is playable yet (we are in Phase 0), so what you can build and run today is the **test suite** and the **`pg` developer tool**.
+This is everything you need to build the project, run the full test suite, and try the developer tools on your own machine. Playground is a Rust workspace; you can build and run the **game** (`pg-app`, pre-alpha), the **test suite** and the **`pg` developer tool**.
 
 ## 1. One-time setup (Windows)
 
 1. **Git.** You already have it (Git for Windows).
 2. **Rust.** Install from <https://rustup.rs> (accept the defaults). The repository pins the exact compiler in `rust-toolchain.toml` (currently 1.99.0); the first `cargo` command inside the repo downloads that version automatically.
 3. **Visual Studio Build Tools** with the **"Desktop development with C++"** workload (needed by Rust on Windows for the linker). If `cargo build` later says `link.exe not found`, this is the missing piece.
-4. **Python 3** (any recent version, on your `PATH`). Used only by one small check script, `scripts/check_deps.py`.
+4. **Python 3** (any recent version, on your `PATH`). Used only by two small check scripts, `scripts/check_deps.py` and `scripts/check_deferrals.py`.
 5. *Optional:* `cargo install cargo-deny --locked` if you want to run the license and advisory check locally (CI always runs it).
 
 Open a **new** terminal after installing so the new `PATH` is picked up. Check it worked:
@@ -38,7 +38,7 @@ Go back to the latest work with `git checkout main`.
 cargo test --workspace
 ```
 
-The first run compiles everything (a few minutes); later runs are fast. You should see `test result: ok.` lines and no `FAILED`. At milestone 0.9 that is about 660 tests (the cookbook end-to-end tests take about 40 seconds in a debug build). `cargo run -p pg-cli -- check` runs every developer check in one go (18 of them). To run only one crate or a few tests:
+The first run compiles everything (a few minutes); later runs are fast. You should see `test result: ok.` lines and no `FAILED`. At milestone 2.7 that is 984 tests. `cargo run -p pg-cli -- check` runs every developer check in one go. To run only one crate or a few tests:
 
 ```bash
 cargo test -p pg-core                  # just the simulation core
@@ -52,6 +52,7 @@ The same checks CI runs:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 python scripts/check_deps.py           # enforces which crate may depend on which
+python scripts/check_deferrals.py      # docs/DEFERRALS.md and the DEFERRED markers in the code agree
 cargo deny check                       # optional (needs cargo-deny)
 ```
 
@@ -137,14 +138,19 @@ If you change something and a replay no longer matches, `pg replay --diff a.json
 | `crates/pg-content` | Templates, components, content packs |
 | `crates/ob-canon` | Canonical values and the strict JSON parser (Oberon) |
 | `crates/ob-kernel` | Hashing, ids, tables, RNG, numerics, reader, test vectors (Oberon kernel; D-092) |
-| `crates/pg-runtime` | Threaded path solving (more in 0.8) |
+| `crates/pg-script`, `crates/pg-api` | The Luau script host and the script API it offers |
+| `crates/pg-persist` | Saves, exports, bug bundles, scenarios |
+| `crates/pg-runtime` | The simulation thread, autosave, keyframes, shadow verification and the app controller |
+| `crates/pg-ui-model`, `crates/pg-render`, `crates/pg-app` | Screens as data, the renderer, the game window |
 | `tools/pg-cli` | The `pg` developer tool |
 | `data/base` | The base game's own content pack |
+| `packs/cookbook/` | Sample packs, each with a golden in `packs/golden/` |
 | `golden/` | Golden replay logs checked in CI |
 | `fixtures/saves/` | Pinned save files that every build must keep loading |
 | `scenarios/` | Scenario files run by `pg scenario run` (and CI) |
 | `docs/reference/` | The binding specification (Blueprint, Design Document, Roadmap) |
-| `docs/PLAN.md`, `docs/TODO.md` | The build plan and the rolling working notes |
+| `docs/PLAN.md`, `docs/CHANGELOG.md` | The build plan and the list of changes |
+| `docs/oberon/` | The plan and register for splitting out the engine |
 
 ## 6. Troubleshooting
 

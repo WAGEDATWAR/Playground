@@ -1,6 +1,6 @@
 # Oberon — engine vs game register (X0, updated for X1 and X2)
 
-**Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. No code has moved.
+**Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. X1 and X2 have moved `ob-canon` and `ob-kernel` (D-093, D-094); the remaining steps are in `docs/oberon/ROADMAP.md`.
 
 **What this is.** The authoritative boundary between **Oberon** (the engine) and the **games** built on it (Playground, Combat Engine, later others), written the way Chimera writes `ENGINE-VS-GAME.md` and used the same way: every module gets one verdict and a destination, and no code moves until its row is agreed. Chimera's documents are the *reference*; this register is built from Playground's actual architecture and from what Combat Engine proved by forking it.
 
@@ -228,7 +228,7 @@ For each file in `Playground/crates/pg-<x>/src` also present at the same relativ
 3. Decide whether `ext` (pack component store) is also the home for *game* components or only pack components. CE uses typed fields; the store is generic enough for both, but game-owned components are better as registered state modules (S3).
 4. Decide whether `reason`/`events` catalogs live in the kernel with game data registered, or per-module. Leaning: kernel machinery, registered data.
 5. `pg-content` split plan (S8): list `gamedata.rs` tables that are generic (`NeedDef`, `MemoryParams`, `Penalty`) versus Playground-only (`OccupationDef`, `LineSet`, `WorldgenParams`).
-6. Mod API naming in `pg-api`: which of the current `pg.*` functions become `eng.*` at API 0.2 (ties to Stage 2.6).
+6. ~~Mod API naming in `pg-api`~~ settled 2026-12-09: engine areas are `eng.*`, `pg.*` stays Playground's (D-097, ED-008).
 7. Transformation is out of scope (DF-073). Nothing in this register reserves a slot for it beyond the open `KindId` and module registry.
 
 9. X1 found a tenth seam: `rng::Stream` names Playground's built-in streams (`worldgen.*`, `sched.*`, `social.*`, `path.*`, `dev.*`). Streams become registered per game/module (X2/X3); the kernel keeps `Raw`, `Event` and `Mod` forms.

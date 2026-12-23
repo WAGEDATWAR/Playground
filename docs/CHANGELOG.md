@@ -5,6 +5,7 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-23
+- Docs: the agent working files `CLAUDE.md`, `docs/TODO.md` and `docs/SUGGESTIONS.md` are no longer tracked; they are git-ignored and kept in the local checkout. README, BUILDING, PLAN, UI-DESIGN and the Oberon documents no longer link to them and were corrected to the current state.
 - Stage 2.7, the cookbook sample for actions and systems (D-098, Blueprint v3.26): `packs/cookbook/tai_chi` adds the action `tai_chi.practise`, the `settle` system, a `task.done` handler, a `commitment.accept_modifier` hook and an occupation that uses the action. New pack golden (with VM reload) and `scenarios/cookbook-tai-chi.json` (a week in a generated town, shadow-verified on two threads). No existing golden moved.
 - Inspector: actions added by a pack are named with their pack; developer mode shows the data packs keep on a resident and what changes it, plan answers that packs moved, and what packs would answer per known person. `pg residents inspect` prints the same and now runs script packs. DF-082 closed.
 - Plan answers record which pack moved them (`regard_by` beside `regard_shift`, on refusals as well as acceptances, kept while the plan is under way).

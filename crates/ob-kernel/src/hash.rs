@@ -1,7 +1,7 @@
 //! State hashing (Blueprint §5.4): BLAKE3 over the canonical serialization.
 //!
 //! `hash_state` hashes each table independently and then combines the per-table hashes, so a
-//! divergence can be localized to the first differing table (see `docs/SUGGESTIONS.md` S-002).
+//! divergence can be localized to the first differing table (S-002).
 
 use crate::canon::{Canon, ToCanon};
 use std::fmt;

@@ -12,3 +12,8 @@ bench/reports/*
 
 # Runnable builds made by `pg preview` and `pg milestone`.
 /preview/
+
+# Agent working files: kept in the local checkout, not in the repository.
+/CLAUDE.md
+/docs/TODO.md
+/docs/SUGGESTIONS.md
