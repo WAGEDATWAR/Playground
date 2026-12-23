@@ -5,6 +5,9 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-23
+- Stage 2.8, the Stage 2 gate (D-099, report `docs/gates/stage-2.md`): scenario soaks can watch residents' shared plans at every slot boundary (`plans`); new scenarios `gate-stage2-town` and `gate-stage2-pack`, both in `pg check`; the 30-day soak gains limits on open plans, plan rows and shared-plan memories.
+- Fixed: a replan could move a reschedulable plan for one resident and not the other. Both now move, or the plan fails with the reason. No existing golden moved.
+- Docs: deferral walk (DF-057 closed; DF-002, DF-047, DF-074, DF-075, DF-076 re-targeted; DF-086 to DF-089 added).
 - Stage 2.7, the cookbook sample for actions and systems (D-098, Blueprint v3.26): `packs/cookbook/tai_chi` adds the action `tai_chi.practise`, the `settle` system, a `task.done` handler, a `commitment.accept_modifier` hook and an occupation that uses the action. New pack golden (with VM reload) and `scenarios/cookbook-tai-chi.json` (a week in a generated town, shadow-verified on two threads). No existing golden moved.
 - Inspector: actions added by a pack are named with their pack; developer mode shows the data packs keep on a resident and what changes it, plan answers that packs moved, and what packs would answer per known person. `pg residents inspect` prints the same and now runs script packs. DF-082 closed.
 - Plan answers record which pack moved them (`regard_by` beside `regard_shift`, on refusals as well as acceptances, kept while the plan is under way).
