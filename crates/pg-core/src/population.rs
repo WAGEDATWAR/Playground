@@ -37,13 +37,34 @@ pub struct ResidentPlan {
 impl ResidentPlan {
     /// The name a pawn gets: given and family, or just the given name if the pair would be too long.
     pub fn full_name(&self) -> String {
-        let full = format!("{} {}", self.given, self.family);
-        if full.chars().count() <= 32 {
-            full
-        } else {
-            self.given.clone()
-        }
+        full_name(&self.given, &self.family)
     }
+}
+
+fn full_name(given: &str, family: &str) -> String {
+    let full = format!("{given} {family}");
+    if full.chars().count() <= 32 {
+        full
+    } else {
+        given.to_owned()
+    }
+}
+
+/// The next given name from `at` in the pool (wrapping) that makes a full name nobody has yet, and how many
+/// pool entries that used up. A pool too small to avoid a repeat gives the name at `at`.
+fn next_given(
+    given: &[String],
+    at: usize,
+    family: &str,
+    taken: &BTreeSet<String>,
+) -> (String, usize) {
+    let from_here = given.iter().cycle().skip(at % given.len().max(1));
+    let first = from_here.clone().next().cloned().unwrap_or_default();
+    from_here
+        .take(given.len())
+        .enumerate()
+        .find(|(_, name)| !taken.contains(&full_name(name, family)))
+        .map_or((first, 1), |(i, name)| (name.clone(), i + 1))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -239,7 +260,8 @@ pub fn plan_population(
     }
     let occ_weights: Vec<u32> = occupations.iter().map(|(_, w)| *w).collect();
 
-    // Names are drawn without replacement from a shuffled pool, wrapping if the pool runs out.
+    // Names are drawn without replacement from a shuffled pool, wrapping if the pool runs out. After a wrap a
+    // given name can meet the same family name again, so a full name already in the town is passed over.
     let mut given = data.names.given.clone();
     let mut family = data.names.family.clone();
     Draws::new(seed, "given").rng.shuffle(&mut given);
@@ -252,6 +274,7 @@ pub fn plan_population(
 
     let mut plan = PopulationPlan::default();
     let mut given_at = 0usize;
+    let mut taken: BTreeSet<String> = BTreeSet::new();
     while plan.residents.len() < count {
         let left = count - plan.residents.len();
         let size = HOUSEHOLD_SIZES
@@ -265,11 +288,9 @@ pub fn plan_population(
             .unwrap_or_default();
         let mut members = Vec::new();
         for _ in 0..size {
-            let name = given
-                .get(given_at % given.len())
-                .cloned()
-                .unwrap_or_default();
-            given_at += 1;
+            let (name, used) = next_given(&given, given_at, &family_name, &taken);
+            given_at += used;
+            taken.insert(full_name(&name, &family_name));
             let occupation = occupations
                 .get(jobs.weighted(&occ_weights))
                 .map(|(id, _)| (*id).clone())
@@ -551,6 +572,21 @@ mod tests {
                 assert!(h.members.iter().all(|m| p.residents[*m].family == h.family));
             }
         }
+    }
+
+    #[test]
+    fn names_stay_unique_when_the_pools_wrap_and_repeat_only_when_they_must() {
+        // Found by the property test in CI: resident 47 was a second person with the same full name.
+        let p = plan("ej", 47);
+        let names: BTreeSet<String> = p.residents.iter().map(ResidentPlan::full_name).collect();
+        assert_eq!(names.len(), 47);
+
+        // One given and one family name cannot name three people apart; the town is still made.
+        let mut d = data();
+        d.names.given.truncate(1);
+        d.names.family.truncate(1);
+        let p = plan_population(&d, Seed::from_text("x"), 3).unwrap();
+        assert_eq!(p.residents.len(), 3);
     }
 
     #[test]
