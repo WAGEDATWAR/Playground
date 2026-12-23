@@ -8,7 +8,7 @@ This is everything you need to build the project, run the full test suite, and t
 2. **Rust.** Install from <https://rustup.rs> (accept the defaults). The repository pins the exact compiler in `rust-toolchain.toml` (currently 1.99.0); the first `cargo` command inside the repo downloads that version automatically.
 3. **Visual Studio Build Tools** with the **"Desktop development with C++"** workload (needed by Rust on Windows for the linker). If `cargo build` later says `link.exe not found`, this is the missing piece.
 4. **Python 3** (any recent version, on your `PATH`). Used only by one small check script, `scripts/check_deps.py`.
-5. *Optional:* `cargo install cargo-deny --locked` if you want to run the license and advisory check locally (CI always runs it).
+5. *Optional:* `cargo install cargo-deny --locked` if you want to run the license and advisory check locally (CI always runs it, but only warns about yanked crates; the local check fails on them).
 
 Open a **new** terminal after installing so the new `PATH` is picked up. Check it worked:
 

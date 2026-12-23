@@ -1,0 +1,36 @@
+name: Retry unstarted jobs
+
+# GitHub sometimes has no macOS machine free and cancels the job without starting it, which fails the whole run
+# (D-102). This runs such jobs again, for nightly, pull request and release tag runs alike, up to four times. A job
+# that ran and failed is left alone. GitHub only uses the copy of this file on the default branch.
+on:
+  workflow_run:
+    workflows: ["CI", "Release packages"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    name: Retry
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      # The default branch, never the code of the run being retried.
+      - uses: actions/checkout@v4
+      - id: look
+        run: |
+          python3 scripts/retry_unstarted.py "$RUN_ID" --dry-run | tee result.txt
+          if grep -q "run again," result.txt; then echo "again=true" >> "$GITHUB_OUTPUT"; fi
+      # A shortage lasts a while, so asking again at once would mostly fail again.
+      - if: steps.look.outputs.again == 'true'
+        run: |
+          sleep 600
+          python3 scripts/retry_unstarted.py "$RUN_ID"
