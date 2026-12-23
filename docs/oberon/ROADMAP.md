@@ -1,7 +1,7 @@
 # Playground on Oberon: split plan and roadmap
 
-**Status:** proposed 2026-12-09, awaiting review (D-095 proposed). Nothing in this document is built yet unless a step says **done**.
-**Builds on:** D-092 (Oberon exists), D-093 (X1), D-094 (X2), `docs/oberon/ENGINE-VS-GAME.md` (the register), `docs/proposals/engine-extraction.md` (the reasoning), Blueprint v3.24 §2.1 (the binding layering and extraction invariants).
+**Status:** accepted (D-095; merged 2026-12-09). X3 starts after the Stage 2 gate (2.8). No step from X3 on is built yet.
+**Builds on:** D-092 (Oberon exists), D-093 (X1), D-094 (X2), `docs/oberon/ENGINE-VS-GAME.md` (the register), `docs/proposals/engine-extraction.md` (the reasoning), Blueprint §2.1 (the binding layering and extraction invariants).
 **Scope:** Playground and Oberon only. Combat Engine is out of scope for this project (see §6).
 
 ---
@@ -188,5 +188,5 @@ This plan keeps the doctrine, the register and every locked `ED` decision. It ch
 - `docs/CHANGELOG.md` created (your scaffold list asks for one; the repository did not have it). `docs/PLAN.md` remains the game's phase plan and this file is the split's roadmap.
 - `docs/DECISIONS.md` D-095 (proposed), `docs/oberon/DECISIONS.md` ED-015 to ED-018 (proposed).
 - `docs/DEFERRALS.md` DF-077 to DF-079.
-- `docs/SUGGESTIONS.md` S-075 (sample game and conformance suite) and S-076 (the "no `ob-*` on `pg-*`" check).
-- `docs/TODO.md` current focus; `docs/oberon/INDEX.md` lists this file.
+- Suggestions S-075 (sample game and conformance suite) and S-076 (the "no `ob-*` on `pg-*`" check).
+- `docs/oberon/INDEX.md` lists this file.

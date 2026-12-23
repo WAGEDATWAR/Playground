@@ -47,8 +47,8 @@ than one amber button.
 4. **Over the map** (menus on the backdrop, windows in game) use a card or window surface, never bare text.
 5. Never hard-code a colour in a screen or widget. Add a token to `theme.rs` first.
 
-## Still to do in this direction (milestone 1.8b)
+## Still to do in this direction
 
-Journal, console and inspector windows (tabs and a calmer layout), the HUD strip, a second New world pass, the Mods
-items in `docs/TODO.md`, motion (hover and press easing, windows fading in), and a custom pixel-friendly UI font
-(licence permitting).
+Milestone 1.8b finished the journal, console and inspector windows (D-073), the HUD strip (D-074), Mods and Saved
+worlds (D-076) and New world (D-077). Left for later (DF-021): motion (hover and press easing, windows fading in) and
+a custom pixel-friendly UI font (licence permitting). The Mods items not built yet are DF-012 to DF-016.

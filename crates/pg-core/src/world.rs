@@ -102,7 +102,7 @@ impl Default for WorldSettings {
 /// DEFERRED: DF-007 (see docs/DEFERRALS.md): the determinism tests use this table as their stand-in for drifted state; game worlds never change it.
 /// **Dev scaffolding.** A tiny piece of state mutated by the dev systems and the `DevNudge` command
 /// so replay, hashing and snapshot tests are meaningful before real simulation systems exist.
-/// Removed when the Stage 1 systems land (see `docs/TODO.md`, D-009).
+/// Kept on purpose as a test fixture (D-084).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Probe {
     pub value: i64,
