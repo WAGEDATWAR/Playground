@@ -2,7 +2,7 @@
   "format": "playground-scenario",
   "version": 1,
   "name": "30-day soak with scripts and shadow verification",
-  "description": "A generated 20-resident town (64x48) with the cookbook script packs runs 30 game days. Every day is re-simulated from its starting snapshot on a different thread count and must give the same hash; the world state and the daily script cost must stay bounded; the population and the input log must not change.",
+  "description": "A generated 20-resident town (64x48) with the cookbook script packs runs 30 game days. Every day is re-simulated from its starting snapshot on a different thread count and must give the same hash; the world state and the daily script cost must stay bounded; residents' shared plans must keep the Stage 2 gate rules and stay few; the population and the input log must not change.",
   "world": {
     "name": "Soak Town",
     "seed": "soak",
@@ -32,7 +32,14 @@
       "max_growth_permille": 3000,
       "plateau_permille": 300,
       "max_memories_per_pawn": 200,
-      "max_journal_entries": 120
+      "max_journal_entries": 120,
+      "plans": {
+        "max_live": 10,
+        "max_kept_rows": 30,
+        "max_memories_per_pawn": 30,
+        "accepted_min": 20,
+        "completed_min": 10
+      }
     },
     {
       "op": "expect",

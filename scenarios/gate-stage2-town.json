@@ -1,0 +1,136 @@
+{
+  "format": "playground-scenario",
+  "version": 1,
+  "name": "Stage 2 gate: residents make plans, both keep the time, and every outcome says why",
+  "description": "A seeded 14-resident town with only the base game runs 14 days, every day re-simulated from its snapshot on another thread count (same schedules from the same start). At every slot boundary every resident's day must be valid, a plan just accepted must be held by both residents, a plan one side loses must be settled at the next boundary with the reason in that resident's day, and every answer and outcome must say why. The world is then saved and reloaded, and on the reloaded world three residents ask the same one for the same time: the earliest ask gets it, the second is refused with the reason, and the third, which may move, gets another time both have free. The final hash is pinned on every operating system.",
+  "world": {
+    "name": "Stage 2 Town",
+    "seed": "gate-stage2",
+    "packs": [
+      "data/base"
+    ]
+  },
+  "steps": [
+    {
+      "op": "command",
+      "cmd": {
+        "type": "generate_town",
+        "w": 64,
+        "h": 48,
+        "water": 18,
+        "residents": 14,
+        "tone": "standard"
+      }
+    },
+    {
+      "op": "soak",
+      "days": 14,
+      "shadow_threads": 3,
+      "max_growth_permille": 3000,
+      "max_memories_per_pawn": 200,
+      "max_journal_entries": 120,
+      "plans": {
+        "max_live": 7,
+        "max_kept_rows": 20,
+        "max_memories_per_pawn": 20,
+        "accepted_min": 8,
+        "completed_min": 4
+      }
+    },
+    {
+      "op": "expect",
+      "pawns": 14,
+      "day": 14
+    },
+    {
+      "op": "reload",
+      "slot": "main"
+    },
+    {
+      "op": "command",
+      "cmd": {
+        "type": "dev_propose",
+        "proposer": "pawn_5",
+        "invitee": "pawn_8",
+        "start": 32,
+        "len": 2,
+        "at": [
+          23,
+          24
+        ],
+        "expires_in": 600,
+        "reschedulable": false
+      }
+    },
+    {
+      "op": "command",
+      "cmd": {
+        "type": "dev_propose",
+        "proposer": "pawn_6",
+        "invitee": "pawn_8",
+        "start": 32,
+        "len": 2,
+        "at": [
+          23,
+          24
+        ],
+        "expires_in": 600,
+        "reschedulable": false
+      }
+    },
+    {
+      "op": "command",
+      "cmd": {
+        "type": "dev_propose",
+        "proposer": "pawn_7",
+        "invitee": "pawn_8",
+        "start": 32,
+        "len": 2,
+        "at": [
+          23,
+          24
+        ],
+        "expires_in": 600,
+        "reschedulable": true
+      }
+    },
+    {
+      "op": "soak",
+      "days": 1,
+      "shadow_threads": 3,
+      "max_growth_permille": 3000,
+      "plans": {
+        "max_live": 7,
+        "max_kept_rows": 20,
+        "max_memories_per_pawn": 20,
+        "accepted_min": 2,
+        "declined_min": 1
+      }
+    },
+    {
+      "op": "soak",
+      "days": 2,
+      "shadow_threads": 3,
+      "max_growth_permille": 3000,
+      "plans": {
+        "max_live": 7,
+        "max_kept_rows": 20,
+        "max_memories_per_pawn": 20
+      }
+    },
+    {
+      "op": "fork",
+      "ticks": 6000
+    },
+    {
+      "op": "reload",
+      "slot": "main"
+    },
+    {
+      "op": "expect",
+      "pawns": 14,
+      "day": 17,
+      "hash": "9cb816b8"
+    }
+  ]
+}

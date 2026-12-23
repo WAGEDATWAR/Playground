@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs a workflow run's jobs again when GitHub never gave them a machine (D-101, DF-087).
+"""Runs a workflow run's jobs again when GitHub never gave them a machine (D-102).
 
 GitHub cancels a job that no hosted machine picks up within 15 minutes, which marks the whole run as failed although
 nothing ran. `.github/workflows/retry.yml` calls this after such a run. It only acts when an unstarted job is the only

@@ -1104,3 +1104,77 @@ fn a_reschedulable_commitment_with_no_time_that_suits_both_is_declined_with_the_
     assert!(why.contains("no other time today suits both"), "{why}");
     assert_eq!(c.start, 7, "a declined commitment keeps its asked-for time");
 }
+
+/// Pawn 2's day gains duties once the clock passes `tick`, as when a need or duty turns up mid-day.
+struct BusyLater {
+    tick: u64,
+    then: PlanInputs,
+}
+
+impl PlanSource for BusyLater {
+    fn id(&self) -> &str {
+        "test.busy_later"
+    }
+    fn inputs(&self, w: &WorldState, p: EntityId, _d: u64) -> PlanInputs {
+        if p == EntityId::new(Kind::Pawn, 2) && w.clock.tick() >= self.tick {
+            self.then.clone()
+        } else {
+            PlanInputs::default()
+        }
+    }
+}
+
+/// Accepts a movable plan for slots 7 and 8, then replans pawn 2 around `then` at the boundary of slot 3.
+fn replanned_after_accepting(then: PlanInputs) -> (Sim, Vec<EntityId>) {
+    let source: Arc<dyn PlanSource> = Arc::new(BusyLater { tick: 700, then });
+    let (mut sim, _, ids) = world(Arc::clone(&source), &[(0, 0), (9, 9)]);
+    run_to(&mut sim, 305);
+    propose_flexible(&mut sim, ids[0], ids[1], 7, 2, t(5, 5));
+    run_to(&mut sim, 705);
+    assert_eq!(only_commitment(&sim).state, CommitState::Accepted);
+    let mut snap = sim.snapshot();
+    snap.world.pawns.get_mut(ids[1]).unwrap().replan = Some(crate::pawn::Replan {
+        from: 3,
+        why: "test".into(),
+    });
+    let mut sim = Sim::restore(snap, pipe(&source));
+    run_to(&mut sim, 905);
+    // The replan took it out of one day only, and that day says why; the next boundary settles it.
+    let s = pawn(&sim, ids[1]).schedule.as_ref().unwrap();
+    assert!(s.reservations().all(|r| r.commitment.is_none()));
+    assert!(s.dropped[0].reason.explain().contains("another time"));
+    run_to(&mut sim, 1205);
+    (sim, ids)
+}
+
+#[test]
+fn an_accepted_plan_that_a_replan_displaces_moves_for_both_or_for_neither() {
+    // Pawn 2 is busy over slots 6 to 8: 9 is the nearest start that suits both.
+    let (sim, ids) = replanned_after_accepting(PlanInputs {
+        duties: vec![duty("idle_at", at(t(9, 9)), 6, 3)],
+        ..PlanInputs::default()
+    });
+    let c = only_commitment(&sim);
+    assert_eq!((c.state, c.start), (CommitState::Accepted, 9));
+    assert!(c.reason.as_ref().unwrap().explain().contains("9..11"));
+    for p in &ids {
+        let s = pawn(&sim, *p).schedule.as_ref().unwrap();
+        s.check_invariants().unwrap();
+        let held: Vec<_> = s
+            .reservations()
+            .filter(|r| r.commitment == Some(c.id))
+            .map(|r| (r.start, r.len))
+            .collect();
+        assert_eq!(held, [(9, 2)], "{p}");
+    }
+
+    // Busy for the rest of the day: there is no other time, so it fails and says so.
+    let (sim, _) = replanned_after_accepting(PlanInputs {
+        duties: vec![duty("idle_at", at(t(9, 9)), 4, 44)],
+        ..PlanInputs::default()
+    });
+    let c = only_commitment(&sim);
+    assert_eq!((c.state, c.start), (CommitState::Failed, 7));
+    let why = c.reason.as_ref().unwrap().explain();
+    assert!(why.contains("no other time today suits both"), "{why}");
+}

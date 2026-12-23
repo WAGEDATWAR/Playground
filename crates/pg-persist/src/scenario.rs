@@ -23,7 +23,7 @@
 //! (snapshot/resume equivalence over `ticks`), `expect` (`pawns`, `commitments`, `tick`, `day`, `hash`),
 //! `migrate` (load a pinned old save through the migration chain, check its recorded hash and carry on from
 //! it) and `soak` (run N days with invariants, optionally re-simulating every day on another thread count:
-//! shadow verification). The world section may name content `packs` (folders) for the environment to load.
+//! shadow verification; `plans` also watches residents' shared plans, see [`crate::plan_watch`]). The world section may name content `packs` (folders) for the environment to load.
 //!
 //! What a step needs from the machine (which pipeline to build, how to read a fixture, what the scripts
 //! cost) comes from a [`ScenarioEnv`]; the default [`DevEnv`] is the plain dev pipeline, and the runtime
@@ -31,6 +31,7 @@
 
 use crate::export::{export_world, import_world, ImportOptions};
 use crate::migrate::Migrations;
+use crate::plan_watch::{PlanBounds, PlanWatch};
 use crate::store::{LoadError, LoadOptions, Recovery, SlotStore};
 use pg_core::canon::{json, ToCanon};
 use pg_core::commands::Command;
@@ -138,6 +139,8 @@ pub enum Step {
         /// the second limit: the bounds on what a long game accumulates (Stage 1 gate).
         max_memories_per_pawn: Option<usize>,
         max_journal_entries: Option<usize>,
+        /// Watch every slot boundary for the rules shared plans must keep (Stage 2 gate).
+        plans: Option<PlanBounds>,
     },
 }
 
@@ -333,6 +336,7 @@ fn parse_step(r: Reader<'_>) -> Result<Step, ReadError> {
                 "plateau_permille",
                 "max_memories_per_pawn",
                 "max_journal_entries",
+                "plans",
             ])?;
             Ok(Step::Soak {
                 days: r.child("days")?.reader().u64()?,
@@ -354,6 +358,10 @@ fn parse_step(r: Reader<'_>) -> Result<Step, ReadError> {
                 },
                 max_journal_entries: match r.maybe("max_journal_entries")? {
                     Some(g) => Some(g.reader().usize()?),
+                    None => None,
+                },
+                plans: match r.maybe("plans")? {
+                    Some(p) => Some(PlanBounds::from_reader(p.reader())?),
                     None => None,
                 },
             })
@@ -550,12 +558,14 @@ impl Runner<'_> {
                 plateau_permille,
                 max_memories_per_pawn,
                 max_journal_entries,
+                plans,
             } => self.soak(
                 *days,
                 *shadow_threads,
                 *max_growth_permille,
                 *plateau_permille,
                 (*max_memories_per_pawn, *max_journal_entries),
+                plans.as_ref(),
             ),
             Step::Expect(e) => {
                 let w = self.sim.world();
@@ -651,7 +661,9 @@ impl Runner<'_> {
         max_growth_permille: u64,
         plateau_permille: Option<u64>,
         bounds: (Option<usize>, Option<usize>),
+        plans: Option<&PlanBounds>,
     ) -> Result<String, String> {
+        let mut watch = plans.map(|_| PlanWatch::default());
         let pawns = self.sim.world().pawns.len();
         let (mut most_memories, mut most_journal) = (0usize, 0usize);
         let inputs_before = self.sim.applied_inputs().len();
@@ -660,9 +672,15 @@ impl Runner<'_> {
         for day in 1..=days {
             let snap = self.sim.snapshot();
             let fuel_before = self.env.script_fuel();
-            self.sim
-                .run_ticks(TICKS_PER_DAY)
-                .map_err(|e| e.to_string())?;
+            match &mut watch {
+                Some(w) => w
+                    .run_day(&mut self.sim)
+                    .map_err(|e| format!("day {day}: {e}"))?,
+                None => self
+                    .sim
+                    .run_ticks(TICKS_PER_DAY)
+                    .map_err(|e| e.to_string())?,
+            }
             if let (Some(a), Some(b)) = (fuel_before, self.env.script_fuel()) {
                 fuel.push(b.saturating_sub(a));
             }
@@ -752,6 +770,9 @@ impl Runner<'_> {
             notes.push(format!(
                 "journal at most {most_journal} entries (limit {limit})"
             ));
+        }
+        if let (Some(w), Some(b)) = (&watch, plans) {
+            notes.push(w.finish(b)?);
         }
         if let Some(t) = shadow_threads {
             notes.push(format!(

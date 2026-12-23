@@ -173,7 +173,7 @@ fn an_urgent_need_with_no_room_before_its_deadline_is_reported() {
 }
 
 #[test]
-fn commitments_hold_their_slot_or_follow_the_reschedulable_flag() {
+fn commitments_hold_their_slot_or_are_dropped_never_moved_in_one_day_alone() {
     let inputs = PlanInputs {
         duties: vec![duty(10, 4)],
         commitments: vec![
@@ -189,13 +189,12 @@ fn commitments_hold_their_slot_or_follow_the_reschedulable_flag() {
             .find(|r| r.commitment == Some(EntityId::new(Kind::Commitment, n)))
     };
     assert_eq!(c(1).unwrap().start, 20);
-    // #2 may move: the nearest free run of 2 to slot 11 starts at 8 (3 away) or 14 (3 away); the earlier wins.
-    assert_eq!(c(2).unwrap().start, 8);
-    assert!(c(2)
-        .unwrap()
-        .reason
-        .explain()
-        .contains("moved from slot 11 to slot 8"));
+    // #2 may move, but only for both residents at once (CommitmentSystem), so this day just drops it.
+    assert!(c(2).is_none());
+    assert!(s
+        .dropped
+        .iter()
+        .any(|d| d.reason.explain().contains("the two need another time")));
     // #3 cannot move and loses to the duty.
     assert!(c(3).is_none());
     assert!(s

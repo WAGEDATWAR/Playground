@@ -841,6 +841,34 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
     {
         return decline("a participant has no plan for today".to_owned());
     }
+    let start = match reserve_for_both(ctx, c, &a, &b) {
+        Ok(start) => start,
+        Err(why) => return decline(why),
+    };
+    let mut accepted = accepted_at(start, c.len);
+    attribute_regard(&mut accepted, regard.as_ref());
+    Some((CommitState::Accepted, accepted))
+}
+
+fn accepted_at(start: u32, len: u32) -> ReasonCode {
+    ReasonCode::builtin(
+        "commitment_accepted",
+        [
+            ("start", Canon::Int(i128::from(start))),
+            ("end", Canon::Int(i128::from(start.saturating_add(len)))),
+        ],
+    )
+}
+
+/// Reserves `c` in both schedules (`a` the proposer's, `b` the invitee's) and stores them, or changes nothing
+/// and says why. A reschedulable commitment that moved has its row updated. Returns the start both now hold.
+fn reserve_for_both(
+    ctx: &mut TickCtx<'_>,
+    c: &Commitment,
+    a: &DaySchedule,
+    b: &DaySchedule,
+) -> Result<u32, String> {
+    let slots = slots_per_day(ctx.world);
     // Work on copies so a failure on either side leaves both untouched. A reschedulable commitment may
     // move, same day, to the nearest start (earlier on a tie) that suits both.
     let from = ctx.flags.slot_of_day;
@@ -867,12 +895,12 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
                 .into_iter()
                 .find_map(|s| try_at(s).ok().map(|p| (s, p)))
             else {
-                return decline(format!("{first}; no other time today suits both of them"));
+                return Err(format!("{first}; no other time today suits both of them"));
             };
             start = s;
             pair
         }
-        Err(first) => return decline(first),
+        Err(first) => return Err(first),
     };
     if start != c.start {
         // Say why the reservation sits where it does.
@@ -905,15 +933,46 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
             p.schedule = Some(schedule);
         }
     }
-    let mut accepted = ReasonCode::builtin(
-        "commitment_accepted",
-        [
-            ("start", Canon::Int(i128::from(start))),
-            ("end", Canon::Int(i128::from(start.saturating_add(c.len)))),
-        ],
-    );
-    attribute_regard(&mut accepted, regard.as_ref());
-    Some((CommitState::Accepted, accepted))
+    Ok(start)
+}
+
+/// An accepted plan that a replan took out of someone's day: both are moved to another time that suits them,
+/// or it fails for both. One resident never moves alone. Says why when there is no other time.
+fn move_for_both(ctx: &mut TickCtx<'_>, c: &Commitment) -> Result<(), String> {
+    let mut days = Vec::new();
+    for who in c.parties() {
+        let day = ctx.world.pawns.get(who).and_then(|p| p.schedule.clone());
+        let Some(mut s) = day.filter(|s| s.day == c.day) else {
+            return Err(format!("{who} has no plan for today"));
+        };
+        let held: Vec<u32> = s
+            .reservations()
+            .filter(|r| r.commitment == Some(c.id))
+            .map(|r| r.id)
+            .collect();
+        for id in held {
+            s.remove(id);
+        }
+        days.push(s);
+    }
+    let [a, b] = days.as_slice() else {
+        return Err("a participant has no plan for today".to_owned());
+    };
+    let start = reserve_for_both(ctx, c, a, b)?;
+    if let Some(row) = ctx.world.commitments.get_mut(c.id) {
+        // The answer now names the new time; who moved the answer stays with it.
+        let mut accepted = accepted_at(start, c.len);
+        for key in [REGARD_SHIFT, REGARD_BY] {
+            if let Some(v) = c.reason.as_ref().and_then(|r| r.param(key)) {
+                accepted.params.insert(key.to_owned(), v.clone());
+            }
+        }
+        row.reason = Some(accepted);
+    }
+    for p in c.parties() {
+        ctx.mark_changed(p);
+    }
+    Ok(())
 }
 
 /// Notes in a plan's answer that packs moved the invitee's regard, and which pack answered what (DF-082).
@@ -960,7 +1019,14 @@ fn progress(ctx: &mut TickCtx<'_>, c: &Commitment) -> Outcome {
             .is_some_and(|s| s.reservations().any(|r| r.commitment == Some(c.id)))
     };
     if let Some(missing) = c.parties().into_iter().find(|w| !held(*w)) {
-        return fail(format!("{missing} no longer has it in their schedule"));
+        let gone = format!("{missing} no longer has it in their schedule");
+        if c.reschedulable && c.state == CommitState::Accepted {
+            return match move_for_both(ctx, c) {
+                Ok(()) => None,
+                Err(why) => fail(format!("{gone}; {why}")),
+            };
+        }
+        return fail(gone);
     }
     let slot = ctx.flags.slot_of_day;
     let end = c.start.saturating_add(c.len);

@@ -1,0 +1,74 @@
+{
+  "format": "playground-scenario",
+  "version": 1,
+  "name": "Stage 2 gate: a sample pack's action and system in a town that makes plans",
+  "description": "A 14-resident town with the base game and the tai_chi cookbook pack (an action, a system, an event handler and a hook on plan answers) runs 14 days. Every day is re-simulated from its snapshot on another thread count with every script VM rebuilt, and the plan rules of the Stage 2 gate are checked at every slot boundary. The world is then saved, reloaded and run on under the same checks, a run resumed from a snapshot agrees, and the final hash is pinned on every operating system.",
+  "world": {
+    "name": "Stage 2 Pack Town",
+    "seed": "gate-stage2",
+    "packs": [
+      "data/base",
+      "packs/cookbook/tai_chi"
+    ]
+  },
+  "steps": [
+    {
+      "op": "command",
+      "cmd": {
+        "type": "generate_town",
+        "w": 64,
+        "h": 48,
+        "water": 18,
+        "residents": 14,
+        "tone": "standard"
+      }
+    },
+    {
+      "op": "soak",
+      "days": 14,
+      "shadow_threads": 3,
+      "max_growth_permille": 3000,
+      "plans": {
+        "max_live": 7,
+        "max_kept_rows": 20,
+        "max_memories_per_pawn": 20,
+        "accepted_min": 8,
+        "completed_min": 4
+      }
+    },
+    {
+      "op": "expect",
+      "pawns": 14,
+      "day": 14
+    },
+    {
+      "op": "reload",
+      "slot": "main"
+    },
+    {
+      "op": "soak",
+      "days": 3,
+      "shadow_threads": 3,
+      "max_growth_permille": 3000,
+      "plans": {
+        "max_live": 7,
+        "max_kept_rows": 20,
+        "max_memories_per_pawn": 20
+      }
+    },
+    {
+      "op": "fork",
+      "ticks": 6000
+    },
+    {
+      "op": "reload",
+      "slot": "main"
+    },
+    {
+      "op": "expect",
+      "pawns": 14,
+      "day": 17,
+      "hash": "0f4f0a91"
+    }
+  ]
+}

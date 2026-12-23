@@ -244,15 +244,6 @@ impl DaySchedule {
             .find(|s| self.is_free_run(*s, len))
     }
 
-    /// The free run of `len` slots starting nearest to `want` (ties go to the earlier start), at or after
-    /// `from`.
-    pub fn nearest_fit(&self, from: u32, want: u32, len: u32) -> Option<u32> {
-        let last_start = self.slots_per_day().checked_sub(len)?;
-        (from..=last_start)
-            .filter(|s| self.is_free_run(*s, len))
-            .min_by_key(|s| (s.abs_diff(want), *s))
-    }
-
     /// Structural checks used by tests and debug builds: no overlap, every slot points at a reservation
     /// that covers it, every reservation's slots point back, ids ascend.
     pub fn check_invariants(&self) -> Result<(), String> {
@@ -590,8 +581,8 @@ fn place_one_urgent(s: &mut DaySchedule, from: u32, u: &UrgentNeed) -> Option<u3
     .ok()
 }
 
-/// Step 3: accepted commitments at their agreed slots; a conflict with a duty or urgent need is resolved by
-/// the commitment's `reschedulable` flag.
+/// Step 3: accepted commitments at their agreed slots; one that meets a duty or urgent need is dropped from
+/// this day with the reason (whether the pair finds another time is not this resident's decision alone).
 fn place_commitments(s: &mut DaySchedule, from: u32, inputs: &PlanInputs) {
     let mut order: Vec<&CommitmentReq> = inputs.commitments.iter().collect();
     order.sort_by_key(|c| (c.created_tick, c.id));
@@ -610,31 +601,20 @@ fn place_commitments(s: &mut DaySchedule, from: u32, inputs: &PlanInputs) {
                 continue;
             }
         }
-        let moved = c
-            .reschedulable
-            .then(|| s.nearest_fit(from, c.start, c.len))
-            .flatten();
-        match moved {
-            Some(to) => {
-                let reason =
-                    ReasonCode::builtin("commitment_moved", [("from", n(c.start)), ("to", n(to))]);
-                let _ = s.place(mk(to, reason));
-            }
-            None => {
-                let why = if c.reschedulable {
-                    "no free slot today"
-                } else {
-                    "a duty or urgent need holds the slot and it cannot move"
-                };
-                s.dropped.push(Dropped {
-                    what: format!("commitment {} at slot {}", c.id, c.start),
-                    reason: ReasonCode::builtin(
-                        "commitment_failed",
-                        [("slot", n(c.start)), ("why", Canon::str(why))],
-                    ),
-                });
-            }
-        }
+        // Never moved here: this is one resident's day, and the other holds the agreed slots. A plan that may
+        // move is moved for both at once by the CommitmentSystem at the next boundary, or fails there.
+        let why = if c.reschedulable {
+            "a duty or urgent need holds the slot, so the two need another time"
+        } else {
+            "a duty or urgent need holds the slot and it cannot move"
+        };
+        s.dropped.push(Dropped {
+            what: format!("commitment {} at slot {}", c.id, c.start),
+            reason: ReasonCode::builtin(
+                "commitment_failed",
+                [("slot", n(c.start)), ("why", Canon::str(why))],
+            ),
+        });
     }
 }
 
