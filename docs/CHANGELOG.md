@@ -10,6 +10,7 @@ Running list of changes to the project and its documentation, newest first. Star
 - Plan answers record which pack moved them (`regard_by` beside `regard_shift`, on refusals as well as acceptances, kept while the plan is under way).
 - Fixed: the inspector showed a raw string key for an occupation added by a pack; it now uses the occupation's own name.
 - `pg pack test` runs a pack that registers actions in a generated town and reports how often each action ran. `pg check`, CI and `pg pack bench` include the new pack.
+- Build: `owned_ttf_parser` 0.25.1 to 0.25.3 and `ab_glyph` 0.2.32 to 0.2.33 (the release that matches it) in `Cargo.lock`; the old `owned_ttf_parser` was yanked, which had `cargo-deny` failing on `main` too.
 - Docs: PLAN, TODO, DEFERRALS, BUILDING, SUGGESTIONS (S-079).
 
 ### 2026-12-09
