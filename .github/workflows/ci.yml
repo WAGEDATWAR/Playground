@@ -1,11 +1,12 @@
 name: CI
 
 # Cost control (S-050). A push to a branch runs the fast Linux job only; the three-operating-system matrix and
-# the 30-day soak run nightly, on pull requests, on milestone tags (m*), and on demand ("Run workflow").
+# the 30-day soak run nightly, on pull requests, on release tags (m*, x*, v*), and on demand ("Run workflow").
+# A release tag that passes them is then published as a GitHub release (release.yml).
 on:
   push:
     branches: ["**"]
-    tags: ["m*"]
+    tags: ["m*", "x*", "v*"]
     paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
   pull_request:
     paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
@@ -40,6 +41,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: python scripts/check_deps.py
       - run: python scripts/check_deferrals.py
+      - run: python scripts/test_release.py
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       # Determinism: the pinned vectors must come out identical on every OS (Blueprint §18.3).
@@ -108,3 +110,16 @@ jobs:
       # 30 game days with script packs loaded; every day re-simulated on another thread count (shadow
       # verification); bounded state and script cost; the final hash is pinned and must match on every OS.
       - run: cargo run --release -q -p pg-cli -- scenario run scenarios/soak-30-days.json
+
+  release:
+    name: Release
+    # Packages and performance numbers for a release tag, once the tests and the soak pass on every system. The
+    # advisory check is not required: a new advisory or yanked crate can appear at any time, and a tag cannot
+    # be changed to answer it (`pg milestone` runs that check before the tag is made).
+    needs: [test, soak]
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      publish: true

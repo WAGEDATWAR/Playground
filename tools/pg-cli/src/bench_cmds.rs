@@ -148,6 +148,43 @@ fn git(args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
+/// The processor's name, so that two reports can be told apart by machine; "unknown" where it cannot be read.
+fn cpu_name() -> String {
+    let name = if cfg!(target_os = "linux") {
+        std::fs::read_to_string("/proc/cpuinfo")
+            .ok()
+            .and_then(|t| cpu_from_cpuinfo(&t))
+    } else if cfg!(target_os = "macos") {
+        Command::new("sysctl")
+            .args(["-n", "machdep.cpu.brand_string"])
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    } else {
+        std::env::var("PROCESSOR_IDENTIFIER").ok()
+    };
+    name.filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// The first `model name` line of `/proc/cpuinfo` (ARM kernels have none).
+fn cpu_from_cpuinfo(text: &str) -> Option<String> {
+    text.lines()
+        .find(|l| l.starts_with("model name"))
+        .and_then(|l| l.split_once(':'))
+        .map(|(_, v)| v.trim().to_owned())
+}
+
+/// What `pg profile` says one tick costs, in milliseconds: the number before `ms per tick`.
+fn tick_ms(stdout: &str) -> Option<f64> {
+    let (before, _) = stdout.split_once(" ms per tick")?;
+    before.rsplit(' ').next()?.parse().ok()
+}
+
+fn tenths(ms: f64) -> f64 {
+    (ms * 10.0).round() / 10.0
+}
+
 pub fn bench_cmd(args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SPEC)?;
     if p.has("list") {
@@ -187,6 +224,7 @@ pub fn bench_cmd(args: &[String]) -> Result<ExitCode, String> {
     let mut failed = false;
     for t in &chosen {
         let mut times = Vec::new();
+        let mut tick_times = Vec::new();
         let mut ok = true;
         for _ in 0..runs {
             let start = Instant::now();
@@ -196,6 +234,7 @@ pub fn bench_cmd(args: &[String]) -> Result<ExitCode, String> {
                 .map_err(|e| e.to_string())?;
             ok &= out.status.success();
             times.push(start.elapsed().as_secs_f64() * 1000.0);
+            tick_times.extend(tick_ms(&String::from_utf8_lossy(&out.stdout)));
         }
         let worst = times.iter().copied().fold(0.0, f64::max);
         let med = median(&mut times.clone());
@@ -227,8 +266,9 @@ pub fn bench_cmd(args: &[String]) -> Result<ExitCode, String> {
         );
         rows.push(json!({
             "id": t.id, "what": t.what, "args": t.args, "runs": runs,
-            "median_ms": med.round(), "worst_ms": worst.round(),
-            "budget_ms": t.budget_ms, "ok": ok && !over, "baseline_median_ms": was,
+            "median_ms": tenths(med), "worst_ms": tenths(worst),
+            "tick_ms": (!tick_times.is_empty()).then(|| median(&mut tick_times)),
+            "budget_ms": t.budget_ms, "ran": ok, "ok": ok && !over, "baseline_median_ms": was,
         }));
     }
     let commit = git(&["rev-parse", "--short", "HEAD"]);
@@ -238,6 +278,7 @@ pub fn bench_cmd(args: &[String]) -> Result<ExitCode, String> {
         "pg_version": env!("CARGO_PKG_VERSION"),
         "commit": commit, "date": date,
         "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
+        "cpu": cpu_name(),
         "threads": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
         "build": if release { "release" } else { "debug (budgets not enforced)" },
         "dirty": !git(&["status", "--porcelain"]).is_empty(),
@@ -252,9 +293,10 @@ pub fn bench_cmd(args: &[String]) -> Result<ExitCode, String> {
     )
     .map_err(|e| e.to_string())?;
     let mut md = format!(
-        "# Benchmark report {date} ({commit})\n\n{} {} | {} thread(s) | {} build | pg {}\n\n| Target | What | Median ms | Worst ms | Budget ms | Status |\n| --- | --- | ---: | ---: | ---: | --- |\n",
+        "# Benchmark report {date} ({commit})\n\n{} {} | {} | {} thread(s) | {} build | pg {}\n\n| Target | What | Median ms | Worst ms | Budget ms | Status |\n| --- | --- | ---: | ---: | ---: | --- |\n",
         report["os"].as_str().unwrap_or(""),
         report["arch"].as_str().unwrap_or(""),
+        report["cpu"].as_str().unwrap_or(""),
         report["threads"],
         report["build"].as_str().unwrap_or(""),
         report["pg_version"].as_str().unwrap_or("")
@@ -283,4 +325,24 @@ pub fn bench_cmd(args: &[String]) -> Result<ExitCode, String> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tick_cost_is_read_from_the_profile_line() {
+        let line = "50 pawn(s) on 96x72, 43200 ticks, 1 path thread(s): 2.58 s wall, 16720 ticks/s, 0.060 ms per tick\nsystem";
+        assert_eq!(tick_ms(line), Some(0.06));
+        assert_eq!(tick_ms("no profile here"), None);
+    }
+
+    #[test]
+    fn the_cpu_is_the_first_model_name() {
+        let text = "processor\t: 0\nmodel name\t: Some CPU @ 2GHz\nmodel name\t: Other\n";
+        assert_eq!(cpu_from_cpuinfo(text).as_deref(), Some("Some CPU @ 2GHz"));
+        assert_eq!(cpu_from_cpuinfo("Features: fp"), None);
+        assert!(!cpu_name().is_empty());
+    }
 }
