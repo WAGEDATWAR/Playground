@@ -1,13 +1,14 @@
 use super::*;
 use crate::commands::Command;
+use crate::content::{load_pack, ContentSet};
 use crate::hooks::{HookHost, HookPoint};
 use crate::id::Kind;
 use crate::input::SimInput;
 use crate::map::Tile;
 use crate::pawn::{Position, Task};
 use crate::sim::Sim;
-use pg_content::ActionId;
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+use ob_content::ActionId;
+use ob_content::{ComponentRegistry, DirPack, Limits};
 
 fn content() -> Arc<ContentSet> {
     let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));

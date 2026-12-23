@@ -5,7 +5,7 @@
 //! panic message (which can contain whatever a buggy `format!` put in it), the backtrace and the recent log
 //! lines, passes through `redact` as one piece after assembly, so no field can be forgotten.
 
-use pg_host::{redact, Secret, Storage};
+use ob_host::{redact, Secret, Storage};
 
 pub struct CrashInfo<'a> {
     pub message: &'a str,
@@ -85,7 +85,7 @@ pub fn write_report(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_host::MemStorage;
+    use ob_host::MemStorage;
 
     const KEY: &str = "sk-SENTINEL-0123456789abcdef";
 

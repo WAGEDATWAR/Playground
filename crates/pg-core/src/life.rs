@@ -16,6 +16,7 @@ use crate::activity::PlanSource;
 use crate::canon::{Canon, ToCanon};
 use crate::capacity::Capacities;
 use crate::dev::DevPlanSource;
+use crate::gamedata::{GameData, MoodCond, PlaceKind, Tone};
 use crate::id::EntityId;
 use crate::map::Tile;
 use crate::pawn::{Intent, Replan, Step};
@@ -23,8 +24,7 @@ use crate::pipeline::{Pipeline, System, SystemSlot, TickCtx};
 use crate::schedule::{DutyTemplate, LeisureOption, PlanInputs, UrgentNeed};
 use crate::time::TICKS_PER_GAME_MINUTE;
 use crate::world::WorldState;
-use pg_content::gamedata::{GameData, MoodCond, PlaceKind, Tone};
-use pg_content::ActionId;
+use ob_content::ActionId;
 use std::sync::Arc;
 
 /// Points gained or lost during game minute `minute` at `per_hour` points an hour: the difference of two
@@ -412,7 +412,7 @@ pub fn occupation_inputs(
     pawn: EntityId,
     day: u64,
     variation: i32,
-    def: &pg_content::gamedata::OccupationDef,
+    def: &crate::gamedata::OccupationDef,
 ) -> PlanInputs {
     let slot_minutes = world.settings.slot_minutes.get().max(1);
     let slots = world.settings.slot_minutes.slots_per_day();
@@ -490,7 +490,7 @@ pub fn occupation_inputs(
 fn leisure_weight(
     world: &WorldState,
     pawn: EntityId,
-    l: &pg_content::gamedata::LeisureDef,
+    l: &crate::gamedata::LeisureDef,
 ) -> (u32, String) {
     let Some(p) = world.pawns.get(pawn) else {
         return (l.weight, String::new());

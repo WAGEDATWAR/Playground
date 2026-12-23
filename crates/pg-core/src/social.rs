@@ -435,7 +435,7 @@ pub struct DeltaResult {
 /// past the next label's threshold, and down only once it is that far below its own, so a pair hovering at
 /// a threshold does not flicker.
 pub fn label_with_hysteresis(
-    params: &pg_content::gamedata::RelationshipParams,
+    params: &crate::gamedata::RelationshipParams,
     current: &str,
     affinity: i32,
 ) -> String {
@@ -470,7 +470,7 @@ impl Relationship {
     /// since the start of `day` stays within `+-daily_cap`) and to -1000..=1000, and updates the label.
     pub fn apply_delta(
         &mut self,
-        params: &pg_content::gamedata::RelationshipParams,
+        params: &crate::gamedata::RelationshipParams,
         requested: i32,
         day: u64,
         tick: u64,
@@ -781,8 +781,8 @@ mod tests {
         assert!(Household::from_reader(Reader::new(&unsorted, "h")).is_err());
     }
 
-    fn rel_params() -> pg_content::gamedata::RelationshipParams {
-        use pg_content::gamedata::{RelationshipLabel, RelationshipParams};
+    fn rel_params() -> crate::gamedata::RelationshipParams {
+        use crate::gamedata::{RelationshipLabel, RelationshipParams};
         let label = |id: &str, min: i32| RelationshipLabel {
             id: id.into(),
             label_key: format!("relationship.{id}"),
@@ -854,7 +854,7 @@ mod tests {
         assert_eq!((r.day, r.last_interaction_tick), (6, 5));
         // The clamp.
         let mut top = rel(3, 4, 990);
-        let p2 = pg_content::gamedata::RelationshipParams {
+        let p2 = crate::gamedata::RelationshipParams {
             daily_cap: 2000,
             ..p
         };

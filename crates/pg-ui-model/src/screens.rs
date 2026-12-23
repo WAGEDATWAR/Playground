@@ -8,7 +8,7 @@ use crate::app::{AiForm, AppModel, ConnUi, LoginUi, NewWorldForm, SavedForm, Scr
 use crate::layout::{Align, DrawerLayout};
 use crate::types::*;
 use crate::widget::{BadgeTone, Border, BorderTone, DrawerItem, Tree, Widget, FILL};
-use pg_host::Secret;
+use ob_host::Secret;
 
 fn hhmm(minute_of_day: u32) -> String {
     format!("{:02}:{:02}", minute_of_day / 60, minute_of_day % 60)

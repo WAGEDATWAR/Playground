@@ -16,19 +16,19 @@ use crate::settings::{device_registry, DeviceFile};
 use crate::sim_loop::{Control, LoopConfig, LoopEvent, LoopServices, SimLoop};
 use crate::snapshot::RenderSnapshot;
 use crate::thumbnail::thumbnail_png;
-use pg_ai::client::{AiClient, ClientConfig};
-use pg_ai::login::{is_safe_verification_url, store_key, DeviceLoginSession, SessionState};
-use pg_ai::provider::{AuthMethod, Provider};
-use pg_ai::settings::{validate_model_id, AiSettings, KeyManager};
-use pg_content::schema::FieldSchema;
-use pg_content::settings::{SettingsRegistry, SettingsValues};
-use pg_content::ContentSet;
+use ob_ai::client::{AiClient, ClientConfig};
+use ob_ai::login::{is_safe_verification_url, store_key, DeviceLoginSession, SessionState};
+use ob_ai::provider::{AuthMethod, Provider};
+use ob_ai::settings::{validate_model_id, AiSettings, KeyManager};
+use ob_content::schema::FieldSchema;
+use ob_content::settings::{SettingsRegistry, SettingsValues};
+use ob_host::{CancelToken, Clock, LogSink, Net, SecretStore, Storage};
 use pg_core::canon::Canon;
 use pg_core::commands::Command;
+use pg_core::content::ContentSet;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::world::WorldState;
-use pg_host::{CancelToken, Clock, LogSink, Net, SecretStore, Storage};
 use pg_persist::compat::ContentRefRecord;
 use pg_persist::export::{commit_import, export_world, import_world, ImportOptions};
 use pg_persist::store::{valid_world_id, LoadOptions, Recovery, SlotStore};
@@ -44,7 +44,7 @@ use std::time::Duration;
 pub const EXPORT_DIR: &str = "exports/";
 pub const IMPORT_DIR: &str = "imports/";
 
-/// What the controller needs from the machine. The real app fills these from `pg-host-os`; tests use the
+/// What the controller needs from the machine. The real app fills these from `ob-host-os`; tests use the
 /// in-memory doubles.
 pub struct AppServices {
     pub storage: Arc<dyn Storage>,
@@ -66,7 +66,7 @@ pub struct AppServices {
     pub client_id: String,
     /// The system's open and save dialogs; `None` where there are none (tests, headless runs), and the
     /// folder-based import and export are used instead.
-    pub dialogs: Option<Arc<dyn pg_host::Dialogs>>,
+    pub dialogs: Option<Arc<dyn ob_host::Dialogs>>,
 }
 
 struct ActiveWorld {
@@ -104,7 +104,7 @@ pub struct AppController {
     shadow_ok: u64,
     shadow_bad: u64,
     /// The developer console's log (milestone 1.3a): app messages, the simulation's events, pack prints.
-    console: pg_host::Console,
+    console: ob_host::Console,
     /// Lines for conversations the focused resident can hear (milestone 1.5).
     dialogue: crate::dialogue::DialogueHook,
     /// What happened when the packs were chosen at launch (packs left out and why).
@@ -169,9 +169,9 @@ fn to_canon(v: &SettingValue) -> Canon {
 
 impl AppController {
     pub fn new(mut svc: AppServices, content: Option<Arc<ContentSet>>) -> AppController {
-        let console = pg_host::Console::new();
+        let console = ob_host::Console::new();
         // Everything the app and the simulation loop log also shows in the console.
-        svc.log = Arc::new(pg_host::ConsoleLog::new(svc.log, console.clone()));
+        svc.log = Arc::new(ob_host::ConsoleLog::new(svc.log, console.clone()));
         let registry = device_registry();
         let (values, _) = DeviceFile::new(svc.storage.as_ref(), registry.clone()).load();
         let (tx, rx) = channel();
@@ -225,12 +225,12 @@ impl AppController {
     }
 
     /// The developer console's log.
-    pub fn console(&self) -> &pg_host::Console {
+    pub fn console(&self) -> &ob_host::Console {
         &self.console
     }
 
     /// Console entries newer than `seq` (the model asks for what it has not seen).
-    pub fn console_since(&self, seq: u64) -> Vec<pg_host::Entry> {
+    pub fn console_since(&self, seq: u64) -> Vec<ob_host::Entry> {
         self.console.since(seq)
     }
 
@@ -813,7 +813,7 @@ impl AppController {
             }
             AppEffect::SaveConsoleLog(text) => {
                 // The text is what the console showed, already redacted on its way in; redact again anyway.
-                let clean = pg_host::redact(&text, &[]);
+                let clean = ob_host::redact(&text, &[]);
                 let iso = self.svc.clock.wall_clock_iso();
                 let name = format!("{EXPORT_DIR}console-{}.log", iso.replace([':', '.'], "-"));
                 match self.svc.storage.write_atomic(&name, clean.as_bytes()) {
@@ -1109,7 +1109,7 @@ impl AppController {
     }
 
     fn mods_view(&self) -> pg_ui_model::types::ModsView {
-        use pg_content::manifest::Capability;
+        use ob_content::manifest::Capability;
         use pg_ui_model::types::{CapRow, ModsView, PackRow};
         let (config, note) = self.mods_config();
         let installed = self

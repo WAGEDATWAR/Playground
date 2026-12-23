@@ -8,8 +8,8 @@ publish = false
 [dependencies]
 ob-canon = { path = "../../crates/ob-canon" }
 ob-kernel = { path = "../../crates/ob-kernel" }
-pg-content = { path = "../../crates/pg-content" }
-pg-host = { path = "../../crates/pg-host" }
+ob-content = { path = "../../crates/ob-content" }
+ob-host = { path = "../../crates/ob-host" }
 pg-api = { version = "0.0.1", path = "../pg-api" }
 
 [dev-dependencies]

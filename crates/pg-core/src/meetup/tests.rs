@@ -1,12 +1,13 @@
 use super::*;
 use crate::activity::{CommitmentSystem, PlanSource};
+use crate::content::{load_pack, ContentSet};
 use crate::map::MapKind;
 use crate::pipeline::{Event, Pipeline, SystemSlot};
 use crate::schedule::PlanInputs;
 use crate::sim::Sim;
 use crate::social::{PairKey, Relationship};
 use crate::world::WorldState;
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+use ob_content::{ComponentRegistry, DirPack, Limits};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

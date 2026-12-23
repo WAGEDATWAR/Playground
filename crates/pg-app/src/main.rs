@@ -106,7 +106,7 @@ fn run() -> Result<(), String> {
     let data_dir = o.data_dir.clone().unwrap_or_else(os::default_data_dir);
     // Which packs to load: the base game, any developer packs, and the ones the player enabled and approved.
     // A one-shot safe-mode request (from the Mods screen) is used up here.
-    let storage = pg_host_os::FsStorage::new(&data_dir)
+    let storage = ob_host_os::FsStorage::new(&data_dir)
         .map_err(|e| format!("cannot open the data folder {}: {e}", data_dir.display()))?;
     let (mut mods, config_note) = pg_runtime::mods::ModsConfig::load(&storage);
     let safe = o.safe_mode || mods.safe_mode;

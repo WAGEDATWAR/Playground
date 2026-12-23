@@ -1,13 +1,13 @@
 //! Developer commands for the AI client skeleton (0.7): `ai providers | key | settings | test | selfcheck`.
 
 use crate::args::{parse, Parsed, Spec};
-use pg_ai::client::{AiClient, ClientConfig};
-use pg_ai::login::{store_key, DeviceLoginSession, SessionState, CLIENT_ID};
-use pg_ai::provider::{adapter_for, allowed_hosts, AiTask, AuthMethod, Provider};
-use pg_ai::selfcheck;
-use pg_ai::settings::{validate_model_id, DeviceSettings, KeyManager};
-use pg_host::{AllowListNet, CancelToken, Clock, RedactingLog, Secret, StderrLog};
-use pg_host_os::{FsStorage, KeyringSecretStore, SystemClock, UreqNet};
+use ob_ai::client::{AiClient, ClientConfig};
+use ob_ai::login::{store_key, DeviceLoginSession, SessionState, CLIENT_ID};
+use ob_ai::provider::{adapter_for, allowed_hosts, AiTask, AuthMethod, Provider};
+use ob_ai::selfcheck;
+use ob_ai::settings::{validate_model_id, DeviceSettings, KeyManager};
+use ob_host::{AllowListNet, CancelToken, Clock, RedactingLog, Secret, StderrLog};
+use ob_host_os::{FsStorage, KeyringSecretStore, SystemClock, UreqNet};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -324,7 +324,7 @@ fn selfcheck_cmd() -> ExitCode {
 /// sent, the fallback lines the game would use, and (with `--reply`) whether a given reply would be accepted.
 /// Makes no network request.
 fn dialogue_test(args: &[String]) -> Result<ExitCode, String> {
-    use pg_ai::dialogue::{build_task, parse_lines, ContentRules};
+    use ob_ai::dialogue::{build_task, parse_lines, ContentRules};
     use pg_core::commands::Command as WorldCommand;
     use pg_core::input::SimInput;
     use pg_core::pipeline::Pipeline;

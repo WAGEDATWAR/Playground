@@ -739,8 +739,8 @@ mod tests {
     #[test]
     fn replacing_the_action_registry_reaches_the_task_systems() {
         use crate::action::{ActionDef, StepTemplate};
-        use pg_content::schema::{Field, FieldSchema, ParamSchema};
-        use pg_content::{ActionId, Origin, PackId};
+        use ob_content::schema::{Field, FieldSchema, ParamSchema};
+        use ob_content::{ActionId, Origin, PackId};
         let extra = ActionDef {
             id: ActionId::new("cozy.nap").unwrap(),
             origin: Origin::Pack(PackId::new("cozy").unwrap()),

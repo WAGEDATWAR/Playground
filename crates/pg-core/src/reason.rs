@@ -120,7 +120,7 @@ impl ReasonCode {
 
     /// The sentence in `locale` from the content's string tables (falling back to English, then to the
     /// built-in text).
-    pub fn explain_in(&self, strings: &pg_content::Strings, locale: &str) -> String {
+    pub fn explain_in(&self, strings: &ob_content::Strings, locale: &str) -> String {
         self.explain_with(&|code| {
             strings
                 .template(locale, &format!("reason.{code}"))
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn sentences_come_from_the_active_string_table() {
-        let mut strings = pg_content::Strings::new();
+        let mut strings = ob_content::Strings::new();
         let mut fr = BTreeMap::new();
         fr.insert(
             "reason.slots_open".to_owned(),
@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(r.explain_in(&strings, "de"), "3 slot(s) were left open.");
         // Pseudo needs English in the table; without it the built-in sentence still shows.
         assert_eq!(
-            r.explain_in(&pg_content::Strings::new(), "pseudo"),
+            r.explain_in(&ob_content::Strings::new(), "pseudo"),
             "3 slot(s) were left open."
         );
         assert_eq!(r.explain(), "3 slot(s) were left open.");

@@ -22,9 +22,9 @@ use crate::vm::{
     Fuel, HandlerId, ScriptCommand, ScriptVm, SourceChunk, Val, VmConfig, VmError,
 };
 use crate::LuauVm;
+use ob_content::schema::{Field, FieldSchema, ParamSchema};
+use ob_content::{ActionId, Origin, PackId};
 use pg_api::HookPoint;
-use pg_content::schema::{Field, FieldSchema, ParamSchema};
-use pg_content::{ActionId, Origin, PackId};
 use pg_core::action::{ActionDef, ActionRegistry, Restore, StepTemplate};
 use pg_core::canon::Canon;
 use pg_core::effects::{Effect, Precondition};
@@ -51,7 +51,7 @@ pub struct ScriptPackInput {
 }
 
 impl ScriptPackInput {
-    pub fn from_content(p: &pg_content::ScriptPack<'_>) -> ScriptPackInput {
+    pub fn from_content(p: &ob_content::ScriptPack<'_>) -> ScriptPackInput {
         ScriptPackInput {
             id: p.id.to_owned(),
             version: p.version.clone(),

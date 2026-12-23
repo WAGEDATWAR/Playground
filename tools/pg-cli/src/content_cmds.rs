@@ -1,11 +1,9 @@
 //! Developer commands for content (milestone 0.3): `content lint | list | resolve | components`.
 
-use pg_content::schema::{FieldSchema, ParamSchema};
-use pg_content::{
-    load_pack, ComponentRegistry, ContentSet, DirPack, Limits, LoadedPack, TemplateId,
-    ValidationReport,
-};
+use ob_content::schema::{FieldSchema, ParamSchema};
+use ob_content::{ComponentRegistry, DirPack, Limits, TemplateId, ValidationReport};
 use pg_core::canon::{Canon, ToCanon};
+use pg_core::content::{load_pack, ContentSet, LoadedPack};
 use std::process::ExitCode;
 
 const DEFAULT_PACK_DIR: &str = "data/base";
@@ -97,14 +95,14 @@ fn tree(args: &[String]) -> Result<ExitCode, String> {
     let dot = args.iter().any(|a| a == "--dot");
     let dirs: Vec<String> = args.iter().filter(|a| *a != "--dot").cloned().collect();
     let set = build(&pack_dirs(&dirs))?;
-    let forest = pg_content::tree::forest(&set);
+    let forest = ob_content::tree::forest(&set);
     if dot {
-        print!("{}", pg_content::tree::render_dot(&forest));
+        print!("{}", ob_content::tree::render_dot(&forest));
     } else {
-        print!("{}", pg_content::tree::render_text(&forest));
+        print!("{}", ob_content::tree::render_text(&forest));
         let deepest = forest
             .iter()
-            .map(pg_content::tree::depth)
+            .map(ob_content::tree::depth)
             .max()
             .unwrap_or(0);
         println!(
@@ -134,11 +132,11 @@ fn diff(args: &[String]) -> Result<ExitCode, String> {
             "usage: pg content diff <pack-dirs-a> <pack-dirs-b> (each side: dir[,dir...])".into(),
         );
     };
-    let side = |text: &str| -> Result<std::sync::Arc<pg_content::ContentSet>, String> {
+    let side = |text: &str| -> Result<std::sync::Arc<pg_core::content::ContentSet>, String> {
         crate::shared::load_content(&text.split(',').map(str::to_owned).collect::<Vec<_>>())
     };
     let (old, new) = (side(a)?, side(b)?);
-    let d = pg_content::diff::diff(&old, &new);
+    let d = ob_content::diff::diff(&old, &new);
     if d.is_empty() {
         println!("no differences");
         return Ok(ExitCode::SUCCESS);

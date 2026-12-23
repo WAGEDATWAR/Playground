@@ -1,8 +1,8 @@
 //! `pg settings list | get | set | reset`: the device settings registry (suggestion S-025).
 
 use crate::args::{parse, Spec};
+use ob_host_os::FsStorage;
 use pg_core::canon::Canon;
-use pg_host_os::FsStorage;
 use pg_runtime::settings::{device_registry, DeviceFile};
 use std::process::ExitCode;
 

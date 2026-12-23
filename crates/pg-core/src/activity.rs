@@ -16,6 +16,7 @@ use crate::action::{ActionRegistry, MEET_RADIUS};
 use crate::canon::{Canon, ToCanon};
 use crate::commitment::{CommitState, Commitment};
 use crate::effects;
+use crate::gamedata::GameData;
 use crate::id::EntityId;
 use crate::map::Tile;
 use crate::pawn::{Intent, Replan, Step, Task};
@@ -24,7 +25,6 @@ use crate::reason::ReasonCode;
 use crate::schedule::{plan_day_from, replan_from, reserve_commitment, DaySchedule, PlanInputs};
 use crate::time::TICKS_PER_DAY;
 use crate::world::WorldState;
-use pg_content::gamedata::GameData;
 use std::sync::Arc;
 
 /// Supplies the planner's inputs for a pawn's day. Pure: it reads the world and decides nothing random
@@ -553,7 +553,7 @@ fn finish_effects(
     ctx: &mut TickCtx<'_>,
     pawn: EntityId,
     reservation: u32,
-    action: &pg_content::ActionId,
+    action: &ob_content::ActionId,
     registry: &ActionRegistry,
     data: Option<&GameData>,
 ) -> Result<(), ReasonCode> {
@@ -710,7 +710,7 @@ fn plan_kept(ctx: &mut TickCtx<'_>, c: &Commitment, data: &GameData) {
             Some(other),
             "shared_event",
             o.kept_impact,
-            pg_content::gamedata::COMMITMENT_MEMORY_KEYS[0],
+            crate::gamedata::COMMITMENT_MEMORY_KEYS[0],
             data,
         );
         if let Some(v) = ctx
@@ -746,14 +746,11 @@ fn plan_broken(ctx: &mut TickCtx<'_>, c: &Commitment, culprits: &[EntityId], dat
     for (who, other) in [(a, b), (b, a)] {
         let missed = culprits.contains(&who);
         let (impact, key) = if missed {
-            (
-                o.missed_impact,
-                pg_content::gamedata::COMMITMENT_MEMORY_KEYS[2],
-            )
+            (o.missed_impact, crate::gamedata::COMMITMENT_MEMORY_KEYS[2])
         } else {
             (
                 o.stood_up_impact,
-                pg_content::gamedata::COMMITMENT_MEMORY_KEYS[1],
+                crate::gamedata::COMMITMENT_MEMORY_KEYS[1],
             )
         };
         effects::add_memory(ctx, who, Some(other), "shared_event", impact, key, data);

@@ -13,8 +13,8 @@
 //!
 //! It reads the world and never writes it, so a watched run and an unwatched run give the same hash.
 
-use pg_content::gamedata::COMMITMENT_MEMORY_KEYS;
 use pg_core::commitment::{CommitState, Commitment};
+use pg_core::gamedata::COMMITMENT_MEMORY_KEYS;
 use pg_core::id::EntityId;
 use pg_core::read::{ReadError, Reader};
 use pg_core::reason::{ReasonCode, Source};

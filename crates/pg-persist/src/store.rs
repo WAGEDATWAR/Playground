@@ -18,12 +18,12 @@
 use crate::codec::{self, CodecError};
 use crate::compat::{self, refs_from_reader, refs_to_canon, CompatReport, ContentRefRecord};
 use crate::migrate::{MigrateError, Migrations};
-use pg_content::ContentSet;
+use ob_host::Storage;
 use pg_core::canon::{json, Canon, ToCanon};
 use pg_core::containment::validate_containment;
+use pg_core::content::ContentSet;
 use pg_core::read::{ReadError, Reader, Root};
 use pg_core::world::WorldState;
-use pg_host::Storage;
 use std::fmt;
 
 pub const MANIFEST_FORMAT: &str = "playground-world";

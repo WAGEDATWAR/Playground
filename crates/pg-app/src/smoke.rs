@@ -6,8 +6,8 @@
 //! be drawn fails here rather than on a player's machine. CI runs it on every operating system.
 
 use crate::app::{real_services, App};
-use pg_content::ContentSet;
-use pg_host::{MemSecretStore, SecretStore};
+use ob_host::{MemSecretStore, SecretStore};
+use pg_core::content::ContentSet;
 use pg_runtime::app::AppController;
 use pg_ui_model::types::UiEvent;
 use pg_ui_model::{Key, Screen};

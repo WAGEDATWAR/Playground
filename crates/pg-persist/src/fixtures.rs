@@ -60,8 +60,9 @@ fn the_v4_fixture_loads_directly_to_its_recorded_hash_and_writes_back_identicall
 #[test]
 #[ignore = "writes the fixture; run on purpose when the schema changes"]
 fn regenerate_v4_fixture() {
-    use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+    use ob_content::{ComponentRegistry, DirPack, Limits};
     use pg_core::commands::Command;
+    use pg_core::content::{load_pack, ContentSet};
     use pg_core::input::SimInput;
     use pg_core::sim::Sim;
     // A generated town that has lived for a day and a half: residents, households, relationships,

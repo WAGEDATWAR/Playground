@@ -9,10 +9,11 @@
 //! player has approved each of those capabilities for it. If the chosen packs cannot be loaded together, the
 //! game starts with the base pack alone and says so, rather than failing to start.
 
-use pg_content::manifest::Capability;
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+use ob_content::manifest::Capability;
+use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_host::Storage;
 use pg_core::canon::{json, Canon};
-use pg_host::Storage;
+use pg_core::content::{load_pack, ContentSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

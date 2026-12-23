@@ -2,9 +2,9 @@
 
 use crate::args::{parse, parse_size, Parsed, Spec};
 use crate::shared::{load_content, short, EventFilter, DEFAULT_CONTENT_DIR};
-use pg_content::ContentSet;
 use pg_core::canon::ToCanon;
 use pg_core::containment::validate_containment;
+use pg_core::content::ContentSet;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::{Command, SettingChange, SimInput};
 use pg_core::map::Tile;
@@ -372,9 +372,9 @@ pub fn sim_cmd(args: &[String]) -> Result<ExitCode, String> {
     // `--filter`. `--console debug` or `--level debug` includes the routine detail.
     let console = if p.has("console") {
         let level = p.one("level").or_else(|| p.one("console")).map_or(
-            Ok(pg_host::Severity::Info),
+            Ok(ob_host::Severity::Info),
             |l| {
-                pg_host::Severity::from_id(l).ok_or_else(|| {
+                ob_host::Severity::from_id(l).ok_or_else(|| {
                     format!("--level is debug, info, warn, error or fatal, not '{l}'")
                 })
             },
@@ -390,14 +390,14 @@ pub fn sim_cmd(args: &[String]) -> Result<ExitCode, String> {
         if let Some((level, text)) = &console {
             for e in &report.events {
                 let (sev, line) = catalog.console_line(e);
-                let entry = pg_host::Entry {
+                let entry = ob_host::Entry {
                     seq: 0,
                     severity: sev,
                     source: "sim".into(),
                     tick: Some(e.tick),
                     text: line,
                 };
-                if sev >= *level && pg_host::console::matches_filter(&entry, text) {
+                if sev >= *level && ob_host::console::matches_filter(&entry, text) {
                     println!("@{:>7} {}", e.tick, entry.line());
                 }
             }

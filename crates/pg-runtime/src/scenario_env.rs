@@ -6,7 +6,7 @@
 //! script fuel so a soak can check that the daily cost stays flat.
 
 use crate::keyframes::SimFactory;
-use pg_content::ContentSet;
+use pg_core::content::ContentSet;
 use pg_core::sim::{Sim, SimSnapshot};
 use pg_persist::scenario::ScenarioEnv;
 use pg_script::host::ScriptMeter;
@@ -59,7 +59,8 @@ impl ScenarioEnv for RuntimeEnv {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_content::{load_pack, ComponentRegistry, DirPack, Limits};
+    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use pg_core::content::load_pack;
     use pg_persist::scenario::{run_with, Scenario};
 
     fn root() -> String {

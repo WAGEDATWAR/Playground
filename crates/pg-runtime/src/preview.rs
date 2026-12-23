@@ -4,8 +4,8 @@
 //! small picture. Nothing is saved and no world is opened; it runs on a background thread.
 
 use crate::thumbnail::thumbnail_rgb;
-use pg_content::ContentSet;
 use pg_core::commands::Command;
+use pg_core::content::ContentSet;
 use pg_core::input::SimInput;
 use pg_core::pipeline::Pipeline;
 use pg_core::sim::Sim;
@@ -46,7 +46,8 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_content::{load_pack, ComponentRegistry, DirPack, Limits};
+    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use pg_core::content::load_pack;
 
     fn content() -> Arc<ContentSet> {
         let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));

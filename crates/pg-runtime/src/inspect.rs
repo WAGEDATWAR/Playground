@@ -1,7 +1,7 @@
 //! Building the resident inspector's data from the world (milestone 1.7). Read-only: the inspector looks at
 //! the simulation, never changes it.
 
-use pg_content::{ActionId, Origin};
+use ob_content::{ActionId, Origin};
 use pg_core::activity::{REGARD_BY, REGARD_SHIFT};
 use pg_core::canon::Canon;
 use pg_core::conversation::{recall, Spoken};
@@ -274,8 +274,9 @@ pub fn pack_lines(sim: &mut Sim, id: EntityId) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+    use ob_content::{ComponentRegistry, DirPack, Limits};
     use pg_core::commands::Command;
+    use pg_core::content::{load_pack, ContentSet};
     use pg_core::input::SimInput;
     use pg_core::pipeline::Pipeline;
     use pg_core::world::WorldState;

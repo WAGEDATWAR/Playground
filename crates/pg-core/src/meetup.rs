@@ -13,13 +13,13 @@
 
 use crate::canon::{Canon, ToCanon};
 use crate::commitment::{CommitState, Commitment};
+use crate::gamedata::{GameData, MeetupParams};
 use crate::id::{EntityId, Kind};
 use crate::map::Tile;
 use crate::pipeline::TickCtx;
 use crate::rng::{Key, Rng, Stream};
 use crate::time::TICKS_PER_DAY;
-use pg_content::gamedata::{GameData, MeetupParams};
-use pg_content::ActionId;
+use ob_content::ActionId;
 use std::collections::BTreeSet;
 
 /// What a new proposal asks for.

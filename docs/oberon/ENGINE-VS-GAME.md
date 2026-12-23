@@ -96,10 +96,10 @@ About **44,000 lines** (parked crates plus content, canon and host) are already 
 | S5 | Calendar | `TICKS_PER_GAME_MINUTE`, `TimeFlags{minute,slot,new_day}`, `Cadence` | Kernel tick + `Calendar` trait producing boundary flags; cadence counters; Playground supplies the minute/slot/day calendar | X4 |
 | S6 | Fractional numbers | integers only | Fixed-point `fx` (from `ce-fx`, 797 lines) in the kernel | X5 |
 | S7 | Space | tile map | `SpatialQuery` / `Navigation` / `Occupancy` traits; tile and continuous implementations as modules | X5 |
-| S8 | Content game tables | `gamedata.rs` in `pg-content` | schema machinery and validator in the engine; tables registered by the game | X3 |
+| S8 | Content game tables | `gamedata.rs` in `pg-core`, behind `ob_content::GameTables` | schema machinery and validator in the engine; tables supplied by the game as a type parameter | **X3 done** |
 | S9 | Replay | concrete types | replay and shadow verification generic over world and command | X3 |
 
-Also noted, not seams: `pg-core` depends on `pg-content` and `pg-api` (acceptable if the content crate is split per S8); the hash domain tag must become a game-supplied parameter.
+Also noted, not seams: `pg-core` depends on `ob-content` and `pg-api` (acceptable now that the content crate is split per S8); the hash domain tag must become a game-supplied parameter.
 
 ---
 
@@ -171,12 +171,12 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 | Crate | Lines | Verdict | Destination | Note |
 |---|---:|---|---|---|
 | `pg-canon` | 1,015 | KERNEL | `ob-canon` | |
-| `pg-host` / `pg-host-os` | 1,736 / 526 | SERVICE | `ob-host`, `ob-host-os` | storage, secrets, net, clock, dialogs, redaction |
+| `pg-host` / `pg-host-os` | 1,736 / 526 | SERVICE | `ob-host`, `ob-host-os` | **done (X3)**: storage, secrets, net, clock, dialogs, redaction |
 | `pg-api` | 736 | SERVICE | `ob-api` | `eng.*` areas generated here; `pg.*` stays a Playground namespace (ED-008) |
-| `pg-content` | 8,856 | SERVICE + GAME | `ob-content` (schema, packs, validator, settings, strings, diff, report, template, tree, manifest) and `playground` content (`gamedata.rs`, 2,563) | split is S8 |
+| `pg-content` | 8,856 | SERVICE + GAME | `ob-content` (schema, packs, validator, settings, strings, diff, report, template, tree, manifest) and `playground` content (`gamedata.rs`, 2,563) | **done (X3)**: split per S8; the game tables are in `pg-core` for now |
 | `pg-script` | 3,954 | SERVICE | `ob-script` | the only crate that imports the Luau binding |
 | `pg-persist` | 4,797 | SERVICE | `ob-persist` | driven by registered schema versions after X3 |
-| `pg-ai` | 3,892 | SERVICE | `ob-ai` | provider abstraction and facts guard; both games treat the LLM as narrator only |
+| `pg-ai` | 3,892 | SERVICE | `ob-ai` | **done (X3)**, prompt text still Playground's (DF-092): provider abstraction and facts guard; both games treat the LLM as narrator only |
 | `pg-runtime` | 9,206 | SHELL | `ob-runtime` | loop, run states, autosave, worker pool; gains budgets/LOD from CE at X7 |
 | `pg-ui-model` | 7,322 | SHELL | `ob-ui-model` | extracted in X8 |
 | `pg-render`, `pg-app` | 1,916 / 3,389 | SHELL | stay in games for now, shared in X8 | renderer is a game choice (ED-010) |
@@ -227,7 +227,7 @@ For each file in `Playground/crates/pg-<x>/src` also present at the same relativ
 2. Confirm `capacity` goes in `ob-body` or the kernel. It is read by movement, scheduling, conversation and actions in Playground, and by the whole combat stack; a "body-less" game would define capacities directly. Leaning: `ob-body`, with the capacity registry itself in the kernel.
 3. Decide whether `ext` (pack component store) is also the home for *game* components or only pack components. CE uses typed fields; the store is generic enough for both, but game-owned components are better as registered state modules (S3).
 4. Decide whether `reason`/`events` catalogs live in the kernel with game data registered, or per-module. Leaning: kernel machinery, registered data.
-5. `pg-content` split plan (S8): list `gamedata.rs` tables that are generic (`NeedDef`, `MemoryParams`, `Penalty`) versus Playground-only (`OccupationDef`, `LineSet`, `WorldgenParams`).
+5. ~~`pg-content` split plan (S8)~~ settled at X3 (ED-019): every table stays with the game until a second game wants one (ED-004). Was: list `gamedata.rs` tables that are generic (`NeedDef`, `MemoryParams`, `Penalty`) versus Playground-only (`OccupationDef`, `LineSet`, `WorldgenParams`).
 6. ~~Mod API naming in `pg-api`~~ settled 2026-12-09: engine areas are `eng.*`, `pg.*` stays Playground's (D-097, ED-008).
 7. Transformation is out of scope (DF-073). Nothing in this register reserves a slot for it beyond the open `KindId` and module registry.
 

@@ -3,10 +3,9 @@
 //! input, and the hostile corpus against the new surface. Real packs go through the pack loader and run in a
 //! generated town on the real pipeline; every run is checked under the VM-reload variant.
 
-use pg_content::{
-    load_pack, ActionId, ComponentRegistry, ContentSet, DirPack, Limits, MemoryPack, Origin,
-};
+use ob_content::{ActionId, ComponentRegistry, DirPack, Limits, MemoryPack, Origin};
 use pg_core::commands::Command;
+use pg_core::content::{load_pack, ContentSet};
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::pipeline::{Event, Pipeline};
@@ -25,12 +24,17 @@ fn root(p: &str) -> String {
     format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))
 }
 
-fn base() -> pg_content::LoadedPack {
+fn base() -> pg_core::content::LoadedPack {
     load_pack(&DirPack::new(root("data/base")), &Limits::default()).unwrap()
 }
 
 /// A pack with a manifest, an entry script and optional data files.
-fn pack(id: &str, caps: &str, script: &str, files: &[(&str, &str)]) -> pg_content::LoadedPack {
+fn pack(
+    id: &str,
+    caps: &str,
+    script: &str,
+    files: &[(&str, &str)],
+) -> pg_core::content::LoadedPack {
     let mut p = MemoryPack::new()
         .with(
             "pack.json",
@@ -45,7 +49,7 @@ fn pack(id: &str, caps: &str, script: &str, files: &[(&str, &str)]) -> pg_conten
     load_pack(&p, &Limits::default()).unwrap_or_else(|r| panic!("{id}: {r}"))
 }
 
-fn set(packs: Vec<pg_content::LoadedPack>) -> Arc<ContentSet> {
+fn set(packs: Vec<pg_core::content::LoadedPack>) -> Arc<ContentSet> {
     let mut all = vec![base()];
     all.extend(packs);
     Arc::new(ContentSet::build(all, ComponentRegistry::builtin()).unwrap_or_else(|r| panic!("{r}")))

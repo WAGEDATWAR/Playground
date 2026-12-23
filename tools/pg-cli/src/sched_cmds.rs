@@ -183,8 +183,8 @@ pub fn actions_cmd() -> ExitCode {
     );
     for d in registry.iter() {
         let origin = match &d.origin {
-            pg_content::Origin::Builtin => "builtin".to_owned(),
-            pg_content::Origin::Pack(p) => format!("pack {p}"),
+            ob_content::Origin::Builtin => "builtin".to_owned(),
+            ob_content::Origin::Pack(p) => format!("pack {p}"),
         };
         println!("\n{}  ({origin})  {}", d.id, d.summary);
         for (name, f) in &d.params.fields {

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Canonical values and serialization (Blueprint §5.4).
 //!
-//! This crate has no dependencies and sits below both `pg-content` and `pg-core`, which is why it is
+//! This crate has no dependencies and sits below both `ob-content` and `pg-core`, which is why it is
 //! its own crate (see `docs/DECISIONS.md` D-010).
 //!
 //! The canonical form of a value is JSON with **sorted keys, no whitespace and integers only**:

@@ -5,6 +5,8 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-23
+- Oberon X3 (D-103, Blueprint v3.27): the host, content and AI crates are now Oberon crates (`ob-host`, `ob-host-os`, `ob-content`, `ob-ai`). Playground's game tables (needs, moods, occupations, conversation and the rest) moved from the content crate to `pg-core`, behind a new `GameTables` trait in `ob-content`. `scripts/check_deps.py` now refuses an engine crate that depends on a game crate, with one listed exception until X7. No behaviour, save, format or hash changed.
+- Docs: DF-092 added (Playground names left in the new engine crates, for X7); DF-086 moved to its own pull request before X4.
 - Fixed: a generated town of more than 41 residents could hold two people with the same full name (seed `ej`, 47 residents). A repeated name is now passed over. Found by a randomised test in the nightly CI run; no golden moved.
 - CI: jobs that GitHub never started because no machine was free are run again automatically, up to four times (D-102, DF-087 closed). Jobs that ran and failed are not.
 - CI: a yanked crate is now a warning in the `cargo-deny` job instead of a failure (D-101). Security advisories, licences and sources still fail it, and `pg milestone` still fails on yanked crates.

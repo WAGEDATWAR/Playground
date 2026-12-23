@@ -15,6 +15,7 @@
 //! the clamps declared in the API.
 
 use crate::canon::{Canon, ToCanon};
+use crate::gamedata::{ConversationParams, GameData, ToneDef, TopicDef};
 use crate::id::{EntityId, Kind};
 use crate::memory;
 use crate::pawn::{Pawn, Step};
@@ -23,7 +24,6 @@ use crate::rng::{Key, Rng, Stream};
 use crate::social::{Memory, PairKey, Relationship, Talk, TalkRecord};
 use crate::time::TICKS_PER_GAME_MINUTE;
 use crate::world::WorldState;
-use pg_content::gamedata::{ConversationParams, GameData, ToneDef, TopicDef};
 use std::sync::Arc;
 
 /// The activities in which a resident is free to chat (everything else is busy).
@@ -125,8 +125,8 @@ impl System for ConversationSystem {
 fn tidy_and_close(
     ctx: &mut TickCtx<'_>,
     params: &ConversationParams,
-    rel_params: &pg_content::gamedata::RelationshipParams,
-    memory_params: Option<&pg_content::gamedata::MemoryParams>,
+    rel_params: &crate::gamedata::RelationshipParams,
+    memory_params: Option<&crate::gamedata::MemoryParams>,
 ) {
     let tick = ctx.flags.tick;
     let ids = pawn_ids(ctx.world);
@@ -192,8 +192,8 @@ fn close(
     a: EntityId,
     talk: &Talk,
     params: &ConversationParams,
-    rel_params: &pg_content::gamedata::RelationshipParams,
-    memory_params: Option<&pg_content::gamedata::MemoryParams>,
+    rel_params: &crate::gamedata::RelationshipParams,
+    memory_params: Option<&crate::gamedata::MemoryParams>,
 ) {
     let b = talk.partner;
     let tick = ctx.flags.tick;
@@ -348,7 +348,7 @@ fn record_memory(
     other: EntityId,
     topic: &TopicDef,
     impact: i32,
-    mp: &pg_content::gamedata::MemoryParams,
+    mp: &crate::gamedata::MemoryParams,
     talk: &Talk,
 ) {
     let Ok(id) = ctx.world.id_counters.allocate(Kind::Memory) else {
@@ -364,7 +364,7 @@ fn record_memory(
         mp.decay_k,
     );
     m.topic = Some(topic.id.clone());
-    m.summary_key = Some(pg_content::gamedata::memory_summary_key(&topic.id));
+    m.summary_key = Some(crate::gamedata::memory_summary_key(&topic.id));
     m.talk = Some(TalkRecord {
         started: talk.started,
         tone: talk.tone.clone(),
@@ -658,7 +658,7 @@ fn refuse_lines(lines: &[String], turns: Option<u32>) -> Option<&'static str> {
     }
     if lines.iter().any(|l| {
         l.trim().is_empty()
-            || l.chars().count() > pg_content::gamedata::MAX_DIALOGUE_CHARS
+            || l.chars().count() > crate::gamedata::MAX_DIALOGUE_CHARS
             || l.chars().any(char::is_control)
     }) {
         return Some("lines must be 1 to 140 characters with no control characters");

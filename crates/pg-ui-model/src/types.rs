@@ -3,7 +3,7 @@
 //! an event to a new state and a list of requests (Blueprint §14.1), so every flow can be tested without a
 //! window.
 
-use pg_host::Secret;
+use ob_host::Secret;
 use std::fmt;
 
 /// Keys the model understands. The shell maps real key events onto these.

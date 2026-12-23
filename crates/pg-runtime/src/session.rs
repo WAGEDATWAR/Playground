@@ -106,10 +106,10 @@ mod tests {
     use crate::keyframes::SimFactory;
     use crate::pool::WorkerPool;
     use crate::sim_loop::{LoopConfig, LoopServices};
+    use ob_host::{Clock, FixedClock, MemLog, MemStorage};
     use pg_core::commands::Command;
     use pg_core::map::{MapKind, Tile};
     use pg_core::world::WorldState;
-    use pg_host::{Clock, FixedClock, MemLog, MemStorage};
     use pg_persist::store::{LoadOptions, SlotStore};
     use std::time::Instant;
 

@@ -8,7 +8,7 @@
 use crate::types::AppEffect;
 use crate::types::Text;
 use crate::widget::{Tree, Widget};
-use pg_host::console::{matches_filter, Entry, Severity};
+use ob_host::console::{matches_filter, Entry, Severity};
 use std::collections::VecDeque;
 
 /// Entries the model holds; the oldest are dropped.

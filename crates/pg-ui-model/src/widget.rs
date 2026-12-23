@@ -6,7 +6,7 @@
 //! accessibility layer: a button is a button with a name whether it is drawn or not.
 
 use crate::layout::{Align, DrawerLayout};
-use pg_host::console::Severity;
+use ob_host::console::Severity;
 use std::fmt::Write;
 
 /// A stable identifier such as `menu.continue`. Ids never contain spaces.

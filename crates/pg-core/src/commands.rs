@@ -9,6 +9,7 @@
 use crate::canon::{Canon, CanonError, ToCanon};
 use crate::commitment::CommitState;
 use crate::containment;
+use crate::content::ContentSet;
 use crate::id::EntityId;
 use crate::map::{MapKind, Tile};
 use crate::object::{Location, Parent};
@@ -16,7 +17,6 @@ use crate::pawn::Route;
 use crate::pipeline::Event;
 use crate::reason::ReasonCode;
 use crate::world::WorldState;
-use pg_content::ContentSet;
 
 /// Gameplay commands (UI → core). Grows with the milestones; non-exhaustive on purpose.
 #[derive(Clone, Debug, PartialEq, Eq)]

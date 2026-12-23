@@ -137,7 +137,7 @@ impl Capacities {
 mod tests {
     use super::*;
     use crate::canon::json;
-    use pg_content::gamedata::CAPACITY_IDS;
+    use crate::gamedata::CAPACITY_IDS;
 
     #[test]
     fn the_core_and_the_content_crate_agree_on_the_capacity_names() {

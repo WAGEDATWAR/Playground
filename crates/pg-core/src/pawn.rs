@@ -9,7 +9,7 @@ use crate::read::{ReadError, Reader};
 use crate::reason::ReasonCode;
 use crate::schedule::DaySchedule;
 use crate::social::{Memory, Occupation};
-use pg_content::ActionId;
+use ob_content::ActionId;
 use std::collections::BTreeMap;
 
 /// Where a pawn is.

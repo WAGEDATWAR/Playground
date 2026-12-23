@@ -13,10 +13,11 @@
 //!   pure function of its inputs, the results are identical for any executor and any thread count; the
 //!   core ships a serial executor and `pg-runtime` ships a threaded one.
 
+use crate::content::ContentSet;
 use crate::id::EntityId;
 use crate::map::{Dir4, MapData, MoveCosts, Tile};
 use crate::world::WorldState;
-use pg_content::{ContentSet, TemplateId};
+use ob_content::TemplateId;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 use std::fmt;
@@ -871,7 +872,8 @@ mod tests {
     // ----- destinations -----------------------------------------------------------------
 
     fn content() -> ContentSet {
-        use pg_content::{load_pack, ComponentRegistry, Limits, MemoryPack};
+        use crate::content::load_pack;
+        use ob_content::{ComponentRegistry, Limits, MemoryPack};
         let pack = MemoryPack::new()
             .with("pack.json", r#"{"id":"base","name":"Base","version":"0.1.0"}"#)
             .with(

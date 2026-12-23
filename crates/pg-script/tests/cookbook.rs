@@ -1,8 +1,9 @@
 //! The cookbook packs and the host, end to end: real packs loaded through the pack loader, driven by the
 //! real tick pipeline (Blueprint §18 items 11 and 12, Roadmap 0.9 "one component, system and hook").
 
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits, MemoryPack};
+use ob_content::{ComponentRegistry, DirPack, Limits, MemoryPack};
 use pg_core::commands::Command;
+use pg_core::content::{load_pack, ContentSet};
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::map::Tile;
@@ -18,11 +19,11 @@ fn root(p: &str) -> String {
     format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))
 }
 
-fn base() -> pg_content::LoadedPack {
+fn base() -> pg_core::content::LoadedPack {
     load_pack(&DirPack::new(root("data/base")), &Limits::default()).unwrap()
 }
 
-fn cookbook(name: &str) -> pg_content::LoadedPack {
+fn cookbook(name: &str) -> pg_core::content::LoadedPack {
     load_pack(
         &DirPack::new(root(&format!("packs/cookbook/{name}"))),
         &Limits::default(),
@@ -30,7 +31,7 @@ fn cookbook(name: &str) -> pg_content::LoadedPack {
     .unwrap_or_else(|r| panic!("{name}: {r}"))
 }
 
-fn build_set(packs: Vec<pg_content::LoadedPack>) -> Arc<ContentSet> {
+fn build_set(packs: Vec<pg_core::content::LoadedPack>) -> Arc<ContentSet> {
     Arc::new(
         ContentSet::build(packs, ComponentRegistry::builtin()).unwrap_or_else(|r| panic!("{r}")),
     )
@@ -42,7 +43,7 @@ fn content(names: &[&str]) -> Arc<ContentSet> {
     build_set(packs)
 }
 
-fn inline_pack(manifest_caps: &str, script: &str, id: &str) -> pg_content::LoadedPack {
+fn inline_pack(manifest_caps: &str, script: &str, id: &str) -> pg_core::content::LoadedPack {
     let p = MemoryPack::new()
         .with(
             "pack.json",

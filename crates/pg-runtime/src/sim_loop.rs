@@ -13,13 +13,13 @@ use crate::guard::{guarded, PanicReport};
 use crate::keyframes::{rewind, verify_span, Keyframe, KeyframeRing, ShadowOutcome, SimFactory};
 use crate::pool::{JobHandle, WorkerPool};
 use crate::snapshot::{RenderSnapshot, SnapshotPublisher};
+use ob_host::{Clock, Level, LogSink, Storage};
 use pg_core::canon::ToCanon;
 use pg_core::commands::Command;
 use pg_core::input::{SimInput, StampedInput};
 use pg_core::replay::{ContentRefRecord, ReplayLog, StartState, PROFILE_DEV};
 use pg_core::sim::Sim;
 use pg_core::world::WorldState;
-use pg_host::{Clock, Level, LogSink, Storage};
 use pg_persist::crash::{write_report, CrashInfo};
 use pg_persist::logfile::Bundle;
 use pg_persist::store::{SaveReport, SlotStore};
@@ -34,7 +34,7 @@ pub struct LoopServices {
     /// Makes the small picture saved with each generation (suggestion S-024); `None` saves without one.
     pub thumbnailer: Option<Thumbnailer>,
     /// Where the simulation's events and the loop's own messages go for the developer console.
-    pub console: Option<pg_host::Console>,
+    pub console: Option<ob_host::Console>,
     /// Prepares the lines of conversations someone can hear (milestone 1.5).
     pub dialogue: Option<crate::dialogue::DialogueHook>,
     /// The resident the inspector looks at (set by the controller; `None` inside means nobody).

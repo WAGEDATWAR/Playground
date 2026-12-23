@@ -19,13 +19,13 @@
 //! 8. **Validation:** everything is reachable from the main plaza and nothing overlaps. If any step fails the
 //!    next attempt mixes `attempt + 1` into every stream, up to [`MAX_ATTEMPTS`].
 
+use crate::gamedata::{GameData, WorldgenParams};
 use crate::id::EntityId;
 use crate::map::{MapKind, Tile, FLOOR, GRASS, ROAD, SAND, SIDEWALK, SURFACE_NONE, WATER};
 use crate::population::{apply_population, plan_population, PlacePlan, PlanError, PopulationPlan};
 use crate::rng::{Key, Rng, Seed, Stream};
 use crate::town::{Building, BuildingRole, District, DistrictKind, Town};
 use crate::world::{TonePreset, WorldError, WorldState};
-use pg_content::gamedata::{GameData, WorldgenParams};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap, VecDeque};
 use std::fmt;

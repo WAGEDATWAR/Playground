@@ -1,14 +1,15 @@
 use super::*;
-use pg_ai::client::ClientConfig;
-use pg_ai::provider::allowed_hosts;
-use pg_ai::provider::Provider;
-use pg_ai::settings::KeyManager;
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+use ob_ai::client::ClientConfig;
+use ob_ai::provider::allowed_hosts;
+use ob_ai::provider::Provider;
+use ob_ai::settings::KeyManager;
+use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_host::{AllowListNet, FixedClock, MemLog, MemSecretStore, NetError, ScriptedNet};
 use pg_core::commands::Command;
+use pg_core::content::{load_pack, ContentSet};
 use pg_core::input::SimInput;
 use pg_core::pipeline::Pipeline;
 use pg_core::world::WorldState;
-use pg_host::{AllowListNet, FixedClock, MemLog, MemSecretStore, NetError, ScriptedNet};
 use std::time::Duration;
 
 const KEY: &str = "sk-SENTINEL-0123456789abcdef";
@@ -326,7 +327,7 @@ fn outcomes_are_identical_with_ai_on_off_or_failing_and_only_the_words_differ() 
             }
         } else if mode == "good" {
             net.inner().set_handler(Box::new(|_| {
-                Ok(pg_host::HttpResponse {
+                Ok(ob_host::HttpResponse {
                     status: 200,
                     headers: Vec::new(),
                     body: reply(&[

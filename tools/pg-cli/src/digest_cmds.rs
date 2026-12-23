@@ -12,7 +12,7 @@
 use crate::args::{parse, parse_size, Spec};
 use crate::shared::{load_content, short};
 use crate::sim_cmds::{build_demo, DemoSetup};
-use pg_content::ContentSet;
+use pg_core::content::ContentSet;
 use pg_core::id::EntityId;
 use pg_core::time::{TICKS_PER_DAY, TICKS_PER_GAME_MINUTE};
 use std::collections::BTreeMap;

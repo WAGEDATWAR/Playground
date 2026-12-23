@@ -15,7 +15,7 @@ use crate::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx}
 use crate::rng::{Key, Rng, Stream};
 use crate::schedule::{DutyTemplate, LeisureOption, PlanInputs};
 use crate::world::WorldState;
-use pg_content::ActionId;
+use ob_content::ActionId;
 use std::sync::Arc;
 
 /// Minute cadence (installed in the Needs slot): a seeded random walk on `probe.value`.
