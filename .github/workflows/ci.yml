@@ -92,7 +92,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # A yanked crate is reported but does not fail the run: it is not a vulnerability, and it can happen with no
+      # change here. Advisories, licences and sources still fail. `pg milestone` stays strict on both (D-101).
       - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command-arguments: -W yanked
 
   soak:
     name: 30-day soak (${{ matrix.os }})
