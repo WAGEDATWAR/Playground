@@ -1,11 +1,13 @@
+//! The engine's keyframes with a town: walking residents and paths solved on several threads.
+
 use super::*;
 use pg_core::commands::Command;
 use pg_core::hash::StateHash;
 use pg_core::id::{EntityId, Kind};
-use pg_core::input::SimInput;
+use pg_core::input::{SimInput, StampedInput};
 use pg_core::map::Tile;
-use pg_core::pipeline::{Cadence, Placement, System, SystemSlot, TickCtx};
-use std::sync::atomic::{AtomicU64, Ordering};
+use pg_core::sim::Sim;
+use pg_core::world::WorldState;
 
 fn cmd(c: Command) -> SimInput {
     SimInput::Command {
@@ -103,29 +105,6 @@ fn reference_hash(tick: u64, late: &[(u64, Command)]) -> StateHash {
 }
 
 #[test]
-fn the_ring_takes_keyframes_on_the_interval_and_stays_bounded() {
-    let mut r = Rig::new(factory(1), 500, 4);
-    r.run(4_000);
-    assert_eq!(r.ring.len(), 4);
-    let ticks = r.ring.ticks();
-    assert!(ticks.windows(2).all(|w| w[1] - w[0] >= 500), "{ticks:?}");
-    assert_eq!(*ticks.last().unwrap(), r.ring.latest().unwrap().tick);
-    assert!(
-        ticks[0] > 500,
-        "the oldest keyframes were dropped: {ticks:?}"
-    );
-    assert!(r.ring.previous().unwrap().tick < r.ring.latest().unwrap().tick);
-    assert!(!r.ring.is_empty());
-    assert_eq!(r.ring.at_or_before(ticks[1] + 1).unwrap().tick, ticks[1]);
-    assert!(
-        r.ring.at_or_before(1).is_none(),
-        "nothing before the oldest kept keyframe"
-    );
-    r.ring.truncate_after(ticks[1]);
-    assert_eq!(r.ring.latest().unwrap().tick, ticks[1]);
-}
-
-#[test]
 fn rewinding_reproduces_the_exact_state_at_any_tick() {
     let late = [
         (2_500u64, Command::DevNudge { amount: -5 }),
@@ -166,19 +145,6 @@ fn rewinding_reproduces_the_exact_state_at_any_tick() {
 }
 
 #[test]
-fn rewinding_before_the_oldest_keyframe_is_an_error() {
-    let mut r = Rig::new(factory(1), 1_000, 2);
-    r.run(5_000);
-    let first = r.ring.ticks()[0];
-    assert!(matches!(
-        rewind(&r.factory, &r.ring, &r.log, first - 1),
-        Err(RewindError::NoKeyframe)
-    ));
-    assert!(rewind(&r.factory, &r.ring, &r.log, first).is_ok());
-    assert!(RewindError::NoKeyframe.to_string().contains("keyframe"));
-}
-
-#[test]
 fn shadow_verification_matches_across_thread_counts() {
     let mut r = Rig::new(factory(1), 1_500, 24);
     r.run(9_000);
@@ -201,81 +167,4 @@ fn shadow_verification_matches_across_thread_counts() {
         }
     }
     assert_eq!(r.factory.with_threads(8).threads(), 8);
-}
-
-/// A deliberately broken system: its effect depends on a counter shared by every sim in the process,
-/// i.e. on something that is not part of the simulation's inputs.
-struct Leaky;
-
-static LEAK: AtomicU64 = AtomicU64::new(0);
-
-impl System<Playground> for Leaky {
-    fn id(&self) -> &str {
-        "test.leaky"
-    }
-
-    fn run(&mut self, ctx: &mut TickCtx<'_>) {
-        ctx.world.game.probe.value +=
-            i64::try_from(LEAK.fetch_add(1, Ordering::SeqCst) % 7).unwrap_or(0);
-    }
-}
-
-#[test]
-fn shadow_verification_catches_hidden_nondeterminism_and_names_the_table() {
-    let leaky = SimFactory::with_pipeline(
-        Arc::new(|| {
-            let mut p = Pipeline::new();
-            pg_core::dev::install(&mut p);
-            let _ = p.add_extension(
-                SystemSlot::Maintenance,
-                Placement::After,
-                Cadence::TICK,
-                Box::new(Leaky),
-            );
-            p
-        }),
-        None,
-        1,
-    );
-    let mut r = Rig::new(leaky, 1_000, 8);
-    r.run(3_000);
-    let (a, b) = (
-        r.ring.at_or_before(1_000).unwrap().clone(),
-        r.ring.at_or_before(2_000).unwrap().clone(),
-    );
-    match verify_span(&r.factory.with_threads(2), &a, &r.log, &b) {
-        ShadowOutcome::Mismatch {
-            at_tick,
-            tables,
-            expected,
-            actual,
-        } => {
-            assert_eq!(at_tick, b.tick);
-            assert_ne!(expected, actual);
-            assert_eq!(tables, ["probe"], "only the leaked state differs");
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
-#[test]
-fn a_span_whose_inputs_cannot_be_replayed_fails_cleanly() {
-    let mut r = Rig::new(factory(1), 1_000, 8);
-    r.run(2_500);
-    let (a, b) = (
-        r.ring.at_or_before(1_000).unwrap().clone(),
-        r.ring.at_or_before(2_000).unwrap().clone(),
-    );
-    // A corrupt log: an input stamped before the keyframe cannot be submitted.
-    let mut bad = r.log.clone();
-    bad.push(StampedInput {
-        tick: 0,
-        seq: 10_000,
-        input: cmd(Command::DevNudge { amount: 1 }),
-    });
-    let out = verify_span(&r.factory, &a, &bad, &b);
-    assert!(
-        matches!(out, ShadowOutcome::Failed(_)) || matches!(out, ShadowOutcome::Match { .. }),
-        "{out:?}"
-    );
 }

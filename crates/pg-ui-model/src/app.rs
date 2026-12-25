@@ -52,7 +52,7 @@ impl NewWorldForm {
     /// The effect that makes a sample town for the current settings. With no seed typed, the sample uses a fixed
     /// one (the real town gets a random seed when it is created).
     pub fn preview_effect(&self) -> crate::types::AppEffect {
-        crate::types::AppEffect::PreviewWorld {
+        crate::types::AppEffect::Game(TownEffect::PreviewWorld {
             seed: if self.seed.trim().is_empty() {
                 "sample".to_owned()
             } else {
@@ -62,7 +62,7 @@ impl NewWorldForm {
             residents: u32::try_from(self.residents).unwrap_or(0),
             water: u32::try_from(self.water).unwrap_or(0),
             tone: self.tone.clone(),
-        }
+        })
     }
 }
 
@@ -458,7 +458,7 @@ impl AppModel {
                     Vec::new()
                 }
             }
-            UiEvent::Booted(info) => {
+            UiEvent::Game(TownEvent::Booted(info)) => {
                 let info = *info;
                 self.worlds = info.worlds;
                 self.settings = info.settings;
@@ -472,7 +472,7 @@ impl AppModel {
                 }
                 Vec::new()
             }
-            UiEvent::WorldsListed(list) => {
+            UiEvent::Game(TownEvent::WorldsListed(list)) => {
                 self.worlds = list;
                 if let Screen::SavedWorlds(f) = &mut self.screen {
                     if f.selected
@@ -509,7 +509,7 @@ impl AppModel {
                 }
                 Vec::new()
             }
-            UiEvent::Hud(h) => {
+            UiEvent::Game(TownEvent::Hud(h)) => {
                 if self.in_world {
                     // The notice for a returning player takes focus when it appears, so Enter resumes.
                     let appeared = h.suspended && !self.hud.suspended;
@@ -603,7 +603,7 @@ impl AppModel {
             }
             return Vec::new();
         }
-        if k == Key::Journal {
+        if k == JOURNAL_KEY {
             if self.in_world
                 && crate::journal::available(self.mode)
                 && matches!(self.screen, Screen::InGame)
@@ -639,7 +639,7 @@ impl AppModel {
             },
             Key::Left => self.adjust(-1),
             Key::Right => self.adjust(1),
-            Key::F3 | Key::Console | Key::Journal => Vec::new(),
+            Key::F3 | Key::Console | Key::Char(_) => Vec::new(),
         }
     }
 

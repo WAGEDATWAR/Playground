@@ -182,7 +182,7 @@ fn lint(args: &[String]) -> Result<ExitCode, String> {
                 pg_script::host::ScriptLimits::default(),
             );
             let registry =
-                pg_core::action::ActionRegistry::with_extra(host.actions().iter().cloned())
+                pg_core::action::ActionRegistry::with_extra(host.registrations().iter().cloned())
                     .unwrap_or_else(|_| pg_core::action::ActionRegistry::builtin());
             let extra = pg_core::population::check_occupations(set.game(), &registry);
             if !extra.is_empty() {

@@ -353,7 +353,7 @@ mod tests {
     impl crate::hooks::HookHost<crate::world::Playground> for Listener {
         fn ask(
             &mut self,
-            _p: &'static pg_api::HookPoint,
+            _p: &'static crate::hooks::HookPoint,
             _w: &WorldState,
             _s: EntityId,
         ) -> Vec<i64> {

@@ -1,7 +1,7 @@
 # UI design language
 
 The look of the game's own screens (menus, windows, the HUD). The code is `crates/pg-app/src/theme.rs`; this page
-says why. A change of look is a change to that one file. The widget model (`pg-ui-model`) never names a colour:
+says why. A change of look is a change to that one file. The widget model (`ob-ui-model`) never names a colour:
 it says what a thing is (a button, the main action, a box with a line between its neighbours) and the shell
 decides how it looks.
 

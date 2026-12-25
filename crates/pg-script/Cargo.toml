@@ -6,7 +6,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
-pg-core = { path = "../../crates/pg-core" }
-pg-api = { path = "../../crates/pg-api" }
-mlua = { version = "0.12.2", features = ["luau", "send"] }
-ob-content = { version = "0.0.1", path = "../ob-content" }
+ob-api = { path = "../ob-api" }
+ob-content = { path = "../ob-content" }
+ob-script = { path = "../ob-script" }
+pg-api = { path = "../pg-api" }
+pg-core = { path = "../pg-core" }

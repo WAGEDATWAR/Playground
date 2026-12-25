@@ -217,3 +217,23 @@ pub fn resolved<G: Game, H: HookHost<G> + ?Sized>(
         Some(point.resolve(&answers))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combiners_combine() {
+        assert_eq!(Combiner::Sum.combine(&[1, 2, 3], 0), 6);
+        assert_eq!(Combiner::Min.combine(&[4, 2, 9], 0), 2);
+        assert_eq!(Combiner::Max.combine(&[4, 2, 9], 0), 9);
+        assert_eq!(Combiner::FirstWins.combine(&[7, 8], 0), 7);
+        assert_eq!(Combiner::ProductPermille.combine(&[500, 500], 1000), 250);
+        assert_eq!(Combiner::Sum.combine(&[], 42), 42);
+        assert_eq!(Combiner::Sum.combine(&[i64::MAX, 5], 0), i64::MAX);
+        assert_eq!(
+            Combiner::ProductPermille.combine(&[i64::MAX, i64::MAX], 1000),
+            i64::MAX
+        );
+    }
+}

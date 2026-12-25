@@ -14,7 +14,7 @@ use pg_core::sim::{Sim, TownSim};
 use pg_core::time::{flags_for, DayClock, SlotMinutes, TICKS_PER_DAY};
 use pg_core::world::WorldState;
 use pg_runtime::exec::ScopedThreads;
-use pg_runtime::keyframes::SimFactory;
+use pg_runtime::keyframes::{SimFactory, TownFactory};
 use std::process::ExitCode;
 use std::sync::Arc;
 

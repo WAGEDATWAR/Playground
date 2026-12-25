@@ -1,6 +1,5 @@
 //! Shared fixtures for this crate's tests.
 
-use crate::compat::ContentRefRecord;
 use pg_core::commands::Command;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
@@ -39,18 +38,4 @@ pub fn town_sim() -> Sim {
         .unwrap();
     }
     sim
-}
-
-pub fn world_at(ticks: u64) -> WorldState {
-    let mut sim = town_sim();
-    sim.run_ticks(ticks).unwrap();
-    sim.world().clone()
-}
-
-pub fn refs() -> Vec<ContentRefRecord> {
-    vec![ContentRefRecord {
-        pack_id: "base".into(),
-        version: "0.1.0".into(),
-        hash: "abcdef0123456789".into(),
-    }]
 }

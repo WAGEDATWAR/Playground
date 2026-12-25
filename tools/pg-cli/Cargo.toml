@@ -16,6 +16,7 @@ ob-ai = { path = "../../crates/ob-ai" }
 serde_json = "1.0.151"
 pg-script = { version = "0.0.1", path = "../../crates/pg-script" }
 pg-api = { version = "0.0.1", path = "../../crates/pg-api" }
+ob-api = { path = "../../crates/ob-api" }
 
 [[bin]]
 name = "pg"

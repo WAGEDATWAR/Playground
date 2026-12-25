@@ -225,7 +225,7 @@ impl Game for Playground {
     }
 
     fn hook_points() -> &'static [HookPoint] {
-        pg_api::HOOK_POINTS
+        pg_api::API.hook_points
     }
 }
 

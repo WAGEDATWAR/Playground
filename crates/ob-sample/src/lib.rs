@@ -3,16 +3,17 @@
 //!
 //! It is here for two reasons. It proves the kernel boundary: if this crate ever needs something from a `pg-*`
 //! crate, the boundary is wrong. And it is the shortest answer to "what does a game have to write?": one kind,
-//! two tables, two systems, one command, a calendar and the [`Game`] declaration at the end of this file.
+//! two tables, two systems, one command, a calendar, one question for packs and the [`Game`] declaration at the end of this file.
 #![forbid(unsafe_code)]
 
 use ob_kernel::calendar::{Boundary, Cadence, Calendar};
 use ob_kernel::canon::{Canon, CanonError, ToCanon};
 use ob_kernel::event::Event;
 use ob_kernel::game::{Game, StateModule, StateTable};
+use ob_kernel::hooks::{resolved, Combiner, HookPoint};
 use ob_kernel::id::{EntityId, KindId, KindSet};
 use ob_kernel::input::{GameInput, NoInput};
-use ob_kernel::pipeline::{Idle, System, TickCtx};
+use ob_kernel::pipeline::{EventSystem, Idle, System, TickCtx};
 use ob_kernel::read::{ReadError, Reader};
 use ob_kernel::rng::{Key, Rng, Stream, StreamId, StreamSet};
 use ob_kernel::slot::{Slot, SlotSet};
@@ -33,6 +34,21 @@ pub const TREE: KindId = KindId::new(1, "tree");
 const RAIN: StreamId = StreamId::new("weather.rain");
 const WEATHER: Slot = Slot::new(1, "Weather");
 const GROWTH: Slot = Slot::new(2, "Growth");
+/// Packs hear about the tick last.
+const PACKS: Slot = Slot::new(3, "Packs");
+
+/// Where the game asks packs for a number. With no packs nothing is asked and trees grow as they always did.
+pub const HOOK_POINTS: &[HookPoint] = &[HookPoint {
+    id: "tree.growth",
+    combiner: Combiner::Sum,
+    min: 0,
+    max: 100,
+    default: 20,
+    since: "0.1",
+    summary: "How much a tree grows when it drinks",
+    context: "{ tick: number, tree: Entity }",
+    pair: false,
+}];
 
 /// The game, as the kernel sees it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -93,6 +109,10 @@ impl StateModule for OrchardState {
             trees: read_table(r, "trees", Tree::from_reader, |t| t.id)?,
             water: r.child("water")?.reader().i64()?,
         })
+    }
+
+    fn accepts_components(&self, entity: EntityId) -> bool {
+        self.trees.contains(entity)
     }
 }
 
@@ -187,13 +207,14 @@ impl System<Orchard> for Growth {
     fn run(&mut self, ctx: &mut TickCtx<'_, Orchard>) {
         let ids: Vec<EntityId> = ctx.world.game.trees.iter().map(|(id, _)| id).collect();
         for id in ids {
+            let growth = resolved(ctx.hooks, HOOK_POINTS.first(), &*ctx.world, id).unwrap_or(20);
             let state = &mut ctx.world.game;
             let Some(tree) = state.trees.get_mut(id).filter(|_| state.water > 0) else {
                 continue;
             };
             state.water -= 1;
             if tree.height < FULL_GROWN {
-                tree.height += 20;
+                tree.height += growth;
             } else {
                 tree.fruit = tree.fruit.saturating_add(1);
             }
@@ -293,14 +314,19 @@ impl Game for Orchard {
 
     fn slots() -> &'static SlotSet {
         static SET: OnceLock<SlotSet> = OnceLock::new();
-        SET.get_or_init(|| SlotSet::new([WEATHER, GROWTH]).expect("two different slots"))
+        SET.get_or_init(|| SlotSet::new([WEATHER, GROWTH, PACKS]).expect("three different slots"))
     }
 
     fn system(slot: Slot, _: &()) -> (Cadence, Box<dyn System<Orchard>>) {
         match slot {
             WEATHER => (Cadence::At(DAWN), Box::new(Weather)),
             GROWTH => (Cadence::Every(DRINK), Box::new(Growth)),
+            PACKS => (Cadence::TICK, Box::new(EventSystem(PACKS.name()))),
             other => (Cadence::TICK, Box::new(Idle(other.name()))),
         }
+    }
+
+    fn hook_points() -> &'static [HookPoint] {
+        HOOK_POINTS
     }
 }

@@ -4,7 +4,7 @@
 # because that changes the last bit of a result on CPUs that have the instruction. GCC and Clang fuse by
 # default on aarch64 (Apple silicon, ARM Linux); MSVC does not under /fp:precise. The cc crate reads
 # CXXFLAGS_<target>, so each target gets its explicit setting. The test
-# `floating_point_contraction_is_off` (pg-script) checks the result at runtime on every target in CI, and
+# `floating_point_contraction_is_off` (ob-script) checks the result at runtime on every target in CI, and
 # native code generation is never built (checked by scripts/check_deps.py).
 [env]
 CXXFLAGS_aarch64_apple_darwin = "-ffp-contract=off"

@@ -10,7 +10,7 @@
 //! Regenerate the v4 fixture deliberately with:
 //! `cargo test -p pg-persist regenerate_v4_fixture -- --ignored`
 
-use crate::migrate::Migrations;
+use crate::{PlaygroundSaves, Saves};
 use pg_core::canon::{json, ToCanon};
 use pg_core::sim::TownSim;
 use pg_core::world::WorldState;
@@ -29,7 +29,7 @@ fn the_v3_fixture_still_loads_to_its_recorded_hash() {
     let raw = json::parse(&text).unwrap();
     let schema = raw.get("schema").and_then(|s| s.as_i64()).unwrap();
     assert_eq!(schema, 3, "the fixture is a schema 3 save");
-    let migrated = Migrations::builtin().migrate(raw, 3).unwrap();
+    let migrated = PlaygroundSaves::migrations().migrate(raw, 3).unwrap();
     let world = WorldState::from_canon(&migrated).unwrap();
     assert_eq!(world.state_hash().to_hex(), expected_hash.trim());
     // Writing the migrated world back gives the migrated bytes: the canonical form has not drifted.
@@ -51,7 +51,7 @@ fn the_v4_fixture_loads_directly_to_its_recorded_hash_and_writes_back_identicall
         std::fs::read_to_string(dir().join("world-v4.hash")).expect("world-v4.hash");
     let raw = json::parse(&text).unwrap();
     assert_eq!(raw.get("schema").and_then(|s| s.as_i64()), Some(4));
-    let migrated = Migrations::builtin().migrate(raw, 4).unwrap();
+    let migrated = PlaygroundSaves::migrations().migrate(raw, 4).unwrap();
     let world = WorldState::from_canon(&migrated).unwrap();
     assert_eq!(world.state_hash().to_hex(), expected_hash.trim());
     assert_eq!(world.to_canon().to_canonical_string(), text.trim_end());

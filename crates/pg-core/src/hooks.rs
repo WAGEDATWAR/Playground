@@ -10,17 +10,17 @@ pub use ob_kernel::hooks::{
 
 /// `need.decay_modifier`: permille scaling how fast needs fall.
 pub fn need_decay() -> Option<&'static HookPoint> {
-    pg_api::hook_point("need.decay_modifier")
+    pg_api::API.hook_point("need.decay_modifier")
 }
 
 /// `mood.comfort_shift`: points added to the need levels the mood rules read.
 pub fn mood_comfort() -> Option<&'static HookPoint> {
-    pg_api::hook_point("mood.comfort_shift")
+    pg_api::API.hook_point("mood.comfort_shift")
 }
 
 /// `conversation.chance_modifier`: permille scaling the chance a pair starts talking.
 pub fn conversation_chance() -> Option<&'static HookPoint> {
-    pg_api::hook_point("conversation.chance_modifier")
+    pg_api::API.hook_point("conversation.chance_modifier")
 }
 
 /// Combines the packs' answers with the point's combiner and clamps them to the engine's range.
@@ -30,28 +30,28 @@ pub fn resolve(point: &HookPoint, answers: &[i64]) -> i64 {
 
 /// `schedule.leisure_weight`: permille scaling the appetite for planned leisure over open time.
 pub fn leisure_weight() -> Option<&'static HookPoint> {
-    pg_api::hook_point("schedule.leisure_weight")
+    pg_api::API.hook_point("schedule.leisure_weight")
 }
 
 /// `movement.speed_modifier`: permille of normal walking speed.
 pub fn movement_speed() -> Option<&'static HookPoint> {
-    pg_api::hook_point("movement.speed_modifier")
+    pg_api::API.hook_point("movement.speed_modifier")
 }
 
 /// `memory.importance_modifier`: permille scaling a new memory's importance.
 pub fn memory_importance() -> Option<&'static HookPoint> {
-    pg_api::hook_point("memory.importance_modifier")
+    pg_api::API.hook_point("memory.importance_modifier")
 }
 
 /// `commitment.accept_modifier`: affinity points added to the invitee's regard for the proposer when deciding
 /// whether they are on bad terms.
 pub fn accept_modifier() -> Option<&'static HookPoint> {
-    pg_api::hook_point("commitment.accept_modifier")
+    pg_api::API.hook_point("commitment.accept_modifier")
 }
 
 /// `relationship.delta_modifier`: permille scaling a conversation's change to a relationship.
 pub fn relationship_delta() -> Option<&'static HookPoint> {
-    pg_api::hook_point("relationship.delta_modifier")
+    pg_api::API.hook_point("relationship.delta_modifier")
 }
 
 /// The number of ticks a step takes when a pawn walks at `permille` of normal speed (never below one).

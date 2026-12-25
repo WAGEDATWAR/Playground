@@ -117,7 +117,7 @@ pub struct TimeFlags {
 }
 
 impl Calendar<Playground> for TimeFlags {
-    /// The names are what packs write as a system's `cadence` (`pg_api::CADENCES`).
+    /// The names are what packs write as a system's `cadence`, so they never change.
     const BOUNDARIES: &'static [Boundary] = &[MINUTE, SLOT, DAY];
     /// Replay logs hold one state hash a day.
     const CHECKPOINT: Boundary = DAY;
@@ -208,16 +208,16 @@ mod tests {
         }
     }
 
-    /// Packs write the names, so the API table and the calendar must agree.
+    /// Packs write the names, so they are pinned.
     #[test]
     fn packs_can_name_every_cadence() {
         use ob_kernel::calendar::Cadence;
         let mut ours = vec!["tick"];
         ours.extend(TimeFlags::BOUNDARIES.iter().map(|b| b.name()));
-        assert_eq!(ours, pg_api::CADENCES);
-        for name in pg_api::CADENCES {
+        assert_eq!(ours, ["tick", "minute", "slot", "day"]);
+        for name in ours {
             let cadence = Cadence::named::<Playground>(name).unwrap();
-            assert_eq!(cadence.to_string(), *name);
+            assert_eq!(cadence.to_string(), name);
         }
     }
 

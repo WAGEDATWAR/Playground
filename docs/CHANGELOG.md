@@ -5,6 +5,11 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-25
+- Oberon X7 (D-108, Blueprint v3.32): saves, scripts, the simulation loop and the building blocks of the screens now belong to the engine. New crates `ob-api`, `ob-script`, `ob-persist`, `ob-runtime` and `ob-ui-model`; the `pg-` crates of the same names keep what only Playground has. No engine crate depends on the game any more. No behaviour, save, log format, pack or hash changed, and no measurable cost.
+- `ob-sample` asks packs one question (how much a tree grows), and the engine's script, save and loop tests run on it.
+- API reference: Playground's own functions and types are listed after the engine's. Script errors about numbers and random draws name the `eng.*` functions.
+- `pg schema check` names the right file to add a migration to.
+- Docs: DF-095 (a version for a game's own script area) and DF-096 (settings, mods, thumbnails and generic screens for a second game) added; DF-092 (Playground names inside engine crates) moved to X8. The Blueprint now says keyframes are three simulated hours apart, as they always were.
 - Oberon X6 (D-107, Blueprint v3.31): the engine no longer knows about minutes, schedule slots or days. It counts ticks, and a game supplies a calendar with named boundaries; a system runs every so many ticks or on one of those boundaries. Playground's calendar is unchanged and lives in `pg-core`. No behaviour, save, log format or hash changed, and no measurable cost.
 - `ob-sample` now has days and seasons of different lengths, and its trees drink four times a day.
 - A system that waits for a boundary the game does not have is refused when it is registered, instead of silently never running.

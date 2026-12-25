@@ -2,7 +2,7 @@
 
 Working plan for building Playground in Rust. The three documents in `docs/reference/` are the **binding specification**:
 
-- `architecture-blueprint-v3.31.md` — how (crates, determinism, scripting, persistence)
+- `architecture-blueprint-v3.32.md` — how (crates, determinism, scripting, persistence)
 - `design-document-v3.4.md` — what and why (pillars, scope, modding boundaries)
 - `roadmap-v4.9.md` — when (stages, gates, decisions to confirm)
 
@@ -171,5 +171,5 @@ Each later phase follows Roadmap §7 stage items. Per stage I will produce a det
 - Workspace layout, crate roles and the dependency rule are in Blueprint §1–2. `scripts/check_deps.py` enforces them.
 - Lint policy for `pg-core`: `forbid(unsafe_code)`, deny float arithmetic, `unwrap`/`expect`/indexing, disallowed collections and clocks (see `crates/pg-core/clippy.toml`).
 - Dev-mode features are developer-only, logged as `SimInput`s when they mutate state, and never compiled into paths that affect release determinism.
-- Every new `pg` API function is defined in `pg-api` first (Blueprint §23.1); no hand-written second surface.
+- Every new `pg` API function is defined in `ob-api` or `pg-api` first (Blueprint §23.1); no hand-written second surface.
 - Every new RNG stream name is registered (S-005, from 0.5).

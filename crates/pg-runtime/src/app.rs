@@ -8,12 +8,12 @@
 //! traits, so a full session (create, play, save, quit, relaunch, continue) is tested without a window.
 
 use crate::control::{RunEvent, RunState, Speed};
-use crate::keyframes::SimFactory;
+use crate::keyframes::{SimFactory, TownFactory};
 use crate::pool::WorkerPool;
 use crate::profile::Profiler;
 use crate::session::Session;
 use crate::settings::{device_registry, DeviceFile};
-use crate::sim_loop::{Control, LoopConfig, LoopEvent, LoopServices, SimLoop};
+use crate::sim_loop::{Control, LoopConfig, LoopEvent, LoopServices, SimLoop, TownLoop};
 use crate::snapshot::RenderSnapshot;
 use crate::thumbnail::thumbnail_png;
 use ob_ai::client::{AiClient, ClientConfig};
@@ -280,13 +280,13 @@ impl AppController {
         self.values = values;
         self.sync_console();
         let warnings: Vec<String> = report.issues().iter().map(|i| i.message.clone()).collect();
-        UiEvent::Booted(Box::new(BootInfo {
+        UiEvent::Game(TownEvent::Booted(Box::new(BootInfo {
             worlds: self.list_worlds(),
             settings: self.setting_items(),
             ai: self.ai_state(),
             crash_bundle: self.pending_crash_bundle(),
             settings_warnings: warnings,
-        }))
+        })))
     }
 
     fn pending_crash_bundle(&self) -> Option<String> {
@@ -389,8 +389,8 @@ impl AppController {
                         let g = m.current();
                         WorldEntry {
                             name: m.name.clone(),
-                            day: g.map_or(0, |g| g.day),
-                            population: m.summary.as_ref().map_or(0, |s| s.population),
+                            day: g.map_or(0, |g| g.period),
+                            population: m.summary.as_ref().map_or(0, |s| s.count("population")),
                             play_ticks: g.map_or(0, |g| g.play_ticks),
                             saved: g.map_or_else(String::new, |g| g.saved_iso.clone()),
                             packs: m.content_refs.iter().map(|r| r.pack_id.clone()).collect(),
@@ -553,7 +553,7 @@ impl AppController {
             }
         }
         let report = sim.step().map_err(|e| e.to_string())?;
-        crate::console::push_events(&self.console, &report.events);
+        ob_runtime::console::push_events(&self.console, pg_core::events::catalog(), &report.events);
         if let Some(e) = report.events.iter().find(|e| e.kind == "input_rejected") {
             let why = e
                 .detail
@@ -615,12 +615,10 @@ impl AppController {
             pool: Arc::clone(&self.pool),
             thumbnailer: Some(Arc::new(thumbnail_png)),
             console: Some(self.console.clone()),
-            dialogue: Some(self.dialogue.clone()),
-            focus: Some(Arc::clone(&self.focus)),
         };
+        let game = TownLoop::new(self.dialogue.clone(), Arc::clone(&self.focus));
         self.console.info("app", &format!("world '{name}' opened"));
-        let mut cfg = LoopConfig::new(id);
-        cfg.app_version = self.svc.app_version.clone();
+        let mut cfg = LoopConfig::new(id, &self.svc.app_version);
         cfg.content_refs = refs_of(&self.content);
         cfg.shadow_threads = self.shadow_threads;
         self.shadow_ok = 0;
@@ -630,7 +628,7 @@ impl AppController {
             .int("time.autosave_minutes")
             .and_then(|m| u64::try_from(m).ok())
             .unwrap_or(5);
-        let lp = SimLoop::new(self.factory(), world, services, cfg);
+        let lp = SimLoop::new(self.factory(), world, services, game, cfg);
         self.world = Some(ActiveWorld {
             id: id.to_owned(),
             name: name.clone(),
@@ -687,14 +685,16 @@ impl AppController {
 
     fn perform_inner(&mut self, effect: AppEffect) -> Vec<UiEvent> {
         match effect {
-            AppEffect::ListWorlds => vec![UiEvent::WorldsListed(self.list_worlds())],
-            AppEffect::PreviewWorld {
+            AppEffect::ListWorlds => {
+                vec![UiEvent::Game(TownEvent::WorldsListed(self.list_worlds()))]
+            }
+            AppEffect::Game(TownEffect::PreviewWorld {
                 seed,
                 size,
                 residents,
                 water,
                 tone,
-            } => {
+            }) => {
                 self.start_preview(seed, size, residents, water, tone);
                 Vec::new()
             }
@@ -708,14 +708,14 @@ impl AppController {
                 }
                 vec![UiEvent::SeedSuggested(format!("{:08x}", h >> 32))]
             }
-            AppEffect::CreateWorld {
+            AppEffect::Game(TownEffect::CreateWorld {
                 name,
                 seed,
                 size,
                 residents,
                 water,
                 tone,
-            } => match self.create_world(&name, &seed, size, residents, water, &tone) {
+            }) => match self.create_world(&name, &seed, size, residents, water, &tone) {
                 Ok((id, world)) => vec![self.open(&id, world)],
                 Err(e) => vec![UiEvent::Failed(e)],
             },
@@ -728,7 +728,7 @@ impl AppController {
                 Err(e) => vec![UiEvent::Failed(e)],
             },
             AppEffect::DeleteWorld(id) => match self.store().delete_world(&id) {
-                Ok(_) => vec![UiEvent::WorldsListed(self.list_worlds())],
+                Ok(_) => vec![UiEvent::Game(TownEvent::WorldsListed(self.list_worlds()))],
                 Err(e) => vec![UiEvent::Failed(format!(
                     "The world could not be deleted: {e}"
                 ))],
@@ -1411,7 +1411,7 @@ impl AppController {
                 }
             };
             let mut out = self.import_bytes(&label, &bytes, None);
-            out.push(UiEvent::WorldsListed(self.list_worlds()));
+            out.push(UiEvent::Game(TownEvent::WorldsListed(self.list_worlds())));
             return out;
         }
         let files: Vec<String> = self
@@ -1440,7 +1440,7 @@ impl AppController {
             };
             out.extend(self.import_bytes(&file, &bytes, Some(&file)));
         }
-        out.push(UiEvent::WorldsListed(self.list_worlds()));
+        out.push(UiEvent::Game(TownEvent::WorldsListed(self.list_worlds())));
         out
     }
 
@@ -1569,7 +1569,7 @@ impl AppController {
         if let Some(h) = self.hud() {
             if self.last_hud.as_ref() != Some(&h) {
                 self.last_hud = Some(h.clone());
-                out.push(UiEvent::Hud(h));
+                out.push(UiEvent::Game(TownEvent::Hud(h)));
             }
         }
         out
@@ -1615,7 +1615,7 @@ impl AppController {
         let mut d = OverlayData::default();
         if let Some(s) = self.snapshot() {
             d.tick = s.tick;
-            d.day = s.day;
+            d.date = vec![("day", s.day.to_string())];
             d.hash = if s.keyframe_hash.is_empty() {
                 s.day_hash.clone()
             } else {

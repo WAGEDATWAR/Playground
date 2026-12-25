@@ -142,7 +142,7 @@ pub fn schema_cmd(args: &[String]) -> Result<ExitCode, String> {
                 println!("  - {l}");
             }
             println!(
-                "A save written before this change will not match. Bump SCHEMA_VERSION and add a migration (pg-persist/migrate.rs), or, while schema {SCHEMA_VERSION} is still in development and unshipped, run `pg schema update` and regenerate the v4 fixture (`pg pins update`)."
+                "A save written before this change will not match. Bump SCHEMA_VERSION and add a migration (pg-persist/src/migrations.rs), or, while schema {SCHEMA_VERSION} is still in development and unshipped, run `pg schema update` and regenerate the v4 fixture (`pg pins update`)."
             );
             Ok(ExitCode::FAILURE)
         }

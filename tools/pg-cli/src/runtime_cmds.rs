@@ -11,11 +11,11 @@ use pg_core::sim::{Sim, TownSim};
 use pg_core::world::WorldState;
 use pg_persist::store::{LoadError, LoadOptions, SlotStore};
 use pg_runtime::control::{RunEvent, RunState, Speed};
-use pg_runtime::keyframes::SimFactory;
+use pg_runtime::keyframes::{SimFactory, TownFactory};
 use pg_runtime::pool::WorkerPool;
 use pg_runtime::profile::Profiler;
 use pg_runtime::session::Session;
-use pg_runtime::sim_loop::{Control, LoopConfig, LoopEvent, LoopServices, SimLoop};
+use pg_runtime::sim_loop::{Control, LoopConfig, LoopEvent, LoopServices, SimLoop, TownLoop};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -248,15 +248,13 @@ pub fn run_cmd(args: &[String]) -> Result<ExitCode, String> {
         pool: Arc::new(WorkerPool::new(2)),
         thumbnailer: None,
         console: None,
-        dialogue: None,
-        focus: None,
     };
-    let mut cfg = LoopConfig::new(world_id);
+    let mut cfg = LoopConfig::new(world_id, env!("CARGO_PKG_VERSION"));
     cfg.shadow_threads = p.parse::<usize>("shadow")?;
     cfg.autosave_minutes = p.parse::<u64>("autosave-minutes")?.unwrap_or(5);
     cfg.keyframe_interval_ticks = 600;
     let session = Session::start(
-        SimLoop::new(factory, world, services, cfg),
+        SimLoop::new(factory, world, services, TownLoop::default(), cfg),
         Duration::from_millis(4),
     );
     session.send(Control::Run(RunEvent::Resume(speed)));
