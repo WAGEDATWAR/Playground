@@ -2,7 +2,7 @@
 
 Working plan for building Playground in Rust. The three documents in `docs/reference/` are the **binding specification**:
 
-- `architecture-blueprint-v3.29.md` — how (crates, determinism, scripting, persistence)
+- `architecture-blueprint-v3.30.md` — how (crates, determinism, scripting, persistence)
 - `design-document-v3.4.md` — what and why (pillars, scope, modding boundaries)
 - `roadmap-v4.9.md` — when (stages, gates, decisions to confirm)
 
@@ -114,7 +114,7 @@ Started 2026-10-29. Each step is small, tested and committed on its own; the gat
 
 ## Phase 2 — Scheduler and social autonomy (Roadmap Stage 2)
 
-**Status: plan accepted 2026-10-29 as proposed (order, one re-pin per milestone, checkpoints at 2.4 and 2.8, retargets of DF-012/014/019). 2.0 to 2.8 done (2.6: D-096, 2.7: D-098, 2.8: D-099, no re-pin needed). Gate report: `docs/gates/stage-2.md`. Then Oberon X3 (D-103) and X4 (D-105); next: Oberon X5.**
+**Status: plan accepted 2026-10-29 as proposed (order, one re-pin per milestone, checkpoints at 2.4 and 2.8, retargets of DF-012/014/019). 2.0 to 2.8 done (2.6: D-096, 2.7: D-098, 2.8: D-099, no re-pin needed). Gate report: `docs/gates/stage-2.md`. Then Oberon X3 (D-103), X4 (D-105) and X5 (D-106), which ends at a checkpoint for you; next: Oberon X6.**
 
 Goal (Roadmap "Done when"): repeat runs from the same seed and inputs produce the same valid schedules; accepted plans reserve both residents; conflict outcomes are explainable; a sample pack adds an action and a system that run deterministically under replay.
 

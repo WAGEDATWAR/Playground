@@ -5,6 +5,10 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-25
+- Oberon X5 (D-106, Blueprint v3.30): the tick, commands and replay now belong to the engine. `ob-kernel` runs the systems, the input queue, replay (with diff and bisect) and the shadow check for any game; Playground declares its commands, system slots, services, event kinds and sentences. The event catalog moved to `ob-content`. No behaviour, save, log format or hash changed, and no measurable cost. DF-076 closed.
+- New crate `ob-sample`: a small orchard game that uses only engine crates (`cargo run -p ob-sample -- <seed>`). New crate `ob-conformance`: nine checks on determinism, saves and replay that both games pass.
+- Fixed: `pg replay --bisect` on two trimmed logs could report a later tick than the one where they first differ.
+- The error for a file that is not a replay log now says "not a playground-replay log".
 - Oberon X4 (D-105, Blueprint v3.29): the world now belongs to the engine. `ob-kernel` has `World<G>`, and a game plugs in its own tables, schema version, hash domain and random streams by implementing two traits. Playground's settings and tables are under `world.game`; `WorldState` is an alias of `World<Playground>`. The clock, the pack component store and the hook mechanism moved to the kernel too. No behaviour, save, format or hash changed, and no measurable cost. DF-074 and DF-075 closed, DF-076 narrowed.
 - Release builds now stop on an integer overflow in our own code instead of silently wrapping to a wrong number (D-104, Blueprint v3.28, DF-086 closed). During a tick the crash guard catches it, as it does any other bug. `scripts/check_deps.py` fails if the setting is turned off; it now needs Python 3.11 or newer. No hash, save or format changed, and no measurable cost.
 - Docs: DF-093 added (separate debug symbols, the other half of DF-086).

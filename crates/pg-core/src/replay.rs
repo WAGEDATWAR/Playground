@@ -300,6 +300,21 @@ mod tests {
     }
 
     #[test]
+    fn bisect_counts_ticks_from_the_start_of_a_trimmed_log() {
+        // The last day both logs agree on ends at tick 28_800; the logs start at 5_000. The difference is
+        // less than one start offset after it, so mixing the two scales would run past it.
+        let make = |last: i32| {
+            let mut sim = Sim::with_dev_systems(WorldState::new("Town", "bisect"));
+            sim.submit(30_000, cmd(Command::DevNudge { amount: last }))
+                .unwrap();
+            sim.run_ticks(3 * TICKS_PER_DAY).unwrap();
+            ReplayLog::record(&sim).trim(5_000, None).unwrap()
+        };
+        let r = bisect(&make(10), &make(11), None).unwrap();
+        assert_eq!(r.first_diff_tick, Some(30_000));
+    }
+
+    #[test]
     fn bisect_of_identical_logs_finds_nothing() {
         let a = recorded(2);
         let r = bisect(&a, &a.clone(), None).unwrap();
