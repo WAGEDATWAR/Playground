@@ -3,12 +3,14 @@
 
 Fails if a workspace crate depends on a workspace crate outside its allowed set, if anything
 depends on pg-app, if an Oberon crate (ob-*) depends on a Playground crate (pg-*), or if a forbidden
-external crate appears in a crate that must not use it.
+external crate appears in a crate that must not use it. Also checks that release builds keep integer
+overflow checks on for every workspace crate (Blueprint §5.2, D-104).
 Run from the repository root:  python scripts/check_deps.py
 """
 import json
 import subprocess
 import sys
+import tomllib
 
 ALLOWED = {
     "ob-host": set(),
@@ -49,6 +51,18 @@ RESTRICTED = {
 }
 
 
+def overflow_check_errors(manifest: dict, names: set) -> list:
+    """Release builds must stop on an integer overflow in our own crates, not wrap (Blueprint §5.2)."""
+    release = manifest.get("profile", {}).get("release", {})
+    errors = []
+    if release.get("overflow-checks") is not True:
+        errors.append("Cargo.toml: [profile.release] must set overflow-checks = true")
+    for name, override in release.get("package", {}).items():
+        if name.split("@")[0] in names and override.get("overflow-checks") is False:
+            errors.append(f"Cargo.toml: overflow-checks must stay on in release builds for {name}")
+    return errors
+
+
 def main() -> int:
     meta = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--format-version", "1", "--no-deps"], text=True))
@@ -81,6 +95,9 @@ def main() -> int:
     for name in ALLOWED:
         if name not in names:
             errors.append(f"{name}: listed in ALLOWED but missing from the workspace")
+
+    with open("Cargo.toml", "rb") as f:
+        errors += overflow_check_errors(tomllib.load(f), names)
 
     # The Luau binding must be built without native code generation or other numeric-risk features
     # (Blueprint §23.4; spike question 2).
