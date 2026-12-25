@@ -1,6 +1,6 @@
-# Oberon — engine vs game register (X0, updated for X1 to X5)
+# Oberon — engine vs game register (X0, updated for X1 to X7)
 
-**Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. X1 and X2 have moved `ob-canon` and `ob-kernel` (D-093, D-094), X3 the clean services (D-103), X4 the world (D-105) and X5 the tick, commands and replay (D-106); the remaining steps are in `docs/oberon/ROADMAP.md`.
+**Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. X1 and X2 have moved `ob-canon` and `ob-kernel` (D-093, D-094), X3 the clean services (D-103), X4 the world (D-105), X5 the tick, commands and replay (D-106), X6 the calendar (D-107) and X7 the services (D-108); the last step is in `docs/oberon/ROADMAP.md`.
 
 **What this is.** The authoritative boundary between **Oberon** (the engine) and the **games** built on it (Playground, Combat Engine, later others), written the way Chimera writes `ENGINE-VS-GAME.md` and used the same way: every module gets one verdict and a destination, and no code moves until its row is agreed. Chimera's documents are the *reference*; this register is built from Playground's actual architecture and from what Combat Engine proved by forking it.
 
@@ -172,13 +172,13 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 |---|---:|---|---|---|
 | `pg-canon` | 1,015 | KERNEL | `ob-canon` | |
 | `pg-host` / `pg-host-os` | 1,736 / 526 | SERVICE | `ob-host`, `ob-host-os` | **done (X3)**: storage, secrets, net, clock, dialogs, redaction |
-| `pg-api` | 736 | SERVICE | `ob-api` | `eng.*` areas generated here; `pg.*` stays a Playground namespace (ED-008) |
+| `pg-api` | 736 | SERVICE | `ob-api` | **done (X7)**: `eng.*` areas are here; `pg.*` stays a Playground namespace (ED-008) |
 | `pg-content` | 8,856 | SERVICE + GAME | `ob-content` (schema, packs, validator, settings, strings, diff, report, template, tree, manifest) and `playground` content (`gamedata.rs`, 2,563) | **done (X3)**: split per S8; the game tables are in `pg-core` for now |
-| `pg-script` | 3,954 | SERVICE | `ob-script` | the only crate that imports the Luau binding |
-| `pg-persist` | 4,797 | SERVICE | `ob-persist` | driven by registered schema versions after X3 |
+| `pg-script` | 3,954 | SERVICE | `ob-script` | **done (X7)**, generic over `ScriptBinding`: the only crate that imports the Luau binding; Playground's binding stays in `pg-script` |
+| `pg-persist` | 4,797 | SERVICE | `ob-persist` | **done (X7)**, generic over `Saves`; migrations, fixtures and scenarios stay in `pg-persist` |
 | `pg-ai` | 3,892 | SERVICE | `ob-ai` | **done (X3)**, prompt text still Playground's (DF-092): provider abstraction and facts guard; both games treat the LLM as narrator only |
-| `pg-runtime` | 9,206 | SHELL | `ob-runtime` | loop, run states, autosave, worker pool; gains budgets/LOD from CE at X7 |
-| `pg-ui-model` | 7,322 | SHELL | `ob-ui-model` | extracted in X8 |
+| `pg-runtime` | 9,206 | SHELL | `ob-runtime` + `pg-runtime` | **done (X7)**: loop, run states, autosave, keyframes, rewind, shadow check, worker pool, guard and profiler, generic over `LoopGame`; the app controller, dialogue, inspector data, settings, mods, thumbnails and tool registry stay. Budgets and detail levels are DF-094 |
+| `pg-ui-model` | 7,322 | SHELL | `ob-ui-model` + `pg-ui-model` | **done (X7)**: widgets, layout, overlay, console and the shared events and effects; screens, inspector, journal and palette stay |
 | `pg-render`, `pg-app` | 1,916 / 3,389 | SHELL | stay in games for now, shared in X8 | renderer is a game choice (ED-010) |
 | `pg-worldgen` | 1 (stub) | — | folds into `ob-gen` | |
 | `pg-cli` (tools) | — | KERNEL tooling + GAME | `ob` CLI with game plug-in subcommands | Q7: one CLI. Generic: `check`, `pins`, `bench`, `digest`, `pack`, `schema`, `strings`, `content`, `milestone`; Playground-only: `residents`, `sched`, `worldgen`, `map` |
@@ -190,7 +190,7 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 |---|---:|---|---|
 | `ce-fx` fixed point and geometry | 797 | `ob-kernel::fx` | step X5; also gives Playground a way to model fractions |
 | Simulation LOD: tiers, cadence counters, budgets, neutrality golden (`docs/SIMULATION-LOD.md`) | design + `profile.rs` 219 | `ob-kernel` / `ob-runtime` | unscheduled (DF-094); Playground benefits at 200+ pawns |
-| `SystemProbe` profiler (derived-only) | in `profile.rs` | `ob-runtime` | X7 |
+| `SystemProbe` profiler (derived-only) | in `profile.rs` | `ob-runtime` | Playground's own is there since X7 |
 | Belief isolation, comms, `timeline`, bisect-friendly records | `belief` 385, `comms` 252, `timeline` 421 | `ob-mind` / `ob-journal` | when Playground adopts them |
 | `spatial` + `nav` + `motion` | 775 + 458 + 509 | `ob-space-continuous` | after the trait split; stays optional |
 | Keep/adapt/replace/retire template (`FOUNDATION-ABSORPTION.md`) | doc | reused for the X6 re-base | — |

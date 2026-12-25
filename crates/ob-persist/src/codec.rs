@@ -44,7 +44,7 @@ pub struct FileKind {
 
 pub const HEADER_LEN: usize = 52;
 
-/// Default cap on a decompressed save (256 MiB): far above a real town, far below memory trouble.
+/// Default cap on a decompressed save (256 MiB): far above a real world, far below memory trouble.
 pub const DEFAULT_MAX_UNCOMPRESSED: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

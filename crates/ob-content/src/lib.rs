@@ -1,7 +1,7 @@
 //! Content: templates, schemas, the component registry, packs and the resolved content set.
 //! Blueprint §4.2–4.3, §13.6, §17, §23.3.
 //!
-//! Everything here is data. Nothing executes code; pack scripts are loaded by `pg-script` (milestone
+//! Everything here is data. Nothing executes code; pack scripts are loaded by `ob-script` (milestone
 //! 0.9). What a pack's `data/game/` tables mean belongs to the game, which supplies them as a type
 //! ([`GameTables`]).
 #![forbid(unsafe_code)]

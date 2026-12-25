@@ -142,10 +142,14 @@ If you change something and a replay no longer matches, `pg replay --diff a.json
 | `crates/ob-kernel` | The world, the tick, calendars, commands, replay, hashing, ids, tables, RNG, numerics, reader, test vectors (Oberon kernel; D-092) |
 | `crates/ob-sample` | A small game that uses only the engine: `cargo run -p ob-sample -- <seed>` (Oberon) |
 | `crates/ob-conformance` | The checks every game on the engine must pass, as a library for tests (Oberon) |
-| `crates/pg-script`, `crates/pg-api` | The Luau script host and the script API it offers |
-| `crates/pg-persist` | Saves, exports, bug bundles, scenarios |
-| `crates/pg-runtime` | The simulation thread, autosave, keyframes, shadow verification and the app controller |
-| `crates/pg-ui-model`, `crates/pg-render`, `crates/pg-app` | Screens as data, the renderer, the game window |
+| `crates/ob-script`, `crates/ob-api` | The Luau script host and the engine's part of the script API (Oberon) |
+| `crates/ob-persist` | Saves, exports, crash reports and bug bundles (Oberon) |
+| `crates/ob-runtime` | The simulation thread, autosave, keyframes, rewind and shadow verification (Oberon) |
+| `crates/ob-ui-model` | Widgets, the developer overlay and the developer console, as data (Oberon) |
+| `crates/pg-script`, `crates/pg-api` | What only Playground offers to scripts |
+| `crates/pg-persist` | Playground's save files and their migrations, and scenarios |
+| `crates/pg-runtime` | The app controller, conversation lines, settings, mods and what the window is shown of a town |
+| `crates/pg-ui-model`, `crates/pg-render`, `crates/pg-app` | Playground's screens as data, the renderer, the game window |
 | `tools/pg-cli` | The `pg` developer tool |
 | `data/base` | The base game's own content pack |
 | `packs/cookbook/` | Sample packs, each with a golden in `packs/golden/` |

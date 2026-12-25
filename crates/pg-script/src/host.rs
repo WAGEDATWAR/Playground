@@ -29,14 +29,3 @@ pub fn attach(
 ) -> Result<(Arc<Mutex<ScriptHost>>, HostHooks), String> {
     engine::attach(packs, seed, limits, pipeline)
 }
-
-/// [`ob_script::host::attach_with_meter`] for Playground.
-pub fn attach_with_meter(
-    packs: &[ScriptPackInput],
-    seed: u64,
-    limits: ScriptLimits,
-    meter: Option<Arc<ScriptMeter>>,
-    pipeline: &mut Pipeline,
-) -> Result<(Arc<Mutex<ScriptHost>>, HostHooks), String> {
-    engine::attach_with_meter(packs, seed, limits, meter, pipeline)
-}
