@@ -45,6 +45,9 @@ jobs:
       - run: python scripts/test_retry_unstarted.py
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # The engine must build, pass its tests and run its tool in a copy of the tree without the game (Oberon X8).
+      - run: python scripts/check_engine_alone.py
+        if: runner.os == 'Linux'
       # Determinism: the pinned vectors must come out identical on every OS (Blueprint §18.3).
       - run: cargo run -q -p pg-cli -- selftest
       # The shipped base content pack must load, validate and resolve on every OS.

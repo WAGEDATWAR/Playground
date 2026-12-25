@@ -1,4 +1,4 @@
-//! Oberon kernel: the deterministic base every game builds on (Blueprint §2.1).
+//! Oberon kernel: the deterministic base every game builds on (`docs/oberon/ARCHITECTURE.md`).
 //!
 //! A game implements [`game::Game`] once and gets a [`world::World`] that saves, restores and hashes its tables,
 //! a [`sim::Sim`] that steps it, a logged input queue, and replay with tools to find where two runs part. The

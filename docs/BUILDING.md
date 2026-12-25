@@ -38,7 +38,7 @@ Go back to the latest work with `git checkout main`.
 cargo test --workspace
 ```
 
-The first run compiles everything (a few minutes); later runs are fast. You should see `test result: ok.` lines and no `FAILED`. As of 2026-12-25 that is 997 tests. `cargo run -p pg-cli -- check` runs every developer check in one go. To run only one crate or a few tests:
+The first run compiles everything (a few minutes); later runs are fast. You should see `test result: ok.` lines and no `FAILED`. As of 2026-12-25 that is 1,083 tests. `cargo run -p pg-cli -- check` runs every developer check in one go. To run only one crate or a few tests:
 
 ```bash
 cargo test -p pg-game                  # just the simulation core
@@ -53,6 +53,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 python scripts/check_deps.py           # which crate may depend on which; release overflow checks stay on
 python scripts/check_deferrals.py      # docs/DEFERRALS.md and the DEFERRED markers in the code agree
+python scripts/check_engine_alone.py   # the engine builds and passes its tests without the game (a minute or two)
 cargo deny check                       # optional (needs cargo-deny)
 ```
 
@@ -151,6 +152,7 @@ If you change something and a replay no longer matches, `pg replay --diff a.json
 | `playground/pg-runtime` | The app controller, conversation lines, settings, mods and what the window is shown of a town |
 | `playground/pg-ui-model`, `playground/pg-render`, `playground/pg-app` | Playground's screens as data, the renderer, the game window |
 | `playground/pg-cli` | The `pg` developer tool |
+| `oberon/ob-cli` | The part of that tool any game can use, and `ob`, the tool of the sample game: `cargo run -p ob-cli -- help` (Oberon) |
 | `data/base` | The base game's own content pack |
 | `packs/cookbook/` | Sample packs, each with a golden in `packs/golden/` |
 | `golden/` | Golden replay logs checked in CI |
@@ -158,7 +160,7 @@ If you change something and a replay no longer matches, `pg replay --diff a.json
 | `scenarios/` | Scenario files run by `pg scenario run` (and CI) |
 | `docs/reference/` | The binding specification (Blueprint, Design Document, Roadmap) |
 | `docs/PLAN.md`, `docs/CHANGELOG.md` | The build plan and the list of changes |
-| `docs/oberon/` | The plan and register for splitting out the engine |
+| `docs/oberon/` | The engine: its architecture, decisions, and the plan and register of the split |
 
 ## 6. Troubleshooting
 

@@ -2,7 +2,7 @@
 
 Working plan for building Playground in Rust. The three documents in `docs/reference/` are the **binding specification**:
 
-- `architecture-blueprint-v3.33.md` — how (crates, determinism, scripting, persistence)
+- `architecture-blueprint-v3.34.md` — how (crates, determinism, scripting, persistence)
 - `design-document-v3.4.md` — what and why (pillars, scope, modding boundaries)
 - `roadmap-v4.9.md` — when (stages, gates, decisions to confirm)
 
@@ -114,7 +114,7 @@ Started 2026-10-29. Each step is small, tested and committed on its own; the gat
 
 ## Phase 2 — Scheduler and social autonomy (Roadmap Stage 2)
 
-**Status: plan accepted 2026-10-29 as proposed (order, one re-pin per milestone, checkpoints at 2.4 and 2.8, retargets of DF-012/014/019). 2.0 to 2.8 done (2.6: D-096, 2.7: D-098, 2.8: D-099, no re-pin needed). Gate report: `docs/gates/stage-2.md`. Then Oberon X3 (D-103), X4 (D-105), X5 (D-106, checkpoint passed) and X6 (D-107); next: Oberon X7.**
+**Status: plan accepted 2026-10-29 as proposed (order, one re-pin per milestone, checkpoints at 2.4 and 2.8, retargets of DF-012/014/019). 2.0 to 2.8 done (2.6: D-096, 2.7: D-098, 2.8: D-099, no re-pin needed). Gate report: `docs/gates/stage-2.md`. Then Oberon X3 (D-103), X4 (D-105), X5 (D-106, checkpoint passed) X6 (D-107), X7 (D-108) and X8 (D-109, D-110): the split is finished, report `docs/gates/oberon-split.md`. Next in this plan: Stage 2B.** (Crates in this plan have the names of their time: `pg-core` is `pg-game` now, and several `pg-` crates are `ob-`.)
 
 Goal (Roadmap "Done when"): repeat runs from the same seed and inputs produce the same valid schedules; accepted plans reserve both residents; conflict outcomes are explainable; a sample pack adds an action and a system that run deterministically under replay.
 
@@ -169,7 +169,7 @@ Each later phase follows Roadmap §7 stage items. Per stage I will produce a det
 ## Standing conventions
 
 - Workspace layout, crate roles and the dependency rule are in Blueprint §1–2. `scripts/check_deps.py` enforces them.
-- Lint policy for `pg-core`: `forbid(unsafe_code)`, deny float arithmetic, `unwrap`/`expect`/indexing, disallowed collections and clocks (see `crates/pg-core/clippy.toml`).
+- Lint policy for `pg-game`: `forbid(unsafe_code)`, deny float arithmetic, `unwrap`/`expect`/indexing, disallowed collections and clocks (see `playground/pg-game/clippy.toml`).
 - Dev-mode features are developer-only, logged as `SimInput`s when they mutate state, and never compiled into paths that affect release determinism.
 - Every new `pg` API function is defined in `ob-api` or `pg-api` first (Blueprint §23.1); no hand-written second surface.
 - Every new RNG stream name is registered (S-005, from 0.5).

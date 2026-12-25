@@ -1,6 +1,6 @@
-# Oberon — engine vs game register (X0, updated for X1 to X7)
+# Oberon — engine vs game register (X0, updated for X1 to X8)
 
-**Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. X1 and X2 have moved `ob-canon` and `ob-kernel` (D-093, D-094), X3 the clean services (D-103), X4 the world (D-105), X5 the tick, commands and replay (D-106), X6 the calendar (D-107) and X7 the services (D-108); the last step is in `docs/oberon/ROADMAP.md`.
+**Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. X1 and X2 have moved `ob-canon` and `ob-kernel` (D-093, D-094), X3 the clean services (D-103), X4 the world (D-105), X5 the tick, commands and replay (D-106), X6 the calendar (D-107) X7 the services (D-108) and X8 the folders, the names and the tool (D-109, D-110). `pg-core` is called `pg-game` since X8; sections 2 and 4 to 7 keep the name it had when they were measured. File paths below that start with `crates/` are the old ones.
 
 **What this is.** The authoritative boundary between **Oberon** (the engine) and the **games** built on it (Playground, Combat Engine, later others), written the way Chimera writes `ENGINE-VS-GAME.md` and used the same way: every module gets one verdict and a destination, and no code moves until its row is agreed. Chimera's documents are the *reference*; this register is built from Playground's actual architecture and from what Combat Engine proved by forking it.
 
@@ -90,16 +90,16 @@ About **44,000 lines** (parked crates plus content, canon and host) are already 
 | ID | Seam | Today | Oberon form | Step |
 |---|---|---|---|---|
 | S1 | Entity kinds | `Kind` enum, 10 variants | `KindId` (number + inline prefix) in a validated `KindSet`, kernel range reserved, id text format unchanged | **X2 done** |
-| S2 | Pipeline slots | `Pipeline<G>` in the kernel, `SystemSlot` in `pg-core` | `Slot`/`SlotSet`/`OrderKey` and the runner in the kernel; the game declares its slots and builds their systems | **X2 and X5 done** |
-| S3 | World state | `World<G>` in the kernel, `PlaygroundState` in `pg-core` | Kernel world plus the game's state module (tables, canon, hash, schema); per-table and per-row hashes derived from one list of tables | **X4 done** |
-| S4 | Commands | `KernelCommand` in the kernel, `Command` (`GenerateTown` etc.) in `pg-core` | Kernel commands plus the game's own type, which applies itself (`GameInput`); input-log format preserved | **X5 done** |
-| S5 | Calendar | `Calendar`, `Boundary` and `Cadence` in the kernel, `TimeFlags` (minute, slot, day) in `pg_core::time` | Kernel tick; the game's calendar names its boundaries; a cadence is every N ticks or a named boundary | **X6 done** |
+| S2 | Pipeline slots | `Pipeline<G>` in the kernel, `SystemSlot` in `pg-game` | `Slot`/`SlotSet`/`OrderKey` and the runner in the kernel; the game declares its slots and builds their systems | **X2 and X5 done** |
+| S3 | World state | `World<G>` in the kernel, `PlaygroundState` in `pg-game` | Kernel world plus the game's state module (tables, canon, hash, schema); per-table and per-row hashes derived from one list of tables | **X4 done** |
+| S4 | Commands | `KernelCommand` in the kernel, `Command` (`GenerateTown` etc.) in `pg-game` | Kernel commands plus the game's own type, which applies itself (`GameInput`); input-log format preserved | **X5 done** |
+| S5 | Calendar | `Calendar`, `Boundary` and `Cadence` in the kernel, `TimeFlags` (minute, slot, day) in `pg_game::time` | Kernel tick; the game's calendar names its boundaries; a cadence is every N ticks or a named boundary | **X6 done** |
 | S6 | Fractional numbers | integers only | Fixed-point `fx` (from `ce-fx`, 797 lines) in the kernel | X5 |
 | S7 | Space | tile map | `SpatialQuery` / `Navigation` / `Occupancy` traits; tile and continuous implementations as modules | X5 |
-| S8 | Content game tables | `gamedata.rs` in `pg-core`, behind `ob_content::GameTables` | schema machinery and validator in the engine; tables supplied by the game as a type parameter | **X3 done** |
+| S8 | Content game tables | `gamedata.rs` in `pg-game`, behind `ob_content::GameTables` | schema machinery and validator in the engine; tables supplied by the game as a type parameter | **X3 done** |
 | S9 | Replay | `ReplayLog<G>` and `shadow` in the kernel | replay and shadow verification generic over world and command | **X5 done** |
 
-Also noted, not seams: `pg-core` depends on `ob-content` and `pg-api` (acceptable now that the content crate is split per S8); the hash domain tag is a game-supplied parameter since X4.
+Also noted, not seams: `pg-game` depends on `ob-content` and `pg-api` (acceptable now that the content crate is split per S8); the hash domain tag is a game-supplied parameter since X4.
 
 ---
 
@@ -121,15 +121,15 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 | `hooks` | 129 | KERNEL | `ob-kernel::hooks` | **X4 done**, event delivery (`PackHost<G>`) **X5 done** | combiners/clamps/attribution |
 | `ext` | 420 | KERNEL | `ob-kernel::ext` | **X4 done** | component store: the game-extension bag, already generic |
 | `reason` | 409 | KERNEL | `ob-kernel::reason` | **X5 done** | the game supplies the sentence table (`Sentences`) |
-| `events` | 684 | KERNEL | `ob-kernel::event` (the event) + `ob-content::events` (the catalog) + `pg_core::events` (Playground's kinds) | **X5 done** | the catalog needs content schemas, so it is not in the kernel (ED-021) |
+| `events` | 684 | KERNEL | `ob-kernel::event` (the event) + `ob-content::events` (the catalog) + `pg_game::events` (Playground's kinds) | **X5 done** | the catalog needs content schemas, so it is not in the kernel (ED-021) |
 | `id` | 360 | SEAM S1 | `ob-kernel::id` | moved in X1, opened in **X2 done** (`KindId`, `KindSet`) | |
-| `pipeline` | 682 | SEAM S2 | `ob-kernel::slot` (order rule, slot registry) and `ob-kernel::pipeline` (runner, `System`) + `pg_core::pipeline` (slots) | **X2 done** (slots); **X5 done** (runner) | cadences are `ob-kernel::calendar` (X6) |
-| `input` | 346 | SEAM S4 | `ob-kernel::input` + `pg_core::input` (settings) | **X5 done** | |
-| `commands` | 717 | SEAM S4 | `ob-kernel::input::KernelCommand` + `pg_core::commands` | **X5 done** | |
-| `world` | 878 | SEAM S3 | `ob-kernel::world` + `pg_core::world` | **X4 done** | |
+| `pipeline` | 682 | SEAM S2 | `ob-kernel::slot` (order rule, slot registry) and `ob-kernel::pipeline` (runner, `System`) + `pg_game::pipeline` (slots) | **X2 done** (slots); **X5 done** (runner) | cadences are `ob-kernel::calendar` (X6) |
+| `input` | 346 | SEAM S4 | `ob-kernel::input` + `pg_game::input` (settings) | **X5 done** | |
+| `commands` | 717 | SEAM S4 | `ob-kernel::input::KernelCommand` + `pg_game::commands` | **X5 done** | |
+| `world` | 878 | SEAM S3 | `ob-kernel::world` + `pg_game::world` | **X4 done** | |
 | `replay` | 1,118 | SEAM S9 | `ob-kernel::replay`, `ob-kernel::shadow` | **X5 done** | |
 | `sim` | 512 | SEAM | `ob-kernel::sim` | **X5 done** | |
-| `time` | 262 | SEAM S5 | `ob-kernel::tick` (clock) and `ob-kernel::calendar` + `pg_core::time` (Playground's calendar) | **X4 done** (clock); **X6 done** (calendar) | |
+| `time` | 262 | SEAM S5 | `ob-kernel::tick` (clock) and `ob-kernel::calendar` + `pg_game::time` (Playground's calendar) | **X4 done** (clock); **X6 done** (calendar) | |
 | `dev` | 242 | FIXTURE | stays with each owner; the kernel tests itself on a toy game of its own | **X5 done** | DF-007 |
 
 ### 4.2 Modules (generic version promoted on evidence)
@@ -179,9 +179,9 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 | `pg-ai` | 3,892 | SERVICE | `ob-ai` | **done (X3)**, the prompt moved to `pg-runtime` (D-109): provider abstraction and facts guard; both games treat the LLM as narrator only |
 | `pg-runtime` | 9,206 | SHELL | `ob-runtime` + `pg-runtime` | **done (X7)**: loop, run states, autosave, keyframes, rewind, shadow check, worker pool, guard and profiler, generic over `LoopGame`; the app controller, dialogue, inspector data, settings, mods, thumbnails and tool registry stay. Budgets and detail levels are DF-094 |
 | `pg-ui-model` | 7,322 | SHELL | `ob-ui-model` + `pg-ui-model` | **done (X7)**: widgets, layout, overlay, console and the shared events and effects; screens, inspector, journal and palette stay |
-| `pg-render`, `pg-app` | 1,916 / 3,389 | SHELL | stay in games for now, shared in X8 | renderer is a game choice (ED-010) |
-| `pg-worldgen` | 1 (stub) | — | folds into `ob-gen` | |
-| `pg-cli` (tools) | — | KERNEL tooling + GAME | `ob` CLI with game plug-in subcommands | Q7: one CLI. Generic: `check`, `pins`, `bench`, `digest`, `pack`, `schema`, `strings`, `content`, `milestone`; Playground-only: `residents`, `sched`, `worldgen`, `map` |
+| `pg-render`, `pg-app` | 1,916 / 3,389 | SHELL | stay in the game | renderer is a game choice (ED-010) |
+| `pg-worldgen` | 1 (stub) | — | removed | **done (X8)**: it was empty; the generator is `pg_game::worldgen` |
+| `pg-cli` (tools) | — | KERNEL tooling + GAME | `ob-cli` + `pg-cli` | **done (X8)** for `selftest`, `rand`, `hash`, `id`, `replay`, `content`, `strings`, `events`, `api` and `ai` (ED-024); the rest is DF-097. The original list. Generic: `check`, `pins`, `bench`, `digest`, `pack`, `schema`, `strings`, `content`, `milestone`; Playground-only: `residents`, `sched`, `worldgen`, `map` |
 | `scripts/check_deps.py`, `check_deferrals.py` | — | KERNEL tooling | `oberon/scripts` | dependency allowlist becomes per-workspace |
 
 ### 5.1 Reverse flow: Combat Engine material for Oberon
@@ -197,7 +197,9 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 
 ---
 
-## 6. Proposed workspace and crate map (for review, not yet created)
+## 6. Proposed workspace and crate map (the X0 proposal)
+
+**As built at X8:** `oberon/` and `playground/` side by side at the root of this repository, with no `games/` level while there is one game; no `ob-` modules (DF-079). The moving out is X9.
 
 ```
 oberon/                       (ob- prefix is proposed, ED-009)
