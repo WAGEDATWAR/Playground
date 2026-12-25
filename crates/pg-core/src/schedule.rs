@@ -13,7 +13,7 @@ use crate::canon::{Canon, ToCanon};
 use crate::id::EntityId;
 use crate::read::{ReadError, Reader};
 use crate::reason::ReasonCode;
-use crate::rng::{Key, Rng, Seed, Stream};
+use crate::rng::{Key, Rng, Seed, Streams};
 use ob_content::ActionId;
 use std::collections::BTreeMap;
 
@@ -485,7 +485,7 @@ fn place_duties(s: &mut DaySchedule, seed: Seed, pawn: EntityId, from: u32, inpu
     for (index, d) in order {
         let rng = Rng::new(
             seed,
-            Stream::SchedVariation,
+            Streams::SchedVariation,
             &[
                 Key::Id(pawn),
                 Key::Int(day),
@@ -688,7 +688,7 @@ fn place_leisure(s: &mut DaySchedule, seed: Seed, pawn: EntityId, from: u32, inp
         weights.push(inputs.open_weight);
         let rng = Rng::new(
             seed,
-            Stream::SchedTiebreak,
+            Streams::SchedTiebreak,
             &[Key::Id(pawn), Key::Int(day), Key::Int(i64::from(slot))],
         );
         let total: u32 = weights.iter().fold(0u32, |a, w| a.saturating_add(*w));

@@ -1,6 +1,6 @@
 //! Simulation time (Blueprint §6.1).
 //!
-//! The core knows only ticks. A game minute is [`TICKS_PER_GAME_MINUTE`] ticks and a game day is
+//! The kernel's clock knows only ticks. A game minute is [`TICKS_PER_GAME_MINUTE`] ticks and a game day is
 //! [`TICKS_PER_DAY`] ticks. The runtime decides how fast ticks arrive in real time; nothing here
 //! reads a clock.
 //!
@@ -8,7 +8,7 @@
 //! advances the clock to `T + 1`, then computes [`TimeFlags`] *for the tick just entered*. So the first
 //! minute boundary is seen when the clock reaches tick 10, and the first day boundary at tick 14,400.
 
-use crate::canon::{Canon, ToCanon};
+pub use ob_kernel::tick::{Clock, ClockOverflow};
 use std::fmt;
 
 pub const TICKS_PER_GAME_MINUTE: u64 = 10;
@@ -71,59 +71,25 @@ impl Default for SlotMinutes {
     }
 }
 
-/// The tick counter overflowed `u64` (unreachable in practice; reported rather than wrapped).
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct ClockOverflow;
-
-impl fmt::Display for ClockOverflow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("simulation clock overflowed")
-    }
-}
-
-impl std::error::Error for ClockOverflow {}
-
-/// The only time source in the core (`WorldState.clock`).
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Clock {
-    tick: u64,
-}
-
-impl Clock {
-    pub const fn new() -> Clock {
-        Clock { tick: 0 }
-    }
-
-    pub const fn from_tick(tick: u64) -> Clock {
-        Clock { tick }
-    }
-
-    pub const fn tick(self) -> u64 {
-        self.tick
-    }
-
-    pub fn advance(&mut self) -> Result<(), ClockOverflow> {
-        self.tick = self.tick.checked_add(1).ok_or(ClockOverflow)?;
-        Ok(())
-    }
-
+/// Playground's calendar, read off the kernel's tick counter.
+pub trait DayClock {
     /// Zero-based day index.
-    pub const fn day(self) -> u64 {
-        self.tick / TICKS_PER_DAY
-    }
-
-    pub const fn minute_of_day(self) -> u32 {
-        ((self.tick % TICKS_PER_DAY) / TICKS_PER_GAME_MINUTE) as u32
-    }
-
-    pub const fn slot_of_day(self, slot: SlotMinutes) -> u32 {
-        ((self.tick % TICKS_PER_DAY) / slot.ticks()) as u32
-    }
+    fn day(self) -> u64;
+    fn minute_of_day(self) -> u32;
+    fn slot_of_day(self, slot: SlotMinutes) -> u32;
 }
 
-impl ToCanon for Clock {
-    fn to_canon(&self) -> Canon {
-        Canon::map([("tick", self.tick.to_canon())])
+impl DayClock for Clock {
+    fn day(self) -> u64 {
+        self.tick() / TICKS_PER_DAY
+    }
+
+    fn minute_of_day(self) -> u32 {
+        ((self.tick() % TICKS_PER_DAY) / TICKS_PER_GAME_MINUTE) as u32
+    }
+
+    fn slot_of_day(self, slot: SlotMinutes) -> u32 {
+        ((self.tick() % TICKS_PER_DAY) / slot.ticks()) as u32
     }
 }
 
@@ -222,21 +188,6 @@ mod tests {
         assert_eq!(
             Clock::from_tick(TICKS_PER_DAY - 1).slot_of_day(s),
             s.slots_per_day() - 1
-        );
-    }
-
-    #[test]
-    fn advance_counts_and_reports_overflow() {
-        let mut c = Clock::new();
-        c.advance().unwrap();
-        c.advance().unwrap();
-        assert_eq!(c.tick(), 2);
-        let mut max = Clock::from_tick(u64::MAX);
-        assert_eq!(max.advance(), Err(ClockOverflow));
-        assert_eq!(
-            max.tick(),
-            u64::MAX,
-            "failed advance must not change the clock"
         );
     }
 

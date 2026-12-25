@@ -372,6 +372,7 @@ fn dialogue_test(args: &[String]) -> Result<ExitCode, String> {
         };
         let talk = sim
             .world()
+            .game
             .pawns
             .get(a)
             .and_then(|p| p.talk.clone())

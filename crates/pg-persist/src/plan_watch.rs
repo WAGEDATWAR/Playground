@@ -87,7 +87,7 @@ impl PlanWatch {
         while left > 0 {
             let world = sim.world();
             let slot =
-                (u64::from(world.settings.slot_minutes.get()) * TICKS_PER_GAME_MINUTE).max(1);
+                (u64::from(world.game.settings.slot_minutes.get()) * TICKS_PER_GAME_MINUTE).max(1);
             // The boundary's own tick has run once the clock stands one past it.
             let past = (world.clock.tick() + slot - 1) % slot;
             let step = (slot - past).min(left);
@@ -103,7 +103,7 @@ impl PlanWatch {
 
     /// Checks one moment. Called right after a slot boundary.
     pub fn observe(&mut self, w: &WorldState) -> Result<(), String> {
-        for (id, p) in w.pawns.iter() {
+        for (id, p) in w.game.pawns.iter() {
             if let Some(s) = &p.schedule {
                 s.check_invariants()
                     .map_err(|e| format!("{id} has an invalid day: {e}"))?;
@@ -120,7 +120,7 @@ impl PlanWatch {
             self.most_memories = self.most_memories.max(plans);
         }
         let mut broken = BTreeSet::new();
-        for (id, c) in w.commitments.iter() {
+        for (id, c) in w.game.commitments.iter() {
             let before = self.seen.insert(id, c.state);
             let fresh = before != Some(c.state);
             if fresh {
@@ -150,12 +150,13 @@ impl PlanWatch {
         }
         self.broken = broken;
         let live = w
+            .game
             .commitments
             .iter()
             .filter(|(_, c)| !c.state.is_terminal())
             .count();
         self.most_live = self.most_live.max(live);
-        self.most_rows = self.most_rows.max(w.commitments.len());
+        self.most_rows = self.most_rows.max(w.game.commitments.len());
         Ok(())
     }
 
@@ -213,7 +214,8 @@ impl PlanWatch {
 /// Whether both residents hold the plan at the agreed slots of its day.
 fn held_by_both(w: &WorldState, c: &Commitment) -> bool {
     c.parties().into_iter().all(|who| {
-        w.pawns
+        w.game
+            .pawns
             .get(who)
             .and_then(|p| p.schedule.as_ref())
             .is_some_and(|s| {
@@ -228,7 +230,8 @@ fn held_by_both(w: &WorldState, c: &Commitment) -> bool {
 fn lost_silently(w: &WorldState, c: &Commitment) -> Option<EntityId> {
     let what = format!("commitment {} ", c.id);
     c.parties().into_iter().find(|who| {
-        w.pawns
+        w.game
+            .pawns
             .get(*who)
             .and_then(|p| p.schedule.as_ref())
             .is_none_or(|s| {

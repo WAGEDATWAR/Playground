@@ -6,7 +6,7 @@ use crate::pipeline::{Event, Pipeline, SystemSlot};
 use crate::schedule::PlanInputs;
 use crate::sim::Sim;
 use crate::social::{PairKey, Relationship};
-use crate::world::WorldState;
+use crate::world::{TownWorld, WorldState};
 use ob_content::{ComponentRegistry, DirPack, Limits};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -44,7 +44,8 @@ fn town(n: usize, bond: impl Fn(usize, usize) -> Option<i32>) -> (Sim, Vec<Entit
                     Tile::new(1 + 2 * i as i32 % 20, 1 + 2 * (i as i32 / 10)),
                 )
                 .unwrap();
-            w.pawns
+            w.game
+                .pawns
                 .get_mut(id)
                 .unwrap()
                 .needs
@@ -56,7 +57,7 @@ fn town(n: usize, bond: impl Fn(usize, usize) -> Option<i32>) -> (Sim, Vec<Entit
     for i in 0..n {
         for j in i + 1..n {
             if let Some(affinity) = bond(i, j) {
-                w.relationships.set(Relationship {
+                w.game.relationships.set(Relationship {
                     key: PairKey::new(ids[i], ids[j]).unwrap(),
                     affinity,
                     label: rp.label_for(affinity).unwrap().id.clone(),
@@ -114,10 +115,11 @@ fn friends_with_open_time_arrange_to_meet_and_the_meeting_happens() {
     let kept = of_kind(&events, "commitment.completed");
     assert!(!kept.is_empty(), "at least one meeting was kept");
     // Keeping them left their mark on the pair.
-    let rel = sim.world().relationships.get(ids[0], ids[1]).unwrap();
+    let rel = sim.world().game.relationships.get(ids[0], ids[1]).unwrap();
     assert!(rel.affinity > 450, "{}", rel.affinity);
     let remembered = sim
         .world()
+        .game
         .pawns
         .get(ids[0])
         .unwrap()
@@ -151,7 +153,7 @@ fn a_busy_town_stays_bounded_and_a_pair_is_not_asked_twice_in_a_day() {
         }
         // No resident is tied up in two live plans at once.
         let mut live: BTreeMap<EntityId, u32> = BTreeMap::new();
-        for (_, c) in sim.world().commitments.iter() {
+        for (_, c) in sim.world().game.commitments.iter() {
             if !c.state.is_terminal() {
                 for p in c.parties() {
                     *live.entry(p).or_default() += 1;
@@ -159,7 +161,7 @@ fn a_busy_town_stays_bounded_and_a_pair_is_not_asked_twice_in_a_day() {
             }
         }
         assert!(live.values().all(|n| *n <= 1), "{live:?}");
-        peak_rows = peak_rows.max(sim.world().commitments.len());
+        peak_rows = peak_rows.max(sim.world().game.commitments.len());
     }
     assert!(!asks.is_empty());
     assert!(per_tick.values().all(|n| *n <= params.max_per_boundary));
@@ -184,11 +186,13 @@ fn friends_the_resident_has_not_talked_to_for_longest_are_asked_first() {
     let (sim, ids) = town(3, |i, j| (i == 0 || j == 0).then_some(500));
     let mut snap = sim.snapshot();
     snap.world
+        .game
         .relationships
         .get_mut(ids[0], ids[1])
         .unwrap()
         .last_interaction_tick = 50_000;
     snap.world
+        .game
         .relationships
         .get_mut(ids[0], ids[2])
         .unwrap()

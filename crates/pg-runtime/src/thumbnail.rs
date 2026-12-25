@@ -150,7 +150,7 @@ pub fn thumbnail_png(world: &WorldState) -> Option<Vec<u8>> {
 
 /// The same picture as `(width, height, rgb bytes)`, without the PNG wrapping.
 pub fn thumbnail_rgb(world: &WorldState) -> Option<(u32, u32, Vec<u8>)> {
-    let (_, map) = world.maps.iter().next()?;
+    let (_, map) = world.game.maps.iter().next()?;
     let (mw, mh) = (map.width().max(1) as u32, map.height().max(1) as u32);
     // The largest whole picture that fits, keeping the map's proportions.
     let scale_num = (MAX_WIDTH * mh).min(MAX_HEIGHT * mw);
@@ -173,7 +173,7 @@ pub fn thumbnail_rgb(world: &WorldState) -> Option<(u32, u32, Vec<u8>)> {
             }
         }
     }
-    for (id, pawn) in world.pawns.iter() {
+    for (id, pawn) in world.game.pawns.iter() {
         if pawn.position.map != map.id {
             continue;
         }
@@ -193,6 +193,7 @@ pub fn thumbnail_rgb(world: &WorldState) -> Option<(u32, u32, Vec<u8>)> {
 mod tests {
     use super::*;
     use pg_core::map::MapKind;
+    use pg_core::world::TownWorld;
 
     /// Reads the PNG back: checks every chunk's CRC and the zlib stream, returning (w, h, raw scanlines).
     fn decode(png: &[u8]) -> (u32, u32, Vec<u8>) {

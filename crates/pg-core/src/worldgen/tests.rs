@@ -1,6 +1,7 @@
 use super::*;
 use crate::canon::ToCanon;
 use crate::gamedata::{parse_files, KNOWN_FILES};
+use crate::world::TownWorld;
 use ob_content::report::ValidationReport;
 
 fn data() -> GameData {
@@ -56,9 +57,9 @@ fn the_same_seed_gives_the_same_town_and_the_starting_hash_can_be_recomputed() {
     assert_ne!(a.state_hash(), c.state_hash());
     // The stored starting hash is the hash of the world before it was recorded.
     let mut bare = a.clone();
-    bare.town.starting_hash = None;
+    bare.game.town.starting_hash = None;
     assert_eq!(
-        a.town.starting_hash.as_deref(),
+        a.game.town.starting_hash.as_deref(),
         Some(bare.state_hash().to_hex().as_str())
     );
     assert_eq!(out_a.starting_hash, bare.state_hash().to_hex());
@@ -74,8 +75,9 @@ fn many_seeds_and_sizes_all_generate_valid_towns_with_homes_for_everyone() {
             let (world, out) = generate(&seed, w, h, 10 + (i as u32 % 5) * 6, residents);
             retried += usize::from(out.attempt > 0);
             validate_world(&world).unwrap_or_else(|e| panic!("{seed} {w}x{h}: {e}"));
-            assert_eq!(world.pawns.len(), residents);
+            assert_eq!(world.game.pawns.len(), residents);
             let homes: BTreeSet<Tile> = world
+                .game
                 .pawns
                 .iter()
                 .filter_map(|(_, p)| p.home_tile)
@@ -85,7 +87,7 @@ fn many_seeds_and_sizes_all_generate_valid_towns_with_homes_for_everyone() {
                 residents,
                 "every resident has a tile of their own"
             );
-            for (_, p) in world.pawns.iter() {
+            for (_, p) in world.game.pawns.iter() {
                 assert_eq!(
                     Some(p.position.tile),
                     p.home_tile,
@@ -93,14 +95,14 @@ fn many_seeds_and_sizes_all_generate_valid_towns_with_homes_for_everyone() {
                 );
                 assert!(p.household.is_some() && p.occupation.is_some());
             }
-            assert!(world.town.districts.len() >= 2);
-            let homes_built = world.town.buildings_with(BuildingRole::Home).count();
+            assert!(world.game.town.districts.len() >= 2);
+            let homes_built = world.game.town.buildings_with(BuildingRole::Home).count();
             assert!(
-                homes_built >= world.households.len(),
+                homes_built >= world.game.households.len(),
                 "{seed}: {homes_built} homes for {} households",
-                world.households.len()
+                world.game.households.len()
             );
-            assert!(!world.town.gathering.is_empty());
+            assert!(!world.game.town.gathering.is_empty());
         }
     }
     assert!(
@@ -112,7 +114,7 @@ fn many_seeds_and_sizes_all_generate_valid_towns_with_homes_for_everyone() {
 #[test]
 fn the_generator_controls_do_what_they_say() {
     let water_share = |w: &WorldState| {
-        let m = w.maps.iter().next().unwrap().1;
+        let m = w.game.maps.iter().next().unwrap().1;
         let all = (m.width() * m.height()) as usize;
         let water = (0..m.height())
             .flat_map(|y| (0..m.width()).map(move |x| Tile::new(x, y)))
@@ -130,8 +132,8 @@ fn the_generator_controls_do_what_they_say() {
     );
     // Size and population are exact.
     let (w, _) = generate("controls", 48, 36, 18, 0);
-    assert_eq!((w.pawns.len(), w.households.len()), (0, 0));
-    let m = w.maps.iter().next().unwrap().1;
+    assert_eq!((w.game.pawns.len(), w.game.households.len()), (0, 0));
+    let m = w.game.maps.iter().next().unwrap().1;
     assert_eq!((m.width(), m.height()), (48, 36));
     // The tone preset is kept with the world.
     let mut world = WorldState::new("Tone", "tone");
@@ -147,7 +149,7 @@ fn the_generator_controls_do_what_they_say() {
         },
     )
     .unwrap();
-    assert_eq!(world.settings.tone, TonePreset::Cozy);
+    assert_eq!(world.game.settings.tone, TonePreset::Cozy);
 }
 
 #[test]
@@ -197,7 +199,7 @@ fn a_town_that_cannot_house_everyone_fails_after_its_attempts_with_a_reason() {
         "{err}"
     );
     assert!(
-        world.maps.is_empty() && world.pawns.is_empty(),
+        world.game.maps.is_empty() && world.game.pawns.is_empty(),
         "a failed attempt leaves nothing behind"
     );
 }
@@ -212,8 +214,8 @@ fn buildings_do_not_overlap_face_a_street_and_have_a_walkable_door() {
     let around = [(0, -1), (1, 0), (0, 1), (-1, 0)];
     for seed in ["facing-a", "facing-b", "facing-c"] {
         let (world, _) = generate(seed, 64, 48, 18, 14);
-        let (map_id, m) = world.maps.iter().next().unwrap();
-        for (i, b) in world.town.buildings.iter().enumerate() {
+        let (map_id, m) = world.game.maps.iter().next().unwrap();
+        for (i, b) in world.game.town.buildings.iter().enumerate() {
             for t in walls(b) {
                 assert!(
                     m.is_blocked(t),
@@ -234,7 +236,7 @@ fn buildings_do_not_overlap_face_a_street_and_have_a_walkable_door() {
                 m.surface_at(Tile::new(b.entrance.x + dx, b.entrance.y + dy)) == Some(SIDEWALK)
             });
             assert!(on_street, "{seed}: building {i} does not face a street");
-            for other in world.town.buildings.iter().skip(i + 1) {
+            for other in world.game.town.buildings.iter().skip(i + 1) {
                 assert!(!b.overlaps(other));
             }
         }
@@ -249,18 +251,18 @@ fn a_generated_world_saves_loads_and_keeps_its_hash_and_defects_are_caught() {
     )
     .unwrap();
     assert_eq!(back.state_hash(), world.state_hash());
-    assert_eq!(back.town, world.town);
+    assert_eq!(back.game.town, world.game.town);
     assert!(validate_world(&back).is_ok());
     // A resident with nowhere to live is a defect.
     let mut homeless = world.clone();
-    if let Some((_, p)) = homeless.pawns.iter_mut().next() {
+    if let Some((_, p)) = homeless.game.pawns.iter_mut().next() {
         p.home_tile = None;
     }
     assert!(validate_world(&homeless).unwrap_err().contains("no home"));
     // So is a plaza nobody can reach, and a building on top of another, and no plaza at all.
     let mut cut_off = world.clone();
-    let plaza = cut_off.town.gathering[0];
-    let map = cut_off.maps.iter().next().unwrap().0;
+    let plaza = cut_off.game.town.gathering[0];
+    let map = cut_off.game.maps.iter().next().unwrap().0;
     for (dx, dy) in [
         (0, -1),
         (1, 0),
@@ -272,17 +274,17 @@ fn a_generated_world_saves_loads_and_keeps_its_hash_and_defects_are_caught() {
         (-1, 1),
     ] {
         let n = Tile::new(plaza.x + dx, plaza.y + dy);
-        let _ = cut_off.maps.get_mut(map).unwrap().set_blocked(n, true);
+        let _ = cut_off.game.maps.get_mut(map).unwrap().set_blocked(n, true);
     }
     assert!(validate_world(&cut_off).is_err());
     let mut overlapping = world.clone();
-    let first = overlapping.town.buildings[0];
-    overlapping.town.buildings.push(first);
+    let first = overlapping.game.town.buildings[0];
+    overlapping.game.town.buildings.push(first);
     assert!(validate_world(&overlapping)
         .unwrap_err()
         .contains("overlaps"));
     let mut bare = world.clone();
-    bare.town.gathering.clear();
+    bare.game.town.gathering.clear();
     assert!(validate_world(&bare).unwrap_err().contains("gathering"));
 }
 
@@ -329,7 +331,7 @@ fn the_command_generates_through_the_input_log_and_a_second_one_is_refused() {
     assert_eq!(rejected.len(), 2, "{rejected:?}");
     assert!(rejected.iter().any(|r| r.contains("already has a map")));
     assert!(rejected.iter().any(|r| r.contains("tone")));
-    assert_eq!(sim.world().pawns.len(), 10);
+    assert_eq!(sim.world().game.pawns.len(), 10);
     // The input log records the command.
     let log = crate::replay::ReplayLog::record(&sim);
     assert!(log.inputs.iter().any(|i| i

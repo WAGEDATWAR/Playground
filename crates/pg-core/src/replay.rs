@@ -900,7 +900,7 @@ mod tests {
         sim.run_ticks(100).unwrap();
         let log = ReplayLog::record(&sim);
         assert_eq!(log.content.len(), 1);
-        assert_eq!(sim.world().objects.len(), 1);
+        assert_eq!(sim.world().game.objects.len(), 1);
 
         assert!(replay(&log, Some(Arc::clone(&c))).unwrap().ok());
         assert_eq!(replay(&log, None), Err(ReplayError::MissingContent));

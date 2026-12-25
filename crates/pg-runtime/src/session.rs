@@ -109,7 +109,7 @@ mod tests {
     use ob_host::{Clock, FixedClock, MemLog, MemStorage};
     use pg_core::commands::Command;
     use pg_core::map::{MapKind, Tile};
-    use pg_core::world::WorldState;
+    use pg_core::world::{TownWorld, WorldState};
     use pg_persist::store::{LoadOptions, SlotStore};
     use std::time::Instant;
 
@@ -249,7 +249,9 @@ mod tests {
         wait_for("ticks", || p.session.snapshot().tick >= 20);
         let lp = p.session.shutdown().unwrap();
         // 200 nudges of +1 were all applied, in some order, before the 20 ticks ran.
-        assert!(lp.sim().world().probe.value >= 200 - 1000 && lp.sim().world().clock.tick() >= 20);
+        assert!(
+            lp.sim().world().game.probe.value >= 200 - 1000 && lp.sim().world().clock.tick() >= 20
+        );
         let _ = Clock::now_monotonic(&FixedClock::new());
     }
 }

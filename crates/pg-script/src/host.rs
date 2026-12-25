@@ -30,11 +30,11 @@ use pg_core::canon::Canon;
 use pg_core::effects::{Effect, Precondition};
 use pg_core::events::{Category, EventCatalog};
 use pg_core::ext::{apply_set_field, ComponentDef, ExtSchemas, FieldDef};
-use pg_core::hooks::{HookHost, Overrun, PackComponent};
+use pg_core::hooks::{HookHost, Overrun, PackComponent, PackHost};
 use pg_core::id::{EntityId, Kind, KindId};
 use pg_core::pipeline::Event;
 use pg_core::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx};
-use pg_core::world::WorldState;
+use pg_core::world::{Playground, WorldState};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -604,7 +604,7 @@ impl ScriptHost {
                 self.components_view(world, pack_id, entity),
             ),
         ];
-        if let Some(p) = world.pawns.get(entity) {
+        if let Some(p) = world.game.pawns.get(entity) {
             e.push(("x".to_owned(), Val::Int(i64::from(p.position.tile.x))));
             e.push(("y".to_owned(), Val::Int(i64::from(p.position.tile.y))));
             // What scripts may read about a pawn (API 0.1): its needs, mood, personality and job.
@@ -627,16 +627,16 @@ impl ScriptHost {
 
     fn entities_of(world: &WorldState, kind: KindId) -> Vec<EntityId> {
         match kind {
-            Kind::Pawn => world.pawns.iter().map(|(id, _)| id).collect(),
-            Kind::Object => world.objects.iter().map(|(id, _)| id).collect(),
-            Kind::Map => world.maps.iter().map(|(id, _)| id).collect(),
+            Kind::Pawn => world.game.pawns.iter().map(|(id, _)| id).collect(),
+            Kind::Object => world.game.objects.iter().map(|(id, _)| id).collect(),
+            Kind::Map => world.game.maps.iter().map(|(id, _)| id).collect(),
             _ => Vec::new(),
         }
     }
 
     /// The components of `entity` that active packs declare, with what may change each (for the inspector).
     pub fn describe(&self, world: &WorldState, entity: EntityId) -> Vec<PackComponent> {
-        if world.pawns.get(entity).is_none() && world.objects.get(entity).is_none() {
+        if world.game.pawns.get(entity).is_none() && world.game.objects.get(entity).is_none() {
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -897,7 +897,7 @@ impl ScriptHost {
                 .get("pawn")
                 .and_then(Canon::as_str)
                 .and_then(|s| pg_core::id::parse_id(s).ok())
-                .filter(|id| ctx.world.pawns.get(*id).is_some());
+                .filter(|id| ctx.world.game.pawns.get(*id).is_some());
             let point = format!("event {}", event.kind);
             for pack_index in 0..self.packs.len() {
                 let Some(pack) = self.packs.get(pack_index) else {
@@ -1124,7 +1124,17 @@ impl System for Maintenance {
 /// The hook host the sim installs.
 pub struct HostHooks(pub Arc<Mutex<ScriptHost>>);
 
-impl HookHost for HostHooks {
+impl PackHost for HostHooks {
+    fn listens(&self, kind: &str) -> bool {
+        lock(&self.0).listens(kind)
+    }
+
+    fn deliver(&mut self, ctx: &mut TickCtx<'_>, events: &[Event]) {
+        lock(&self.0).deliver_events(ctx, events);
+    }
+}
+
+impl HookHost<Playground> for HostHooks {
     fn ask(
         &mut self,
         point: &'static HookPoint,
@@ -1160,14 +1170,6 @@ impl HookHost for HostHooks {
 
     fn describe(&self, world: &WorldState, subject: EntityId) -> Vec<PackComponent> {
         lock(&self.0).describe(world, subject)
-    }
-
-    fn listens(&self, kind: &str) -> bool {
-        lock(&self.0).listens(kind)
-    }
-
-    fn deliver(&mut self, ctx: &mut TickCtx<'_>, events: &[Event]) {
-        lock(&self.0).deliver_events(ctx, events);
     }
 
     fn take_overruns(&mut self) -> Vec<Overrun> {

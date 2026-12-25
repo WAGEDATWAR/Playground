@@ -1,12 +1,13 @@
 use super::*;
 use crate::commands::Command;
 use crate::content::{load_pack, ContentSet};
-use crate::hooks::{HookHost, HookPoint};
+use crate::hooks::{HookHost, HookPoint, PackHost};
 use crate::id::Kind;
 use crate::input::SimInput;
 use crate::map::Tile;
 use crate::pawn::{Position, Task};
 use crate::sim::Sim;
+use crate::world::Playground;
 use ob_content::ActionId;
 use ob_content::{ComponentRegistry, DirPack, Limits};
 
@@ -53,10 +54,11 @@ fn run_collect(sim: &mut Sim, ticks: u64, kinds_wanted: &[&str]) -> Vec<(String,
             }
         }
         // Whatever happens, talks are reciprocal and a pawn is in at most one.
-        for (id, p) in sim.world().pawns.iter() {
+        for (id, p) in sim.world().game.pawns.iter() {
             if let Some(t) = &p.talk {
                 let other = sim
                     .world()
+                    .game
                     .pawns
                     .get(t.partner)
                     .and_then(|o| o.talk.as_ref());
@@ -101,7 +103,7 @@ fn residents_talk_and_each_talk_changes_the_pair_and_leaves_memories() {
         d.relationships.as_ref().unwrap(),
     );
     let w = sim.world();
-    for (_, p) in w.pawns.iter() {
+    for (_, p) in w.game.pawns.iter() {
         let ordinary = p
             .memories
             .iter()
@@ -110,7 +112,7 @@ fn residents_talk_and_each_talk_changes_the_pair_and_leaves_memories() {
         assert!(ordinary <= mem.max_memories as usize, "bounded memories");
         assert!(p.memories.iter().any(|m| m.ty == "conversation"));
     }
-    for r in w.relationships.iter() {
+    for r in w.game.relationships.iter() {
         assert!((-1000..=1000).contains(&r.affinity));
         assert!(r.day_change.abs() <= rel.daily_cap, "{r:?}");
         assert!(rel.labels.iter().any(|l| l.id == r.label));
@@ -141,6 +143,7 @@ fn conversations_are_deterministic_and_survive_a_snapshot() {
     assert_eq!(resumed.world().state_hash(), whole.world().state_hash());
     assert!(whole
         .world()
+        .game
         .relationships
         .iter()
         .any(|r| r.last_interaction_tick > 0));
@@ -154,8 +157,14 @@ fn history_survives_a_save_and_load() {
     let text = w.to_canon().to_canonical_string();
     let back = WorldState::from_canon(&crate::canon::json::parse(&text).unwrap()).unwrap();
     assert_eq!(back.state_hash(), w.state_hash());
-    assert_eq!(back.relationships, w.relationships);
-    let count = |w: &WorldState| w.pawns.iter().map(|(_, p)| p.memories.len()).sum::<usize>();
+    assert_eq!(back.game.relationships, w.game.relationships);
+    let count = |w: &WorldState| {
+        w.game
+            .pawns
+            .iter()
+            .map(|(_, p)| p.memories.len())
+            .sum::<usize>()
+    };
     assert_eq!(count(&back), count(w));
 }
 
@@ -243,6 +252,7 @@ fn a_talk_is_called_off_when_the_two_drift_apart_and_changes_nothing() {
         sim.step().unwrap();
         found = sim
             .world()
+            .game
             .pawns
             .iter()
             .find(|(_, p)| p.talk.as_ref().is_some_and(|t| t.leader))
@@ -252,9 +262,14 @@ fn a_talk_is_called_off_when_the_two_drift_apart_and_changes_nothing() {
         }
     }
     let (leader, talk) = found.expect("someone talks within two days");
-    let before = sim.world().relationships.get(leader, talk.partner).cloned();
+    let before = sim
+        .world()
+        .game
+        .relationships
+        .get(leader, talk.partner)
+        .cloned();
     let mut snap = sim.snapshot();
-    if let Some(p) = snap.world.pawns.get_mut(talk.partner) {
+    if let Some(p) = snap.world.game.pawns.get_mut(talk.partner) {
         p.position.tile = Tile::new(p.position.tile.x + 30, p.position.tile.y);
     }
     snap.world.rebuild_derived();
@@ -268,9 +283,13 @@ fn a_talk_is_called_off_when_the_two_drift_apart_and_changes_nothing() {
         events.iter().any(|(k, _)| k == "conversation.cancelled"),
         "{events:?}"
     );
-    assert!(sim.world().pawns.get(leader).unwrap().talk.is_none());
+    assert!(sim.world().game.pawns.get(leader).unwrap().talk.is_none());
     assert_eq!(
-        sim.world().relationships.get(leader, talk.partner).cloned(),
+        sim.world()
+            .game
+            .relationships
+            .get(leader, talk.partner)
+            .cloned(),
         before,
         "a talk that was called off leaves the relationship alone"
     );
@@ -279,7 +298,9 @@ fn a_talk_is_called_off_when_the_two_drift_apart_and_changes_nothing() {
 /// Answers `relationship.delta_modifier` with 0 and `memory.importance_modifier` with 2000.
 struct Packs;
 
-impl HookHost for Packs {
+impl PackHost for Packs {}
+
+impl HookHost<Playground> for Packs {
     fn ask(&mut self, point: &'static HookPoint, _w: &WorldState, _s: EntityId) -> Vec<i64> {
         match point.id {
             "relationship.delta_modifier" => vec![0],
@@ -299,6 +320,7 @@ fn packs_can_scale_outcomes_within_the_clamps() {
     // A modifier of 0 cancels every change (starting relationships keep their starting affinity).
     let moved = |s: &Sim| {
         s.world()
+            .game
             .relationships
             .iter()
             .filter(|r| r.last_interaction_tick > 0)
@@ -311,6 +333,7 @@ fn packs_can_scale_outcomes_within_the_clamps() {
     // (importance 10) becomes at most 20.
     let max_new = hooked
         .world()
+        .game
         .pawns
         .iter()
         .flat_map(|(_, p)| p.memories.iter())
@@ -380,6 +403,7 @@ fn until_mid_talk(sim: &mut Sim) -> (EntityId, EntityId, Talk) {
         sim.step().unwrap();
         let found = sim
             .world()
+            .game
             .pawns
             .iter()
             .find(|(_, p)| p.talk.as_ref().is_some_and(|t| t.leader))
@@ -415,6 +439,7 @@ fn lines_recorded_during_a_talk_end_up_in_both_memories_and_are_recalled() {
     assert_eq!(events.len(), 1);
     assert_eq!(
         sim.world()
+            .game
             .pawns
             .get(a)
             .unwrap()
@@ -426,6 +451,7 @@ fn lines_recorded_during_a_talk_end_up_in_both_memories_and_are_recalled() {
     );
     assert_eq!(
         sim.world()
+            .game
             .pawns
             .get(b)
             .unwrap()
@@ -440,7 +466,7 @@ fn lines_recorded_during_a_talk_end_up_in_both_memories_and_are_recalled() {
     let d = data();
     let params = d.conversation.as_ref().unwrap();
     for (owner, other) in [(a, b), (b, a)] {
-        let p = sim.world().pawns.get(owner).unwrap();
+        let p = sim.world().game.pawns.get(owner).unwrap();
         let m = p
             .memories
             .iter()
@@ -466,6 +492,7 @@ fn lines_recorded_afterwards_are_attached_and_without_them_the_fallback_is_rebui
     let params = d.conversation.as_ref().unwrap();
     let memory_of = |sim: &Sim, owner: EntityId, other: EntityId| {
         sim.world()
+            .game
             .pawns
             .get(owner)
             .unwrap()
@@ -529,6 +556,7 @@ fn bad_recordings_are_refused_and_change_nothing() {
     // Nothing was recorded (the talk may have moved on a tick or two but holds no lines).
     assert!(sim
         .world()
+        .game
         .pawns
         .get(a)
         .unwrap()
@@ -566,7 +594,7 @@ fn talks_in(sim: &mut Sim, days: u64) -> Vec<(EntityId, Talk)> {
     let mut seen: Vec<(EntityId, Talk)> = Vec::new();
     for _ in 0..days * 14_400 / 10 {
         sim.run_ticks(10).unwrap();
-        for (id, p) in sim.world().pawns.iter() {
+        for (id, p) in sim.world().game.pawns.iter() {
             if let Some(t) = p.talk.as_ref().filter(|t| t.leader) {
                 if !seen.iter().any(|(a, s)| *a == id && s.started == t.started) {
                     seen.push((id, t.clone()));
@@ -596,7 +624,7 @@ fn talks_carry_a_tone_per_turn_the_bands_they_were_read_by_and_what_they_look_ba
             assert_eq!(t.topic, "remember");
             // Both really do share a conversation about it.
             let shared = |who: EntityId, other: EntityId| {
-                sim.world().pawns.get(who).is_some_and(|p| {
+                sim.world().game.pawns.get(who).is_some_and(|p| {
                     p.memories.iter().any(|m| {
                         m.talk.is_some()
                             && m.participants.contains(&other)
@@ -622,7 +650,7 @@ fn looking_back_keeps_the_remembered_conversation_from_fading() {
     for _ in 0..6 * 14_400 / 10 {
         sim.run_ticks(10).unwrap();
         let world = sim.world();
-        for (id, p) in world.pawns.iter() {
+        for (id, p) in world.game.pawns.iter() {
             let Some(t) = p.talk.as_ref().filter(|t| t.leader) else {
                 continue;
             };
@@ -648,7 +676,7 @@ fn looking_back_keeps_the_remembered_conversation_from_fading() {
         }
         // Close the ones that have ended.
         open.retain(|(a, b, started, mem_id, before)| {
-            let Some(p) = world.pawns.get(*a) else {
+            let Some(p) = world.game.pawns.get(*a) else {
                 return false;
             };
             if p.talk.as_ref().is_some_and(|t| t.started == *started) {
@@ -678,7 +706,13 @@ fn looking_back_keeps_the_remembered_conversation_from_fading() {
 fn residents_get_a_spread_of_personalities_and_outgoing_pairs_talk_more() {
     let mut sim = town("personalities");
     sim.run_ticks(2).unwrap();
-    let outgoing: Vec<i32> = sim.world().pawns.iter().map(|(_, p)| p.outgoing).collect();
+    let outgoing: Vec<i32> = sim
+        .world()
+        .game
+        .pawns
+        .iter()
+        .map(|(_, p)| p.outgoing)
+        .collect();
     assert!(outgoing.iter().all(|o| (-500..=500).contains(o)));
     assert!(
         outgoing.iter().any(|o| *o > 100) && outgoing.iter().any(|o| *o < -100),
@@ -689,9 +723,9 @@ fn residents_get_a_spread_of_personalities_and_outgoing_pairs_talk_more() {
         let mut s = town("personalities");
         s.run_ticks(2).unwrap();
         let mut snap = s.snapshot();
-        let ids: Vec<EntityId> = snap.world.pawns.iter().map(|(id, _)| id).collect();
+        let ids: Vec<EntityId> = snap.world.game.pawns.iter().map(|(id, _)| id).collect();
         for id in ids {
-            snap.world.pawns.get_mut(id).unwrap().outgoing = level;
+            snap.world.game.pawns.get_mut(id).unwrap().outgoing = level;
         }
         snap.world.rebuild_derived();
         let mut s = Sim::restore(snap, crate::pipeline::Pipeline::new()).with_content(content());

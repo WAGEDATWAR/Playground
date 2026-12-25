@@ -37,17 +37,20 @@ fn explain(args: &[String]) -> Result<ExitCode, String> {
     let at = p.parse::<u64>("at")?.unwrap_or(day * TICKS_PER_DAY + 301);
     sim.run_ticks(at).map_err(|e| e.to_string())?;
     let world = sim.world();
-    let pawn = world
-        .pawns
-        .get(pawn_id)
-        .ok_or_else(|| format!("no pawn {pawn_id} (the world has {})", world.pawns.len()))?;
-    let minutes = world.settings.slot_minutes.get();
+    let pawn = world.game.pawns.get(pawn_id).ok_or_else(|| {
+        format!(
+            "no pawn {pawn_id} (the world has {})",
+            world.game.pawns.len()
+        )
+    })?;
+    let minutes = world.game.settings.slot_minutes.get();
     print_pawn(pawn, world.clock.tick(), minutes);
     match &pawn.schedule {
         None => println!("\nno schedule yet (planning happens at a slot boundary)"),
         Some(s) => print_schedule(s, minutes),
     }
     let mine: Vec<_> = world
+        .game
         .commitments
         .iter()
         .filter(|(_, c)| c.parties().contains(&pawn_id))

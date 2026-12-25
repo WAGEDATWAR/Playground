@@ -7,6 +7,7 @@ use crate::pipeline::{Event, Pipeline, SystemSlot};
 use crate::schedule::{DutyTemplate, PlanInputs};
 use crate::sim::Sim;
 use crate::social::{PairKey, Relationship};
+use crate::world::TownWorld;
 use ob_content::schema::{Field, FieldSchema, ParamSchema};
 use ob_content::{ActionId, ComponentRegistry, DirPack, Limits, Origin, PackId};
 use std::sync::Arc;
@@ -73,13 +74,13 @@ fn rig(defs: Vec<ActionDef>, name: &str, friends: bool) -> Rig {
     let a = w.spawn_pawn("A", map, Tile::new(1, 1)).unwrap();
     let b = w.spawn_pawn("B", map, Tile::new(4, 1)).unwrap();
     for id in [a, b] {
-        let p = w.pawns.get_mut(id).unwrap();
+        let p = w.game.pawns.get_mut(id).unwrap();
         p.needs.insert("hunger".into(), 400);
         p.needs.insert("social".into(), 100);
     }
     if friends {
         let label = data.relationships.as_ref().unwrap().labels[1].id.clone();
-        w.relationships.set(Relationship {
+        w.game.relationships.set(Relationship {
             key: PairKey::new(a, b).unwrap(),
             affinity: 0,
             label,
@@ -144,12 +145,20 @@ fn kinds<'a>(events: &'a [Event], kind: &str) -> Vec<&'a Event> {
 const END: u64 = 1300;
 
 fn need(sim: &Sim, id: EntityId, n: &str) -> i32 {
-    *sim.world().pawns.get(id).unwrap().needs.get(n).unwrap()
+    *sim.world()
+        .game
+        .pawns
+        .get(id)
+        .unwrap()
+        .needs
+        .get(n)
+        .unwrap()
 }
 
 fn failure(r: &Rig) -> ReasonCode {
     r.sim
         .world()
+        .game
         .pawns
         .get(r.a)
         .unwrap()
@@ -213,9 +222,9 @@ fn a_relationship_effect_goes_through_the_daily_cap_and_a_memory_effect_remember
     let mut r = rig(vec![chat], "test.chat", true);
     let cap = data().relationships.as_ref().unwrap().daily_cap;
     let events = run_to(&mut r.sim, END);
-    let rel = r.sim.world().relationships.get(r.a, r.b).unwrap();
+    let rel = r.sim.world().game.relationships.get(r.a, r.b).unwrap();
     assert_eq!(rel.affinity, cap.min(900), "held to the pair's daily cap");
-    let mems = &r.sim.world().pawns.get(r.a).unwrap().memories;
+    let mems = &r.sim.world().game.pawns.get(r.a).unwrap().memories;
     assert_eq!(mems.len(), 1);
     assert_eq!(mems[0].ty, "shared_event");
     assert_eq!(mems[0].participants, vec![r.b]);
@@ -225,7 +234,15 @@ fn a_relationship_effect_goes_through_the_daily_cap_and_a_memory_effect_remember
     );
     assert!(mems[0].impact > 0);
     assert_eq!(kinds(&events, "memory.created").len(), 1);
-    assert!(r.sim.world().pawns.get(r.b).unwrap().memories.is_empty());
+    assert!(r
+        .sim
+        .world()
+        .game
+        .pawns
+        .get(r.b)
+        .unwrap()
+        .memories
+        .is_empty());
 }
 
 #[test]
@@ -350,7 +367,7 @@ fn company_is_judged_by_distance() {
     let b = w.spawn_pawn("B", map, Tile::new(9, 1)).unwrap();
     let near = Precondition::Company { radius: 5 };
     assert!(near.check(&w, a).is_err());
-    w.pawns.get_mut(b).unwrap().position.tile = Tile::new(4, 1);
+    w.game.pawns.get_mut(b).unwrap().position.tile = Tile::new(4, 1);
     assert!(near.check(&w, a).is_ok());
     let nonsense = Precondition::Capacity {
         id: "nonsense".into(),

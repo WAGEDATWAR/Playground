@@ -8,6 +8,7 @@ use pg_ui_model::journal::JournalEntry;
 /// The world's journal as window entries, oldest first.
 pub fn view(world: &WorldState) -> Vec<JournalEntry> {
     world
+        .game
         .journal
         .entries()
         .iter()
@@ -25,8 +26,8 @@ pub fn view(world: &WorldState) -> Vec<JournalEntry> {
 /// A cheap fingerprint of the journal (how many entries and the newest tick), to notice a change.
 pub fn stamp(world: &WorldState) -> (usize, Option<u64>) {
     (
-        world.journal.len(),
-        world.journal.entries().last().map(|e| e.tick),
+        world.game.journal.len(),
+        world.game.journal.entries().last().map(|e| e.tick),
     )
 }
 
@@ -72,9 +73,9 @@ mod tests {
         sim.run_ticks(4 * 14_400).unwrap();
         let w = sim.world();
         assert!(
-            w.journal.len() >= 5,
+            w.game.journal.len() >= 5,
             "{} entries in four days",
-            w.journal.len()
+            w.game.journal.len()
         );
         // Every entry's sentence exists in the string table and has no unfilled placeholder.
         let strings = content.strings();
@@ -88,10 +89,10 @@ mod tests {
         // Saved and loaded, the journal is the same; and a second run of the same town writes the same one.
         let text = w.to_canon().to_canonical_string();
         let back = WorldState::from_canon(&pg_core::canon::json::parse(&text).unwrap()).unwrap();
-        assert_eq!(back.journal, w.journal);
+        assert_eq!(back.game.journal, w.game.journal);
         let (mut again, _) = town("journal-real");
         again.run_ticks(4 * 14_400).unwrap();
-        assert_eq!(again.world().journal, w.journal);
+        assert_eq!(again.world().game.journal, w.game.journal);
         assert_eq!(stamp(w), stamp(again.world()));
     }
 }

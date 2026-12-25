@@ -145,7 +145,7 @@ impl Sim {
     }
 
     /// Installs the host that answers pack hooks (the script host).
-    pub fn set_hooks(&mut self, hooks: Option<Box<dyn crate::hooks::HookHost>>) {
+    pub fn set_hooks(&mut self, hooks: Option<Box<dyn crate::hooks::PackHost>>) {
         self.services.hooks = hooks;
     }
 
@@ -232,7 +232,10 @@ impl Sim {
 
         // 2. Advance the clock; flags describe the tick just entered.
         self.world.clock.advance()?;
-        let flags = flags_for(self.world.clock.tick(), self.world.settings.slot_minutes);
+        let flags = flags_for(
+            self.world.clock.tick(),
+            self.world.game.settings.slot_minutes,
+        );
 
         // 3. Systems.
         let mut report = TickReport::new(flags);
@@ -287,8 +290,8 @@ fn apply_input(
     match &stamped.input {
         SimInput::SettingChange(SettingChange::SlotMinutes(m)) => match SlotMinutes::new(*m) {
             Ok(slot) => {
-                let changed = world.settings.slot_minutes != slot;
-                world.settings.slot_minutes = slot;
+                let changed = world.game.settings.slot_minutes != slot;
+                world.game.settings.slot_minutes = slot;
                 if changed {
                     // Commitments are agreed in slots, so a different slot length voids them; schedules
                     // are replanned at the next slot boundary because their length no longer matches.
@@ -372,11 +375,11 @@ mod tests {
         let mut s = sim("alpha");
         run_days(&mut s, 1);
         assert_eq!(
-            s.world().probe.minutes,
+            s.world().game.probe.minutes,
             1440,
             "one probe step per game minute"
         );
-        assert_eq!(s.world().probe.days, 1, "one day boundary crossed");
+        assert_eq!(s.world().game.probe.days, 1, "one day boundary crossed");
     }
 
     #[test]
@@ -384,10 +387,10 @@ mod tests {
         let mut s = sim("alpha");
         s.submit(5, nudge(1_000_000)).unwrap();
         s.run_ticks(5).unwrap(); // ticks 0..=4 processed; the input (tick 5) has not applied yet
-        assert_eq!(s.world().probe.value, 0);
+        assert_eq!(s.world().game.probe.value, 0);
         let report = s.step().unwrap(); // processes tick 5
         assert_eq!(report.inputs_applied, 1);
-        assert_eq!(s.world().probe.value, 1_000_000);
+        assert_eq!(s.world().game.probe.value, 1_000_000);
         assert_eq!(
             report.events.first().map(|e| e.kind.as_str()),
             Some("dev.nudged")
@@ -410,15 +413,15 @@ mod tests {
         s.submit_now(SimInput::SettingChange(SettingChange::SlotMinutes(60)))
             .unwrap();
         let r = s.step().unwrap();
-        assert_eq!(s.world().settings.slot_minutes.get(), 60);
+        assert_eq!(s.world().game.settings.slot_minutes.get(), 60);
         assert_eq!(r.events[0].kind, "setting_changed");
 
-        let before = s.world().settings.clone();
+        let before = s.world().game.settings.clone();
         s.submit_now(SimInput::SettingChange(SettingChange::SlotMinutes(7)))
             .unwrap();
         let r = s.step().unwrap();
         assert_eq!(
-            s.world().settings,
+            s.world().game.settings,
             before,
             "an invalid value must not change anything"
         );

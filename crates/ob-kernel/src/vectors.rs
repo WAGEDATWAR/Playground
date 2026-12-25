@@ -132,7 +132,10 @@ pub fn run() -> Vec<VectorResult> {
         "rand(playground, worldgen.terrain, [], 0)",
         k,
         "744eb490",
-        format!("{:08x}", rand(seed, Stream::WorldgenTerrain, &[], 0)),
+        format!(
+            "{:08x}",
+            rand(seed, Stream::Raw("worldgen.terrain"), &[], 0)
+        ),
     ));
     out.push(v(
         "rand(playground, sched.variation, [pawn_1a, 7], 3)",
@@ -142,7 +145,7 @@ pub fn run() -> Vec<VectorResult> {
             "{:08x}",
             rand(
                 seed,
-                Stream::SchedVariation,
+                Stream::Raw("sched.variation"),
                 &[
                     Key::Id(EntityId::new(KindId::new(2, "pawn"), 46)),
                     Key::Int(7)

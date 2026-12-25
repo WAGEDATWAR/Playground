@@ -2,6 +2,7 @@ use super::*;
 use crate::id::Kind;
 use crate::map::{MapKind, Tile};
 use crate::social::{PairKey, Relationship};
+use crate::world::TownWorld;
 
 fn params(max: u32) -> MemoryParams {
     MemoryParams {
@@ -32,7 +33,7 @@ fn mem(w: &mut WorldState, severity: u8, impact: i32, tick: u64, with: EntityId)
 }
 
 fn relationship(w: &mut WorldState, a: EntityId, b: EntityId) {
-    w.relationships.set(Relationship {
+    w.game.relationships.set(Relationship {
         key: PairKey::new(a, b).unwrap(),
         affinity: 100,
         label: "acquaintance".into(),
@@ -55,8 +56,8 @@ fn a_pawn_never_keeps_more_than_the_bound_and_forgets_the_least_valuable_first()
         let m = mem(&mut w, sev_impact.0, sev_impact.1, 100 + i as u64, other);
         assert!(remember(&mut w, me, m, &p).is_empty());
     }
-    assert_eq!(w.pawns.get(me).unwrap().memories.len(), 3);
-    let weakest = w.pawns.get(me).unwrap().memories[0].id;
+    assert_eq!(w.game.pawns.get(me).unwrap().memories.len(), 3);
+    let weakest = w.game.pawns.get(me).unwrap().memories[0].id;
     let m = mem(&mut w, 1, 25, 200, other);
     let gone = remember(&mut w, me, m, &p);
     assert_eq!(
@@ -67,9 +68,9 @@ fn a_pawn_never_keeps_more_than_the_bound_and_forgets_the_least_valuable_first()
             why: Why::Crowded
         }]
     );
-    assert_eq!(w.pawns.get(me).unwrap().memories.len(), 3);
+    assert_eq!(w.game.pawns.get(me).unwrap().memories.len(), 3);
     // What was forgotten is summarised on the relationship.
-    let rel = w.relationships.get(me, other).unwrap();
+    let rel = w.game.relationships.get(me, other).unwrap();
     assert_eq!(
         (rel.forgotten, rel.last_topic.as_deref()),
         (1, Some("small_talk"))
@@ -104,13 +105,13 @@ fn persistent_memories_survive_the_bound_and_the_passing_days() {
         let m = mem(&mut w, 1, 10, 20 + t, ids[1]);
         remember(&mut w, ids[0], m, &p);
     }
-    let kept = &w.pawns.get(ids[0]).unwrap().memories;
+    let kept = &w.game.pawns.get(ids[0]).unwrap().memories;
     assert!(kept.iter().any(|m| m.id == big_id));
     assert_eq!(kept.len(), 2);
     for _ in 0..400 {
         age_memories(&mut w, ids[0], &p);
     }
-    let kept = &w.pawns.get(ids[0]).unwrap().memories;
+    let kept = &w.game.pawns.get(ids[0]).unwrap().memories;
     assert_eq!(kept.len(), 1, "only the persistent one is left");
     assert_eq!(kept[0].id, big_id);
     assert_eq!(kept[0].retention, 1000, "persistent memories do not fade");
@@ -138,7 +139,7 @@ fn low_severity_memories_fade_faster_and_are_forgotten_when_retention_runs_out()
         Some((17, minor_id)),
         "1000 / 60 rounds up to 17 days"
     );
-    assert!(w.pawns.get(ids[0]).unwrap().memories.is_empty());
+    assert!(w.game.pawns.get(ids[0]).unwrap().memories.is_empty());
     let _ = major_id;
 }
 
@@ -205,7 +206,7 @@ proptest::proptest! {
                 }
                 remember(&mut w, ids[0], m, &p);
             }
-            let kept = &w.pawns.get(ids[0]).unwrap().memories;
+            let kept = &w.game.pawns.get(ids[0]).unwrap().memories;
             let ordinary = kept.iter().filter(|m| !is_persistent(m, &p)).count();
             proptest::prop_assert!(ordinary <= 8, "{ordinary} ordinary memories");
             for id in &persistent {

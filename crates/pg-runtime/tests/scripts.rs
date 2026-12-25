@@ -188,7 +188,7 @@ fn the_tai_chi_pack_adds_an_action_and_a_system_and_the_inspector_names_it_for_b
     }
     assert!(problems.is_empty(), "{problems:?}");
     assert!(!done.is_empty(), "somebody practised");
-    let ids: Vec<EntityId> = sim.world().pawns.iter().map(|(id, _)| id).collect();
+    let ids: Vec<EntityId> = sim.world().game.pawns.iter().map(|(id, _)| id).collect();
     let (mut teachers, mut others) = (0, 0);
     for id in ids {
         let v = resident_view(&mut sim, id).unwrap();
@@ -245,6 +245,7 @@ fn a_plan_answer_that_the_tai_chi_pack_moved_is_attributed_in_the_inspector() {
     sim.run_ticks(14_400 + 6_000).unwrap();
     let teacher = sim
         .world()
+        .game
         .pawns
         .iter()
         .find(|(_, p)| {
@@ -261,6 +262,7 @@ fn a_plan_answer_that_the_tai_chi_pack_moved_is_attributed_in_the_inspector() {
     };
     let asker = sim
         .world()
+        .game
         .relationships
         .of(teacher)
         .find_map(|r| r.key.other(teacher))
@@ -269,6 +271,7 @@ fn a_plan_answer_that_the_tai_chi_pack_moved_is_attributed_in_the_inspector() {
     let mut snap = sim.snapshot();
     let mut rel = snap
         .world
+        .game
         .relationships
         .get(asker, teacher)
         .unwrap()
@@ -281,12 +284,12 @@ fn a_plan_answer_that_the_tai_chi_pack_moved_is_attributed_in_the_inspector() {
         .commitment
         .decline_below;
     rel.affinity = line - 5;
-    snap.world.relationships.set(rel);
+    snap.world.game.relationships.set(rel);
     let answer = |factory: &SimFactory| {
         let mut sim = factory.restore(snap.clone());
         let moved = expected(&mut sim, asker);
         let now = sim.world().clock.tick();
-        let at = sim.world().pawns.get(teacher).unwrap().position.tile;
+        let at = sim.world().game.pawns.get(teacher).unwrap().position.tile;
         sim.submit(
             now,
             SimInput::Command {
@@ -306,6 +309,7 @@ fn a_plan_answer_that_the_tai_chi_pack_moved_is_attributed_in_the_inspector() {
         sim.run_ticks(310).unwrap();
         let state = sim
             .world()
+            .game
             .commitments
             .iter()
             .map(|(_, c)| c)
@@ -381,5 +385,5 @@ fn the_tai_chi_town_shadow_verifies_rewinds_and_runs_in_safe_mode() {
     let mut safe = factory.safe_mode().restore(r.sim.snapshot());
     safe.run_ticks(14_400).unwrap();
     assert_eq!(safe.world().ext, kept);
-    assert_eq!(safe.world().pawns.len(), 14);
+    assert_eq!(safe.world().game.pawns.len(), 14);
 }

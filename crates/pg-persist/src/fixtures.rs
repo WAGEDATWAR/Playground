@@ -37,7 +37,9 @@ fn the_v3_fixture_still_loads_to_its_recorded_hash() {
         migrated.to_canonical_string()
     );
     // And it is a living world, not an empty one.
-    assert!(world.pawns.len() >= 4 && world.pawns.iter().any(|(_, p)| p.schedule.is_some()));
+    assert!(
+        world.game.pawns.len() >= 4 && world.game.pawns.iter().any(|(_, p)| p.schedule.is_some())
+    );
 }
 
 #[test]
@@ -52,9 +54,9 @@ fn the_v4_fixture_loads_directly_to_its_recorded_hash_and_writes_back_identicall
     let world = WorldState::from_canon(&migrated).unwrap();
     assert_eq!(world.state_hash().to_hex(), expected_hash.trim());
     assert_eq!(world.to_canon().to_canonical_string(), text.trim_end());
-    assert!(world.pawns.len() >= 4);
-    assert!(!world.town.buildings.is_empty() && !world.households.is_empty());
-    assert!(world.pawns.iter().all(|(_, p)| p.home_tile.is_some()));
+    assert!(world.game.pawns.len() >= 4);
+    assert!(!world.game.town.buildings.is_empty() && !world.game.households.is_empty());
+    assert!(world.game.pawns.iter().all(|(_, p)| p.home_tile.is_some()));
 }
 
 #[test]

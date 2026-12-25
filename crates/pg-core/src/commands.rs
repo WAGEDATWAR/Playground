@@ -16,7 +16,7 @@ use crate::object::{Location, Parent};
 use crate::pawn::Route;
 use crate::pipeline::Event;
 use crate::reason::ReasonCode;
-use crate::world::WorldState;
+use crate::world::{TownWorld, WorldState};
 
 /// Gameplay commands (UI → core). Grows with the milestones; non-exhaustive on purpose.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -417,7 +417,7 @@ pub(crate) fn apply(
             Err(why) => events.push(rejected(tick, "record_dialogue", why)),
         },
         Command::DevNudge { amount } => {
-            world.probe.value = world.probe.value.saturating_add(i64::from(*amount));
+            world.game.probe.value = world.game.probe.value.saturating_add(i64::from(*amount));
             events.push(event(
                 tick,
                 "dev.nudged",
@@ -519,7 +519,7 @@ pub(crate) fn apply(
             }
         }
         Command::DevMove { pawn, to } => {
-            let Some(p) = world.pawns.get(*pawn) else {
+            let Some(p) = world.game.pawns.get(*pawn) else {
                 events.push(rejected(tick, "dev_move", &format!("no pawn {pawn}")));
                 return;
             };
@@ -531,7 +531,7 @@ pub(crate) fn apply(
                 ));
                 return;
             }
-            if let Some(p) = world.pawns.get_mut(*pawn) {
+            if let Some(p) = world.game.pawns.get_mut(*pawn) {
                 p.route = Some(Route::to(*to));
             }
             events.push(event(
@@ -577,7 +577,7 @@ pub(crate) fn apply(
                 ));
             }
         }
-        Command::DevSetBlocked { map, at, blocked } => match world.maps.get_mut(*map) {
+        Command::DevSetBlocked { map, at, blocked } => match world.game.maps.get_mut(*map) {
             None => events.push(rejected(tick, "dev_set_blocked", &format!("no map {map}"))),
             Some(m) => match m.set_blocked(*at, *blocked) {
                 Ok(()) => events.push(event(
@@ -625,7 +625,7 @@ fn propose(world: &mut WorldState, tick: u64, events: &mut Vec<Event>, args: Pro
 }
 
 fn cancel(world: &mut WorldState, tick: u64, events: &mut Vec<Event>, id: EntityId) {
-    let Some(c) = world.commitments.get_mut(id) else {
+    let Some(c) = world.game.commitments.get_mut(id) else {
         return events.push(rejected(
             tick,
             "dev_cancel_commitment",
@@ -641,7 +641,12 @@ fn cancel(world: &mut WorldState, tick: u64, events: &mut Vec<Event>, id: Entity
     }
     let parties = c.parties();
     for who in parties {
-        if let Some(schedule) = world.pawns.get_mut(who).and_then(|p| p.schedule.as_mut()) {
+        if let Some(schedule) = world
+            .game
+            .pawns
+            .get_mut(who)
+            .and_then(|p| p.schedule.as_mut())
+        {
             let held: Vec<u32> = schedule
                 .reservations()
                 .filter(|r| r.commitment == Some(id))

@@ -24,7 +24,7 @@ use crate::pipeline::{System, TickCtx};
 use crate::reason::ReasonCode;
 use crate::schedule::{plan_day_from, replan_from, reserve_commitment, DaySchedule, PlanInputs};
 use crate::time::TICKS_PER_DAY;
-use crate::world::WorldState;
+use crate::world::{TownWorld, WorldState};
 use std::sync::Arc;
 
 /// Supplies the planner's inputs for a pawn's day. Pure: it reads the world and decides nothing random
@@ -58,6 +58,7 @@ pub fn gather_inputs(
     // (The hook is applied by the planner systems, which can ask packs; this function only reads.)
     inputs.commitments.extend(
         world
+            .game
             .commitments
             .iter()
             .filter(|(_, c)| c.is_binding() && c.day == day && c.parties().contains(&pawn))
@@ -67,11 +68,11 @@ pub fn gather_inputs(
 }
 
 fn pawn_ids(world: &WorldState) -> Vec<EntityId> {
-    world.pawns.iter().map(|(id, _)| id).collect()
+    world.game.pawns.iter().map(|(id, _)| id).collect()
 }
 
 fn slots_per_day(world: &WorldState) -> u32 {
-    world.settings.slot_minutes.slots_per_day()
+    world.game.settings.slot_minutes.slots_per_day()
 }
 
 /// Plans every pawn's day at the day boundary.
@@ -123,7 +124,7 @@ fn plan_pawn(ctx: &mut TickCtx<'_>, source: &dyn PlanSource, pawn: EntityId, fro
         u32::try_from(schedule.reservations().count()).unwrap_or(u32::MAX),
         u32::try_from(schedule.dropped.len()).unwrap_or(u32::MAX),
     );
-    if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+    if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
         p.schedule = Some(schedule);
         p.replan = None;
     }
@@ -147,7 +148,7 @@ impl System for DayPlannerSystem {
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
         for pawn in pawn_ids(ctx.world) {
             end_task(ctx, pawn);
-            if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+            if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
                 p.intent = Intent::Free;
             }
             plan_pawn(ctx, self.source.as_ref(), pawn, 0);
@@ -160,7 +161,7 @@ impl System for DayPlannerSystem {
 fn replan_pass(ctx: &mut TickCtx<'_>, source: &dyn PlanSource) {
     let boundary = ctx.flags.slot_of_day;
     for pawn in pawn_ids(ctx.world) {
-        let Some(p) = ctx.world.pawns.get(pawn) else {
+        let Some(p) = ctx.world.game.pawns.get(pawn) else {
             continue;
         };
         let slots = slots_per_day(ctx.world);
@@ -179,7 +180,7 @@ fn replan_pass(ctx: &mut TickCtx<'_>, source: &dyn PlanSource) {
         let mut inputs = gather_inputs(source, ctx.world, pawn, ctx.flags.day);
         apply_leisure_hook(ctx, pawn, &mut inputs);
         let seed = ctx.world.seed();
-        if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+        if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
             if let Some(s) = p.schedule.as_mut() {
                 replan_from(s, seed, pawn, from, &inputs, &request.why);
             }
@@ -216,7 +217,7 @@ impl System for ReservationActivatorSystem {
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
         replan_pass(ctx, self.source.as_ref());
         for pawn in pawn_ids(ctx.world) {
-            let Some(p) = ctx.world.pawns.get(pawn) else {
+            let Some(p) = ctx.world.game.pawns.get(pawn) else {
                 continue;
             };
             let wanted = p
@@ -234,7 +235,7 @@ impl System for ReservationActivatorSystem {
                 continue;
             }
             end_task(ctx, pawn);
-            if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+            if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
                 p.intent = wanted;
             }
             ctx.mark_changed(pawn);
@@ -244,7 +245,7 @@ impl System for ReservationActivatorSystem {
 
 /// Drops a pawn's task (and its route, if the task was walking).
 fn end_task(ctx: &mut TickCtx<'_>, pawn: EntityId) {
-    if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+    if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
         if let Some(t) = p.task.take() {
             if t.moving {
                 p.route = None;
@@ -256,7 +257,7 @@ fn end_task(ctx: &mut TickCtx<'_>, pawn: EntityId) {
 /// Ends the pawn's task with a reason, records it, and (usually) asks for a replan of the rest of the day.
 fn fail_task(ctx: &mut TickCtx<'_>, pawn: EntityId, reason: ReasonCode, replan: bool) {
     let slot = ctx.flags.slot_of_day;
-    let Some(p) = ctx.world.pawns.get_mut(pawn) else {
+    let Some(p) = ctx.world.game.pawns.get_mut(pawn) else {
         return;
     };
     let reservation = match (&p.task, p.intent) {
@@ -307,10 +308,10 @@ impl System for TaskPlannerSystem {
     }
 
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
-        let slot_ticks = ctx.world.settings.slot_minutes.ticks();
+        let slot_ticks = ctx.world.game.settings.slot_minutes.ticks();
         let day_start = ctx.flags.day.saturating_mul(TICKS_PER_DAY);
         for pawn in pawn_ids(ctx.world) {
-            let Some(p) = ctx.world.pawns.get(pawn) else {
+            let Some(p) = ctx.world.game.pawns.get(pawn) else {
                 continue;
             };
             let Intent::Reservation(id) = p.intent else {
@@ -326,7 +327,7 @@ impl System for TaskPlannerSystem {
                 .map(|r| (r.action.clone(), r.params.clone(), r.end()));
             let Some((action, params, end_slot)) = reservation else {
                 // The reservation vanished (replanned away): nothing to do.
-                if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+                if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
                     p.intent = Intent::Free;
                 }
                 continue;
@@ -344,7 +345,7 @@ impl System for TaskPlannerSystem {
             }
             match self.registry.instantiate(&action, &params, end_tick) {
                 Ok(inst) => {
-                    if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+                    if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
                         p.task = Some(Task {
                             reservation: id,
                             action: action.clone(),
@@ -390,7 +391,7 @@ impl System for ActivitySystem {
 
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
         for pawn in pawn_ids(ctx.world) {
-            let Some(p) = ctx.world.pawns.get(pawn) else {
+            let Some(p) = ctx.world.game.pawns.get(pawn) else {
                 continue;
             };
             let Some(task) = &p.task else { continue };
@@ -417,12 +418,13 @@ fn advance(
     // A step can finish and the next begin in the same tick; the step count bounds the loop.
     let limit = ctx
         .world
+        .game
         .pawns
         .get(pawn)
         .and_then(|p| p.task.as_ref())
         .map_or(0, |t| t.steps.len() + 1);
     for _ in 0..limit {
-        let Some(p) = ctx.world.pawns.get(pawn) else {
+        let Some(p) = ctx.world.game.pawns.get(pawn) else {
             return;
         };
         let Some(task) = &p.task else { return };
@@ -434,7 +436,7 @@ fn advance(
             Some(Step::MoveTo { goal, within }) => {
                 if here.manhattan(goal) <= within {
                     if moving {
-                        if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+                        if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
                             p.route = None; // close enough: stop walking
                         }
                     }
@@ -444,7 +446,7 @@ fn advance(
                         fail_task(ctx, pawn, ReasonCode::simple("blocked_destination"), true);
                         return;
                     };
-                    if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+                    if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
                         p.route = Some(crate::pawn::Route::to(target));
                         p.move_failure = None;
                         if let Some(t) = p.task.as_mut() {
@@ -486,6 +488,7 @@ fn walk_target(
     let free = |t: Tile| {
         world.is_passable(map, t)
             && world
+                .game
                 .occupancy
                 .occupant(map, t)
                 .is_none_or(|other| other == pawn)
@@ -522,7 +525,13 @@ fn step_done(
     data: Option<&GameData>,
 ) {
     let mut done = None;
-    if let Some(t) = ctx.world.pawns.get_mut(pawn).and_then(|p| p.task.as_mut()) {
+    if let Some(t) = ctx
+        .world
+        .game
+        .pawns
+        .get_mut(pawn)
+        .and_then(|p| p.task.as_mut())
+    {
         t.current += 1;
         t.moving = false;
         if t.is_done() {
@@ -562,6 +571,7 @@ fn finish_effects(
     };
     let params = ctx
         .world
+        .game
         .pawns
         .get(pawn)
         .and_then(|p| p.schedule.as_ref())
@@ -594,6 +604,7 @@ impl System for CommitmentSystem {
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
         let mut order: Vec<(u64, EntityId)> = ctx
             .world
+            .game
             .commitments
             .iter()
             .filter(|(_, c)| !c.state.is_terminal())
@@ -601,7 +612,7 @@ impl System for CommitmentSystem {
             .collect();
         order.sort();
         for (_, id) in order {
-            let Some(c) = ctx.world.commitments.get(id).cloned() else {
+            let Some(c) = ctx.world.game.commitments.get(id).cloned() else {
                 continue;
             };
             let outcome = match c.state {
@@ -635,7 +646,7 @@ impl System for CommitmentSystem {
 }
 
 fn set_state(ctx: &mut TickCtx<'_>, id: EntityId, state: CommitState, reason: ReasonCode) -> bool {
-    let Some(c) = ctx.world.commitments.get_mut(id) else {
+    let Some(c) = ctx.world.game.commitments.get_mut(id) else {
         return false;
     };
     let explain = reason.explain();
@@ -668,6 +679,7 @@ fn culprits(ctx: &TickCtx<'_>, c: &Commitment) -> Vec<EntityId> {
     }
     let held = |who: EntityId| {
         ctx.world
+            .game
             .pawns
             .get(who)
             .and_then(|p| p.schedule.as_ref())
@@ -680,6 +692,7 @@ fn culprits(ctx: &TickCtx<'_>, c: &Commitment) -> Vec<EntityId> {
             !held(*w)
                 || place.is_some_and(|t| {
                     ctx.world
+                        .game
                         .pawns
                         .get(*w)
                         .is_none_or(|p| p.position.tile.manhattan(t) > MEET_RADIUS)
@@ -687,6 +700,7 @@ fn culprits(ctx: &TickCtx<'_>, c: &Commitment) -> Vec<EntityId> {
         })
         .filter(|w| {
             ctx.world
+                .game
                 .pawns
                 .get(*w)
                 .is_some_and(|p| p.capacities.can_act())
@@ -715,6 +729,7 @@ fn plan_kept(ctx: &mut TickCtx<'_>, c: &Commitment, data: &GameData) {
         );
         if let Some(v) = ctx
             .world
+            .game
             .pawns
             .get_mut(who)
             .and_then(|p| p.needs.get_mut("social"))
@@ -787,6 +802,7 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
     if let Some(rel) = data.and_then(|d| d.relationships.as_ref()) {
         let affinity = ctx
             .world
+            .game
             .relationships
             .get(c.proposer, c.invitee)
             .map(|r| i64::from(r.affinity));
@@ -823,10 +839,12 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
     }
     let (Some(a), Some(b)) = (
         ctx.world
+            .game
             .pawns
             .get(c.proposer)
             .and_then(|p| p.schedule.clone()),
         ctx.world
+            .game
             .pawns
             .get(c.invitee)
             .and_then(|p| p.schedule.clone()),
@@ -921,12 +939,12 @@ fn reserve_for_both(
                 }
             }
         }
-        if let Some(row) = ctx.world.commitments.get_mut(c.id) {
+        if let Some(row) = ctx.world.game.commitments.get_mut(c.id) {
             row.start = start;
         }
     }
     for (who, schedule) in [(c.proposer, a), (c.invitee, b)] {
-        if let Some(p) = ctx.world.pawns.get_mut(who) {
+        if let Some(p) = ctx.world.game.pawns.get_mut(who) {
             p.schedule = Some(schedule);
         }
     }
@@ -938,7 +956,12 @@ fn reserve_for_both(
 fn move_for_both(ctx: &mut TickCtx<'_>, c: &Commitment) -> Result<(), String> {
     let mut days = Vec::new();
     for who in c.parties() {
-        let day = ctx.world.pawns.get(who).and_then(|p| p.schedule.clone());
+        let day = ctx
+            .world
+            .game
+            .pawns
+            .get(who)
+            .and_then(|p| p.schedule.clone());
         let Some(mut s) = day.filter(|s| s.day == c.day) else {
             return Err(format!("{who} has no plan for today"));
         };
@@ -956,7 +979,7 @@ fn move_for_both(ctx: &mut TickCtx<'_>, c: &Commitment) -> Result<(), String> {
         return Err("a participant has no plan for today".to_owned());
     };
     let start = reserve_for_both(ctx, c, a, b)?;
-    if let Some(row) = ctx.world.commitments.get_mut(c.id) {
+    if let Some(row) = ctx.world.game.commitments.get_mut(c.id) {
         // The answer now names the new time; who moved the answer stays with it.
         let mut accepted = accepted_at(start, c.len);
         for key in [REGARD_SHIFT, REGARD_BY] {
@@ -1010,6 +1033,7 @@ fn progress(ctx: &mut TickCtx<'_>, c: &Commitment) -> Outcome {
     }
     let held = |who: EntityId| {
         ctx.world
+            .game
             .pawns
             .get(who)
             .and_then(|p| p.schedule.as_ref())
@@ -1049,6 +1073,7 @@ fn progress(ctx: &mut TickCtx<'_>, c: &Commitment) -> Outcome {
         .filter(|w| {
             place.is_some_and(|t| {
                 ctx.world
+                    .game
                     .pawns
                     .get(*w)
                     .is_none_or(|p| p.position.tile.manhattan(t) > MEET_RADIUS)

@@ -61,7 +61,7 @@ fn preview(args: &[String]) -> Result<ExitCode, String> {
             "~ water  , sand  = road  : sidewalk  _ plaza floor  @ gathering place  . grass  h a resident's home tile\nH home  S shop  O office  C civic\n"
         );
     }
-    let t = &world.town;
+    let t = &world.game.town;
     let kinds: Vec<String> = DistrictKind::ALL
         .iter()
         .map(|k| {
@@ -86,8 +86,8 @@ fn preview(args: &[String]) -> Result<ExitCode, String> {
     println!(
         "residents: {} in {} household(s); {} starting relationship(s); {} gathering place(s)",
         outcome.residents,
-        world.households.len(),
-        world.relationships.len(),
+        world.game.households.len(),
+        world.game.relationships.len(),
         t.gathering.len()
     );
     println!(

@@ -1,35 +1,29 @@
-//! `WorldState` (Blueprint §4.5). Every table has a canonical form, and the state hash is the combination
-//! of per-table hashes, so a divergence between two runs can be localized to the first table that differs.
+//! Playground's world (Blueprint §4.5): its settings and tables, declared on the kernel's [`World`].
 //!
-//! Milestone 0.4 adds the first real entity tables (maps, objects, pawns). Needs, memories,
-//! relationships and the rest arrive with Stage 1.
+//! The kernel owns the clock, the id and random counters, the pack component store, and how a world is
+//! hashed, saved and restored. This module says what a town is made of.
 
 use crate::canon::{Canon, ToCanon};
 use crate::commitment::Commitment;
-use crate::hash::{combine_row_hashes, combine_table_hashes, hash_value, StateHash};
-use crate::id::{EntityId, IdCounters, IdsExhausted, Kind};
+use crate::id::{EntityId, IdsExhausted, Kind, KindSet};
+use crate::journal::Journal;
 use crate::map::{MapData, MapError, MapKind, MoveCosts, Tile};
 use crate::object::ObjectInstance;
 use crate::occupancy::{Occupancy, OccupancyError};
 use crate::pawn::{Pawn, Position};
-use crate::read::{ReadError, Reader};
-use crate::rng::Seed;
+use crate::read::Reader;
+use crate::rng::{StreamSet, Streams};
 use crate::social::{Household, Relationship, Relationships};
 use crate::table::Table;
-use crate::time::{Clock, SlotMinutes};
+use crate::time::SlotMinutes;
 use crate::town::Town;
-use std::collections::BTreeMap;
+pub use ob_kernel::game::{Game, StateModule, StateTable};
+use ob_kernel::world::read_table;
+pub use ob_kernel::world::{differing_rows, RestoreError, World, WorldMeta};
 use std::fmt;
 
 /// Bumped whenever the saved shape of `WorldState` changes (migrations hang off this, §13.5).
 pub const SCHEMA_VERSION: u32 = 4;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorldMeta {
-    pub name: String,
-    /// The text the player typed (or was generated); the numeric seed derives from it.
-    pub seed_text: String,
-}
 
 /// Movement tuning (Blueprint §6.3, §7.4). These are world settings, not derived values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,28 +104,6 @@ pub struct Probe {
     pub days: u64,
 }
 
-/// The entities whose rows differ between two worlds in `table`: present in only one, or different in
-/// both. Empty for tables without rows or when the table is identical.
-pub fn differing_rows(a: &WorldState, b: &WorldState, table: &str) -> Vec<String> {
-    let (Some(ra), Some(rb)) = (a.row_hashes(table), b.row_hashes(table)) else {
-        return Vec::new();
-    };
-    let mb: BTreeMap<&String, &StateHash> = rb.iter().map(|(k, h)| (k, h)).collect();
-    let ma: BTreeMap<&String, &StateHash> = ra.iter().map(|(k, h)| (k, h)).collect();
-    let mut out: Vec<String> = ra
-        .iter()
-        .filter(|(k, h)| mb.get(k) != Some(&h))
-        .map(|(k, _)| k.clone())
-        .collect();
-    out.extend(
-        rb.iter()
-            .filter(|(k, _)| !ma.contains_key(k))
-            .map(|(k, _)| k.clone()),
-    );
-    out.sort();
-    out
-}
-
 /// Why a world mutation was refused. A refused mutation changes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorldError {
@@ -182,73 +154,136 @@ impl From<OccupancyError> for WorldError {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorldState {
-    pub schema: u32,
-    pub meta: WorldMeta,
+/// Playground, as the kernel sees it (Oberon step X4, D-105).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Playground;
+
+impl Game for Playground {
+    type State = PlaygroundState;
+    const SCHEMA_VERSION: u32 = SCHEMA_VERSION;
+    const HASH_DOMAIN: &'static str = "pg-rows-v1";
+
+    fn kinds() -> &'static KindSet {
+        Kind::set()
+    }
+
+    fn streams() -> &'static StreamSet {
+        Streams::set()
+    }
+}
+
+/// The world of a Playground town: the kernel's fields, and [`PlaygroundState`] in `game`.
+pub type WorldState = World<Playground>;
+
+/// Playground's settings and tables.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlaygroundState {
     pub settings: WorldSettings,
-    pub clock: Clock,
-    pub id_counters: IdCounters,
-    /// Sequentially consumed RNG streams: stream name -> next counter (§5.1).
-    pub rng_counters: BTreeMap<String, u32>,
     pub maps: Table<MapData>,
     pub objects: Table<ObjectInstance>,
     pub pawns: Table<Pawn>,
     pub households: Table<Household>,
     pub relationships: Relationships,
     /// What happened in the town that is worth noticing, newest last (D-058).
-    pub journal: crate::journal::Journal,
+    pub journal: Journal,
     pub commitments: Table<Commitment>,
     pub town: Town,
     pub probe: Probe,
-    /// Pack-defined component values and pack health (empty without packs, and then not hashed).
-    pub ext: crate::ext::ExtStore,
-    /// Derived from `pawns` and `maps`; never hashed or saved. Call [`WorldState::rebuild_derived`] after
-    /// loading.
+    /// Derived from `pawns` and `maps`; never hashed or saved. Rebuilt by
+    /// [`StateModule::rebuild_derived`] after loading.
     pub occupancy: Occupancy,
 }
 
-impl WorldState {
-    pub fn new(name: impl Into<String>, seed_text: impl Into<String>) -> WorldState {
-        WorldState {
-            schema: SCHEMA_VERSION,
-            meta: WorldMeta {
-                name: name.into(),
-                seed_text: seed_text.into(),
+impl StateModule for PlaygroundState {
+    fn tables(&self) -> Vec<(&'static str, StateTable<'_>)> {
+        vec![
+            ("commitments", StateTable::of(&self.commitments)),
+            ("households", StateTable::of(&self.households)),
+            ("journal", StateTable::Value(&self.journal)),
+            ("maps", StateTable::of(&self.maps)),
+            ("objects", StateTable::of(&self.objects)),
+            ("pawns", StateTable::of(&self.pawns)),
+            ("probe", StateTable::Value(&self.probe)),
+            (
+                "relationships",
+                StateTable::Rows(Box::new(
+                    self.relationships
+                        .iter()
+                        .map(|r| (r.key.text(), r as &dyn ToCanon)),
+                )),
+            ),
+            ("settings", StateTable::Value(&self.settings)),
+            ("town", StateTable::Value(&self.town)),
+        ]
+    }
+
+    fn read(r: &Reader<'_>) -> Result<PlaygroundState, RestoreError> {
+        let settings_c = r.child("settings")?;
+        let s = settings_c.reader();
+        s.only(&["movement", "slot_minutes", "tone"])?;
+        let m_c = s.child("movement")?;
+        let m = m_c.reader();
+        m.only(&[
+            "max_repaths",
+            "max_wait_ticks",
+            "move_ticks_per_tile",
+            "path_expansion_cap",
+        ])?;
+        let slot_c = s.child("slot_minutes")?;
+        let tone_c = s.child("tone")?;
+        let settings = WorldSettings {
+            tone: TonePreset::parse(tone_c.reader().str()?)
+                .ok_or_else(|| tone_c.reader().err("expected cozy, standard or mature"))?,
+            slot_minutes: SlotMinutes::new(slot_c.reader().u32()?)
+                .map_err(|e| slot_c.reader().err(e.to_string()))?,
+            movement: MovementSettings {
+                max_repaths: m.child("max_repaths")?.reader().u32()?,
+                max_wait_ticks: m.child("max_wait_ticks")?.reader().u32()?,
+                move_ticks_per_tile: m.child("move_ticks_per_tile")?.reader().u32()?,
+                path_expansion_cap: m.child("path_expansion_cap")?.reader().u32()?,
             },
-            settings: WorldSettings::default(),
-            clock: Clock::new(),
-            id_counters: IdCounters::new(),
-            rng_counters: BTreeMap::new(),
-            maps: Table::new(),
-            objects: Table::new(),
-            pawns: Table::new(),
-            households: Table::new(),
-            relationships: Relationships::new(),
-            journal: crate::journal::Journal::new(),
-            commitments: Table::new(),
-            town: Town::default(),
-            probe: Probe::default(),
-            ext: crate::ext::ExtStore::new(),
+        };
+        let probe_c = r.child("probe")?;
+        let p = probe_c.reader();
+        p.only(&["days", "minutes", "value"])?;
+        let probe = Probe {
+            days: p.child("days")?.reader().u64()?,
+            minutes: p.child("minutes")?.reader().u64()?,
+            value: p.child("value")?.reader().i64()?,
+        };
+        Ok(PlaygroundState {
+            settings,
+            maps: read_table(r, "maps", MapData::from_reader, |m| m.id)?,
+            objects: read_table(r, "objects", ObjectInstance::from_reader, |o| o.id)?,
+            pawns: read_table(r, "pawns", Pawn::from_reader, |p| p.id)?,
+            households: read_table(r, "households", Household::from_reader, |h| h.id)?,
+            relationships: {
+                let mut rels = Relationships::new();
+                for (key, child) in r.child("relationships")?.reader().entries()? {
+                    let rel = Relationship::from_reader(child.reader())?;
+                    if rel.key.text() != key {
+                        return Err(RestoreError::KeyMismatch {
+                            table: "relationships",
+                            key,
+                        });
+                    }
+                    rels.set(rel);
+                }
+                rels
+            },
+            journal: match r.maybe("journal")? {
+                Some(c) => Journal::from_reader(c.reader())?,
+                None => Journal::new(),
+            },
+            commitments: read_table(r, "commitments", Commitment::from_reader, |c| c.id)?,
+            town: Town::from_reader(r.child("town")?.reader())?,
+            probe,
+            // Rebuilt from the tables by `rebuild_derived`.
             occupancy: Occupancy::new(),
-        }
+        })
     }
 
-    /// The numeric world seed.
-    pub fn seed(&self) -> Seed {
-        Seed::from_text(&self.meta.seed_text)
-    }
-
-    /// Takes the next counter for a sequentially consumed stream, or `None` if it is exhausted.
-    pub fn next_stream_counter(&mut self, stream: &str) -> Option<u32> {
-        let slot = self.rng_counters.entry(stream.to_owned()).or_insert(0);
-        let current = *slot;
-        *slot = slot.checked_add(1)?;
-        Some(current)
-    }
-
-    /// Rebuilds everything derived from authoritative state (currently the occupancy grids).
-    pub fn rebuild_derived(&mut self) {
+    fn rebuild_derived(&mut self) {
         let mut occ = Occupancy::new();
         for (_, map) in self.maps.iter() {
             occ.add_map(map);
@@ -260,27 +295,49 @@ impl WorldState {
         self.occupancy = occ;
     }
 
+    fn accepts_components(&self, entity: EntityId) -> bool {
+        match entity.kind() {
+            Kind::Pawn => self.pawns.contains(entity),
+            Kind::Object => self.objects.contains(entity),
+            Kind::Map => self.maps.contains(entity),
+            _ => false,
+        }
+    }
+}
+
+/// Changes to a town that touch both the kernel's id counters and Playground's tables.
+pub trait TownWorld {
     /// Creates an empty (all-grass) map and returns its id.
-    pub fn create_map(&mut self, kind: MapKind, w: i32, h: i32) -> Result<EntityId, WorldError> {
+    fn create_map(&mut self, kind: MapKind, w: i32, h: i32) -> Result<EntityId, WorldError>;
+
+    /// Whether a pawn could stand on `tile` of `map` (in bounds, not blocked, passable terrain).
+    fn is_passable(&self, map: EntityId, tile: Tile) -> bool;
+
+    /// Creates a pawn standing on `tile`. Refused if the tile is impassable, taken, or the name is invalid.
+    fn spawn_pawn(&mut self, name: &str, map: EntityId, tile: Tile)
+        -> Result<EntityId, WorldError>;
+}
+
+impl TownWorld for WorldState {
+    fn create_map(&mut self, kind: MapKind, w: i32, h: i32) -> Result<EntityId, WorldError> {
         // Validate the size before consuming an id.
         MapData::new(EntityId::new(Kind::Map, 0), kind, w, h)?;
         let id = self.id_counters.allocate(Kind::Map)?;
         let map = MapData::new(id, kind, w, h)?;
-        self.occupancy.add_map(&map);
+        self.game.occupancy.add_map(&map);
         // Fresh ids are unique, so this cannot collide.
-        let _ = self.maps.insert(id, map);
+        let _ = self.game.maps.insert(id, map);
         Ok(id)
     }
 
-    /// Whether a pawn could stand on `tile` of `map` (in bounds, not blocked, passable terrain).
-    pub fn is_passable(&self, map: EntityId, tile: Tile) -> bool {
-        self.maps
+    fn is_passable(&self, map: EntityId, tile: Tile) -> bool {
+        self.game
+            .maps
             .get(map)
             .is_some_and(|m| MoveCosts::default().step_cost(m, tile).is_some())
     }
 
-    /// Creates a pawn standing on `tile`. Refused if the tile is impassable, taken, or the name is invalid.
-    pub fn spawn_pawn(
+    fn spawn_pawn(
         &mut self,
         name: &str,
         map: EntityId,
@@ -290,85 +347,20 @@ impl WorldState {
         {
             return Err(WorldError::BadName(name.to_owned()));
         }
-        if !self.maps.contains(map) {
+        if !self.game.maps.contains(map) {
             return Err(WorldError::UnknownMap(map));
         }
         if !self.is_passable(map, tile) {
             return Err(WorldError::NotPassable(tile));
         }
-        if let Some(by) = self.occupancy.occupant(map, tile) {
+        if let Some(by) = self.game.occupancy.occupant(map, tile) {
             return Err(OccupancyError::Occupied { tile, by }.into());
         }
         let id = self.id_counters.allocate(Kind::Pawn)?;
-        self.occupancy.place(map, tile, id)?;
+        self.game.occupancy.place(map, tile, id)?;
         let pawn = Pawn::new(id, name, Position { map, tile });
-        let _ = self.pawns.insert(id, pawn);
+        let _ = self.game.pawns.insert(id, pawn);
         Ok(id)
-    }
-
-    /// Per-row hashes of an entity table (`maps`, `objects`, `pawns`, `commitments`), in id order, or
-    /// `None` for a table that has no rows (S-023).
-    pub fn row_hashes(&self, table: &str) -> Option<Vec<(String, StateHash)>> {
-        fn rows<T: ToCanon>(t: &Table<T>) -> Vec<(String, StateHash)> {
-            t.iter()
-                .map(|(id, row)| (id.to_string(), hash_value(row)))
-                .collect()
-        }
-        match table {
-            "maps" => Some(rows(&self.maps)),
-            "objects" => Some(rows(&self.objects)),
-            "pawns" => Some(rows(&self.pawns)),
-            "households" => Some(rows(&self.households)),
-            "relationships" => Some(
-                self.relationships
-                    .iter()
-                    .map(|r| (r.key.text(), hash_value(r)))
-                    .collect(),
-            ),
-            "commitments" => Some(rows(&self.commitments)),
-            "ext" if !self.ext.is_empty() => Some(self.ext.row_hashes()),
-            _ => None,
-        }
-    }
-
-    /// Per-table hashes in a fixed order. Entity tables hash as the combination of their rows.
-    pub fn table_hashes(&self) -> Vec<(&'static str, StateHash)> {
-        let table = |name: &str| combine_row_hashes(&self.row_hashes(name).unwrap_or_default());
-        let mut tables = vec![
-            ("clock", hash_value(&self.clock)),
-            ("commitments", table("commitments")),
-            ("households", table("households")),
-            ("id_counters", hash_value(&self.id_counters)),
-            ("journal", hash_value(&self.journal)),
-            ("maps", table("maps")),
-            ("meta", hash_value(&self.meta)),
-            ("objects", table("objects")),
-            ("pawns", table("pawns")),
-            ("probe", hash_value(&self.probe)),
-            ("relationships", table("relationships")),
-            ("rng_counters", hash_value(&self.rng_counters)),
-            ("settings", hash_value(&self.settings)),
-            ("town", hash_value(&self.town)),
-        ];
-        // Extension data joins the hash only when there is some, so worlds without packs keep their hashes.
-        if !self.ext.is_empty() {
-            tables.insert(3, ("ext", table("ext")));
-        }
-        tables
-    }
-
-    /// The combined state hash (Blueprint §5.4).
-    pub fn state_hash(&self) -> StateHash {
-        combine_table_hashes(self.table_hashes())
-    }
-}
-
-impl ToCanon for WorldMeta {
-    fn to_canon(&self) -> Canon {
-        Canon::map([
-            ("name", self.name.to_canon()),
-            ("seed_text", self.seed_text.to_canon()),
-        ])
     }
 }
 
@@ -403,221 +395,17 @@ impl ToCanon for Probe {
     }
 }
 
-impl ToCanon for WorldState {
-    /// The authoritative state. `occupancy` is derived and deliberately absent.
-    fn to_canon(&self) -> Canon {
-        let mut doc = Canon::map([
-            ("schema", self.schema.to_canon()),
-            ("meta", self.meta.to_canon()),
-            ("settings", self.settings.to_canon()),
-            ("clock", self.clock.to_canon()),
-            ("id_counters", self.id_counters.to_canon()),
-            ("rng_counters", self.rng_counters.to_canon()),
-            ("maps", self.maps.to_canon()),
-            ("objects", self.objects.to_canon()),
-            ("pawns", self.pawns.to_canon()),
-            ("households", self.households.to_canon()),
-            ("relationships", self.relationships.to_canon()),
-            ("journal", self.journal.to_canon()),
-            ("commitments", self.commitments.to_canon()),
-            ("town", self.town.to_canon()),
-            ("probe", self.probe.to_canon()),
-        ]);
-        if let (false, Canon::Map(m)) = (self.ext.is_empty(), &mut doc) {
-            m.insert("ext".to_owned(), self.ext.to_canon());
-        }
-        doc
-    }
-}
-
-/// Why a saved world could not be restored.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RestoreError {
-    /// The save was written by a different schema than this build reads (migrate it first).
-    Schema {
-        found: u32,
-        expected: u32,
-    },
-    Read(ReadError),
-    /// A table key does not match the id inside the row.
-    KeyMismatch {
-        table: &'static str,
-        key: String,
-    },
-}
-
-impl fmt::Display for RestoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            RestoreError::Schema { found, expected } => write!(
-                f,
-                "save schema {found} cannot be read directly (this build reads {expected})"
-            ),
-            RestoreError::Read(e) => write!(f, "{e}"),
-            RestoreError::KeyMismatch { table, key } => {
-                write!(f, "{table}: key '{key}' does not match the row's id")
-            }
-        }
-    }
-}
-
-impl std::error::Error for RestoreError {}
-
-impl From<ReadError> for RestoreError {
-    fn from(e: ReadError) -> Self {
-        RestoreError::Read(e)
-    }
-}
-
-fn read_table<T>(
-    r: &Reader<'_>,
-    name: &'static str,
-    decode: impl Fn(Reader<'_>) -> Result<T, ReadError>,
-    id_of: impl Fn(&T) -> EntityId,
-) -> Result<Table<T>, RestoreError> {
-    let mut table = Table::new();
-    for (key, child) in r.child(name)?.reader().entries()? {
-        let row = decode(child.reader())?;
-        if id_of(&row).to_string() != key {
-            return Err(RestoreError::KeyMismatch { table: name, key });
-        }
-        // Keys are unique in an object, so the row ids are too.
-        let _ = table.insert(id_of(&row), row);
-    }
-    Ok(table)
-}
-
-impl WorldState {
-    /// Decodes a world from its canonical form and rebuilds derived state. Unknown fields, bad ranges,
-    /// inconsistent tables and wrong schemas are refused with a path to the problem; the caller (the
-    /// persistence layer) runs migrations first and `validate_containment` afterwards.
-    pub fn from_canon(c: &Canon) -> Result<WorldState, RestoreError> {
-        let r = Reader::new(c, "");
-        r.only(&[
-            "schema",
-            "meta",
-            "settings",
-            "clock",
-            "id_counters",
-            "rng_counters",
-            "maps",
-            "objects",
-            "pawns",
-            "households",
-            "relationships",
-            "journal",
-            "commitments",
-            "town",
-            "probe",
-            "ext",
-        ])?;
-        let found = r.child("schema")?.reader().u32()?;
-        if found != SCHEMA_VERSION {
-            return Err(RestoreError::Schema {
-                found,
-                expected: SCHEMA_VERSION,
-            });
-        }
-        let meta_c = r.child("meta")?;
-        let meta_r = meta_c.reader();
-        meta_r.only(&["name", "seed_text"])?;
-        let meta = WorldMeta {
-            name: meta_r.child("name")?.reader().str()?.to_owned(),
-            seed_text: meta_r.child("seed_text")?.reader().str()?.to_owned(),
-        };
-        let settings_c = r.child("settings")?;
-        let s = settings_c.reader();
-        s.only(&["movement", "slot_minutes", "tone"])?;
-        let m_c = s.child("movement")?;
-        let m = m_c.reader();
-        m.only(&[
-            "max_repaths",
-            "max_wait_ticks",
-            "move_ticks_per_tile",
-            "path_expansion_cap",
-        ])?;
-        let slot_c = s.child("slot_minutes")?;
-        let tone_c = s.child("tone")?;
-        let settings = WorldSettings {
-            tone: TonePreset::parse(tone_c.reader().str()?)
-                .ok_or_else(|| tone_c.reader().err("expected cozy, standard or mature"))?,
-            slot_minutes: SlotMinutes::new(slot_c.reader().u32()?)
-                .map_err(|e| slot_c.reader().err(e.to_string()))?,
-            movement: MovementSettings {
-                max_repaths: m.child("max_repaths")?.reader().u32()?,
-                max_wait_ticks: m.child("max_wait_ticks")?.reader().u32()?,
-                move_ticks_per_tile: m.child("move_ticks_per_tile")?.reader().u32()?,
-                path_expansion_cap: m.child("path_expansion_cap")?.reader().u32()?,
-            },
-        };
-        let clock_c = r.child("clock")?;
-        clock_c.reader().only(&["tick"])?;
-        let clock = Clock::from_tick(clock_c.reader().child("tick")?.reader().u64()?);
-        let mut rng_counters = BTreeMap::new();
-        for (name, child) in r.child("rng_counters")?.reader().entries()? {
-            rng_counters.insert(name, child.reader().u32()?);
-        }
-        let probe_c = r.child("probe")?;
-        let p = probe_c.reader();
-        p.only(&["days", "minutes", "value"])?;
-        let probe = Probe {
-            days: p.child("days")?.reader().u64()?,
-            minutes: p.child("minutes")?.reader().u64()?,
-            value: p.child("value")?.reader().i64()?,
-        };
-        let mut world = WorldState {
-            schema: found,
-            meta,
-            settings,
-            clock,
-            id_counters: crate::id::counters_from_reader(r.child("id_counters")?.reader())?,
-            rng_counters,
-            maps: read_table(&r, "maps", MapData::from_reader, |m| m.id)?,
-            objects: read_table(&r, "objects", ObjectInstance::from_reader, |o| o.id)?,
-            pawns: read_table(&r, "pawns", Pawn::from_reader, |p| p.id)?,
-            households: read_table(&r, "households", Household::from_reader, |h| h.id)?,
-            relationships: {
-                let mut rels = Relationships::new();
-                for (key, child) in r.child("relationships")?.reader().entries()? {
-                    let rel = Relationship::from_reader(child.reader())?;
-                    if rel.key.text() != key {
-                        return Err(RestoreError::KeyMismatch {
-                            table: "relationships",
-                            key,
-                        });
-                    }
-                    rels.set(rel);
-                }
-                rels
-            },
-            journal: match r.maybe("journal")? {
-                Some(c) => crate::journal::Journal::from_reader(c.reader())?,
-                None => crate::journal::Journal::new(),
-            },
-            commitments: read_table(&r, "commitments", Commitment::from_reader, |c| c.id)?,
-            town: Town::from_reader(r.child("town")?.reader())?,
-            probe,
-            ext: match r.maybe("ext")? {
-                Some(c) => crate::ext::ExtStore::from_reader(c.reader())?,
-                None => crate::ext::ExtStore::new(),
-            },
-            occupancy: Occupancy::new(),
-        };
-        world.rebuild_derived();
-        Ok(world)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rng::Seed;
 
     #[test]
     fn identical_worlds_hash_identically_and_any_change_shows() {
         let a = WorldState::new("Town", "seed");
         let mut b = WorldState::new("Town", "seed");
         assert_eq!(a.state_hash(), b.state_hash());
-        b.probe.value = 1;
+        b.game.probe.value = 1;
         assert_ne!(a.state_hash(), b.state_hash());
     }
 
@@ -625,7 +413,7 @@ mod tests {
     fn the_table_hash_localizes_a_change() {
         let a = WorldState::new("Town", "seed");
         let mut b = a.clone();
-        b.settings.slot_minutes = SlotMinutes::new(60).unwrap();
+        b.game.settings.slot_minutes = SlotMinutes::new(60).unwrap();
         let diff: Vec<_> = a
             .table_hashes()
             .into_iter()
@@ -645,14 +433,36 @@ mod tests {
         );
     }
 
+    /// What every recorded hash and save was made with: a change here breaks them all.
     #[test]
-    fn stream_counters_advance_per_stream() {
-        let mut w = WorldState::new("a", "x");
-        assert_eq!(w.next_stream_counter("s1"), Some(0));
-        assert_eq!(w.next_stream_counter("s1"), Some(1));
-        assert_eq!(w.next_stream_counter("s2"), Some(0));
-        w.rng_counters.insert("full".into(), u32::MAX);
-        assert_eq!(w.next_stream_counter("full"), None);
+    fn the_declaration_to_the_kernel_is_pinned() {
+        assert_eq!(ob_kernel::game::check_declaration::<Playground>(), Ok(()));
+        assert_eq!(Playground::HASH_DOMAIN, "pg-rows-v1");
+        assert_eq!(Playground::SCHEMA_VERSION, 4);
+        let names: Vec<_> = WorldState::new("Town", "seed")
+            .table_hashes()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "clock",
+                "commitments",
+                "households",
+                "id_counters",
+                "journal",
+                "maps",
+                "meta",
+                "objects",
+                "pawns",
+                "probe",
+                "relationships",
+                "rng_counters",
+                "settings",
+                "town",
+            ]
+        );
     }
 
     #[test]
@@ -671,8 +481,8 @@ mod tests {
         assert_eq!(m.to_string(), "map_1");
         let p = w.spawn_pawn("Ann", m, Tile::new(2, 3)).unwrap();
         assert_eq!(p.to_string(), "pawn_1");
-        assert_eq!(w.occupancy.occupant(m, Tile::new(2, 3)), Some(p));
-        assert_eq!(w.pawns.get(p).unwrap().position.tile, Tile::new(2, 3));
+        assert_eq!(w.game.occupancy.occupant(m, Tile::new(2, 3)), Some(p));
+        assert_eq!(w.game.pawns.get(p).unwrap().position.tile, Tile::new(2, 3));
     }
 
     #[test]
@@ -698,7 +508,8 @@ mod tests {
             w.spawn_pawn("Ann", EntityId::new(Kind::Map, 7), Tile::new(0, 0)),
             Err(WorldError::UnknownMap(_))
         ));
-        w.maps
+        w.game
+            .maps
             .get_mut(m)
             .unwrap()
             .set_blocked(Tile::new(1, 1), true)
@@ -723,12 +534,12 @@ mod tests {
         let a = w.spawn_pawn("Ann", m, Tile::new(1, 1)).unwrap();
         let b = w.spawn_pawn("Bob", m, Tile::new(4, 4)).unwrap();
         let hash = w.state_hash();
-        let expected = w.occupancy.clone();
-        w.occupancy = Occupancy::new();
+        let expected = w.game.occupancy.clone();
+        w.game.occupancy = Occupancy::new();
         w.rebuild_derived();
-        assert_eq!(w.occupancy, expected);
-        assert_eq!(w.occupancy.occupant(m, Tile::new(1, 1)), Some(a));
-        assert_eq!(w.occupancy.occupant(m, Tile::new(4, 4)), Some(b));
+        assert_eq!(w.game.occupancy, expected);
+        assert_eq!(w.game.occupancy.occupant(m, Tile::new(1, 1)), Some(a));
+        assert_eq!(w.game.occupancy.occupant(m, Tile::new(4, 4)), Some(b));
         assert_eq!(w.state_hash(), hash, "occupancy is not part of the hash");
     }
 
@@ -748,12 +559,12 @@ mod tests {
         assert!(differing_rows(&a, &b, "pawns").is_empty());
         assert_eq!(a.state_hash(), b.state_hash());
         let id = EntityId::new(Kind::Pawn, 2);
-        b.pawns.get_mut(id).unwrap().name = "Robert".into();
+        b.game.pawns.get_mut(id).unwrap().name = "Robert".into();
         assert_ne!(a.state_hash(), b.state_hash());
         assert_eq!(differing_rows(&a, &b, "pawns"), ["pawn_2"]);
         assert!(differing_rows(&a, &b, "maps").is_empty());
         // Added and removed rows are reported too, in id order.
-        b.pawns.remove(EntityId::new(Kind::Pawn, 3));
+        b.game.pawns.remove(EntityId::new(Kind::Pawn, 3));
         let m = EntityId::new(Kind::Map, 1);
         b.spawn_pawn("Dee", m, Tile::new(5, 5)).unwrap();
         assert_eq!(
@@ -772,7 +583,8 @@ mod tests {
         let mut b = a.clone();
         let (p1, p2) = (EntityId::new(Kind::Pawn, 1), EntityId::new(Kind::Pawn, 2));
         let hh = b.id_counters.allocate(Kind::Household).unwrap();
-        b.households
+        b.game
+            .households
             .insert(
                 hh,
                 Household {
@@ -794,7 +606,7 @@ mod tests {
         assert_eq!(changed(&a, &b), ["households", "id_counters"]);
         assert_eq!(differing_rows(&a, &b, "households"), ["hh_1"]);
         let mut c = b.clone();
-        c.relationships.set(Relationship {
+        c.game.relationships.set(Relationship {
             key: PairKey::new(p1, p2).unwrap(),
             affinity: 300,
             label: "friendly".into(),
@@ -808,8 +620,9 @@ mod tests {
         assert_eq!(differing_rows(&b, &c, "relationships"), ["pawn_1+pawn_2"]);
         // Fields on a pawn change that pawn's row and nothing else.
         let mut d = c.clone();
-        d.pawns.get_mut(p1).unwrap().mood = "cheerful".into();
-        d.pawns
+        d.game.pawns.get_mut(p1).unwrap().mood = "cheerful".into();
+        d.game
+            .pawns
             .get_mut(p1)
             .unwrap()
             .needs
@@ -822,13 +635,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(back.state_hash(), d.state_hash());
-        assert_eq!(back.households.len(), 1);
+        assert_eq!(back.game.households.len(), 1);
     }
 
     #[test]
     fn a_relationship_row_under_the_wrong_key_is_refused_on_load() {
         let mut w = world_with_pawns();
-        w.relationships.set(crate::social::Relationship {
+        w.game.relationships.set(crate::social::Relationship {
             key: crate::social::PairKey::new(
                 EntityId::new(Kind::Pawn, 1),
                 EntityId::new(Kind::Pawn, 2),
@@ -866,10 +679,10 @@ mod tests {
         assert_eq!(a.table_hashes(), b.table_hashes());
         // Renaming an id (same content) changes the table hash.
         let mut c = a.clone();
-        let row = c.pawns.remove(EntityId::new(Kind::Pawn, 1)).unwrap();
+        let row = c.game.pawns.remove(EntityId::new(Kind::Pawn, 1)).unwrap();
         let mut moved = row.clone();
         moved.id = EntityId::new(Kind::Pawn, 9);
-        c.pawns.insert(moved.id, moved).unwrap();
+        c.game.pawns.insert(moved.id, moved).unwrap();
         assert_ne!(
             a.table_hashes().iter().find(|(n, _)| *n == "pawns"),
             c.table_hashes().iter().find(|(n, _)| *n == "pawns")

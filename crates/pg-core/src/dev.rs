@@ -12,9 +12,9 @@ use crate::id::EntityId;
 use crate::map::{Tile, ROAD, SAND, SIDEWALK, WATER};
 use crate::num::Permille;
 use crate::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx};
-use crate::rng::{Key, Rng, Stream};
+use crate::rng::{Key, Rng, Streams};
 use crate::schedule::{DutyTemplate, LeisureOption, PlanInputs};
-use crate::world::WorldState;
+use crate::world::{TownWorld, WorldState};
 use ob_content::ActionId;
 use std::sync::Arc;
 
@@ -27,11 +27,11 @@ impl System for DevProbeSystem {
     }
 
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
-        let index = i64::try_from(ctx.world.probe.minutes).unwrap_or(i64::MAX);
-        let rng = Rng::new(ctx.world.seed(), Stream::DevProbe, &[Key::Int(index)]);
+        let index = i64::try_from(ctx.world.game.probe.minutes).unwrap_or(i64::MAX);
+        let rng = Rng::new(ctx.world.seed(), Streams::DevProbe, &[Key::Int(index)]);
         let step = rng.int_in(0, 0, 999).unwrap_or(500) - 500;
-        ctx.world.probe.value = ctx.world.probe.value.saturating_add(i64::from(step));
-        ctx.world.probe.minutes = ctx.world.probe.minutes.saturating_add(1);
+        ctx.world.game.probe.value = ctx.world.game.probe.value.saturating_add(i64::from(step));
+        ctx.world.game.probe.minutes = ctx.world.game.probe.minutes.saturating_add(1);
     }
 }
 
@@ -44,7 +44,7 @@ impl System for DevDaySystem {
     }
 
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
-        ctx.world.probe.days = ctx.world.probe.days.saturating_add(1);
+        ctx.world.game.probe.days = ctx.world.game.probe.days.saturating_add(1);
         let day = ctx.flags.day;
         ctx.emit("dev.day_started", Canon::map([("day", day.to_canon())]));
     }
@@ -58,11 +58,11 @@ pub struct DevPlanSource;
 impl DevPlanSource {
     /// A seeded passable tile on the pawn's map; `day` of -1 gives the pawn's fixed workplace.
     pub(crate) fn tile(world: &WorldState, pawn: EntityId, day: i64, salt: i64) -> Option<Tile> {
-        let p = world.pawns.get(pawn)?;
-        let map = world.maps.get(p.position.map)?;
+        let p = world.game.pawns.get(pawn)?;
+        let map = world.game.maps.get(p.position.map)?;
         let rng = Rng::new(
             world.seed(),
-            Stream::DevPlan,
+            Streams::DevPlan,
             &[Key::Id(pawn), Key::Int(day), Key::Int(salt)],
         );
         (0..200u32).find_map(|c| {
@@ -84,7 +84,7 @@ impl PlanSource for DevPlanSource {
     }
 
     fn inputs(&self, world: &WorldState, pawn: EntityId, day: u64) -> PlanInputs {
-        let slots = world.settings.slot_minutes.slots_per_day();
+        let slots = world.game.settings.slot_minutes.slots_per_day();
         let hour = |h: u32| slots.saturating_mul(h) / 24;
         let day = i64::try_from(day).unwrap_or(i64::MAX);
         let (Ok(idle), Ok(walk)) = (ActionId::new("idle_at"), ActionId::new("move_to")) else {
@@ -166,7 +166,7 @@ pub fn generate_dev_map(world: &mut WorldState, id: EntityId, style: u8) {
     }
     const BLOCK: i32 = 12;
     let seed = world.seed();
-    let Some(map) = world.maps.get_mut(id) else {
+    let Some(map) = world.game.maps.get_mut(id) else {
         return;
     };
     let (w, h) = (map.width(), map.height());
@@ -197,7 +197,7 @@ pub fn generate_dev_map(world: &mut WorldState, id: EntityId, style: u8) {
         for bx in 0..(w / BLOCK) {
             let rng = Rng::new(
                 seed,
-                Stream::DevMap,
+                Streams::DevMap,
                 &[
                     Key::Id(id),
                     Key::Int(i64::from(bx)),
@@ -224,19 +224,19 @@ pub fn generate_dev_map(world: &mut WorldState, id: EntityId, style: u8) {
 
 /// A seeded random tile of `map` that a pawn could be placed on now, or `None` if none is found.
 pub fn random_free_tile(world: &WorldState, map: EntityId) -> Option<Tile> {
-    let m = world.maps.get(map)?;
+    let m = world.game.maps.get(map)?;
     let rng = Rng::new(
         world.seed(),
-        Stream::DevSpawn,
+        Streams::DevSpawn,
         &[
             Key::Id(map),
-            Key::Int(i64::try_from(world.pawns.len()).unwrap_or(0)),
+            Key::Int(i64::try_from(world.game.pawns.len()).unwrap_or(0)),
         ],
     );
     (0..400u32).find_map(|c| {
         let x = rng.int_in(c.wrapping_mul(2), 0, m.width() - 1)?;
         let y = rng.int_in(c.wrapping_mul(2).wrapping_add(1), 0, m.height() - 1)?;
         let t = Tile::new(x, y);
-        (world.is_passable(map, t) && world.occupancy.occupant(map, t).is_none()).then_some(t)
+        (world.is_passable(map, t) && world.game.occupancy.occupant(map, t).is_none()).then_some(t)
     })
 }

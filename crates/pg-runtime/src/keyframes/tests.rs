@@ -214,7 +214,7 @@ impl System for Leaky {
     }
 
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
-        ctx.world.probe.value +=
+        ctx.world.game.probe.value +=
             i64::try_from(LEAK.fetch_add(1, Ordering::SeqCst) % 7).unwrap_or(0);
     }
 }

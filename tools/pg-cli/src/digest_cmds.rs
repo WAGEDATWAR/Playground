@@ -231,6 +231,7 @@ pub fn digest(spec: &DigestSpec, content: &Arc<ContentSet>) -> Result<String, St
     let world = sim.world();
     let name = |id: EntityId| {
         world
+            .game
             .pawns
             .get(id)
             .map_or_else(|| id.to_string(), |p| p.name.clone())
@@ -244,7 +245,7 @@ pub fn digest(spec: &DigestSpec, content: &Arc<ContentSet>) -> Result<String, St
         spec.seed,
         spec.w,
         spec.h,
-        world.pawns.len(),
+        world.game.pawns.len(),
         spec.days,
         short(&world.state_hash())
     ));
@@ -314,12 +315,12 @@ pub fn digest(spec: &DigestSpec, content: &Arc<ContentSet>) -> Result<String, St
             .join(", ")
     ));
     let mut by_label: BTreeMap<String, u32> = BTreeMap::new();
-    for r in world.relationships.iter() {
+    for r in world.game.relationships.iter() {
         *by_label.entry(r.label.clone()).or_default() += 1;
     }
     out.push_str(&format!(
         "  relationships ({}): {}\n",
-        world.relationships.len(),
+        world.game.relationships.len(),
         ranked
             .iter()
             .rev()
@@ -327,7 +328,7 @@ pub fn digest(spec: &DigestSpec, content: &Arc<ContentSet>) -> Result<String, St
             .collect::<Vec<_>>()
             .join(", ")
     ));
-    let mut pairs: Vec<_> = world.relationships.iter().collect();
+    let mut pairs: Vec<_> = world.game.relationships.iter().collect();
     pairs.sort_by(|a, b| b.affinity.cmp(&a.affinity).then(a.key.cmp(&b.key)));
     if let (Some(best), Some(worst)) = (pairs.first(), pairs.last()) {
         out.push_str(&format!(
@@ -342,6 +343,7 @@ pub fn digest(spec: &DigestSpec, content: &Arc<ContentSet>) -> Result<String, St
     }
     out.push_str("\nFrom the journal (the most recent notable entries)\n");
     let notable: Vec<_> = world
+        .game
         .journal
         .entries()
         .iter()

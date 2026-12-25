@@ -407,6 +407,7 @@ pub fn resolve_destination(
     place: &PlaceRef,
 ) -> Result<Tile, DestinationError> {
     let m = world
+        .game
         .maps
         .get(map)
         .ok_or(DestinationError::UnknownMap(map))?;
@@ -414,6 +415,7 @@ pub fn resolve_destination(
         PlaceRef::Tile(t) => vec![*t],
         PlaceRef::ObjectPoint { object, point } => {
             let obj = world
+                .game
                 .objects
                 .get(*object)
                 .ok_or(DestinationError::UnknownObject(*object))?;
@@ -461,6 +463,7 @@ pub fn resolve_destination(
         .filter(|t| costs.step_cost(m, *t).is_some())
         .filter(|t| {
             world
+                .game
                 .occupancy
                 .occupant(map, *t)
                 .is_none_or(|by| Some(by) == requester)
@@ -474,6 +477,7 @@ mod tests {
     use super::*;
     use crate::id::Kind;
     use crate::map::{MapKind, ROAD, SAND, WATER};
+    use crate::world::TownWorld;
     use proptest::prelude::*;
 
     fn map(w: i32, h: i32) -> MapData {
@@ -921,7 +925,7 @@ mod tests {
             resolve_destination(&w, &c, m, t(0, 0), None, &PlaceRef::Tile(t(3, 3))),
             Err(DestinationError::BlockedDestination)
         );
-        let me = w.occupancy.occupant(m, t(3, 3));
+        let me = w.game.occupancy.occupant(m, t(3, 3));
         assert_eq!(
             resolve_destination(&w, &c, m, t(0, 0), me, &PlaceRef::Tile(t(3, 3))),
             Ok(t(3, 3)),

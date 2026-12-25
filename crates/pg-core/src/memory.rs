@@ -47,7 +47,7 @@ pub fn is_persistent(m: &Memory, params: &MemoryParams) -> bool {
 
 fn roll_up(world: &mut WorldState, pawn: EntityId, m: &Memory) {
     for other in &m.participants {
-        if let Some(rel) = world.relationships.get_mut(pawn, *other) {
+        if let Some(rel) = world.game.relationships.get_mut(pawn, *other) {
             rel.forgotten = rel.forgotten.saturating_add(1);
             if m.topic.is_some() {
                 rel.last_topic = m.topic.clone();
@@ -63,7 +63,7 @@ pub fn remember(
     memory: Memory,
     params: &MemoryParams,
 ) -> Vec<Forgotten> {
-    let Some(p) = world.pawns.get_mut(pawn) else {
+    let Some(p) = world.game.pawns.get_mut(pawn) else {
         return Vec::new();
     };
     p.memories.push(memory);
@@ -108,7 +108,7 @@ pub fn age_memories(
     pawn: EntityId,
     params: &MemoryParams,
 ) -> Vec<Forgotten> {
-    let Some(p) = world.pawns.get_mut(pawn) else {
+    let Some(p) = world.game.pawns.get_mut(pawn) else {
         return Vec::new();
     };
     let mut gone = Vec::new();
