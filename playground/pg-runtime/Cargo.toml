@@ -1,0 +1,20 @@
+[package]
+name = "pg-runtime"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+pg-game = { path = "../pg-game" }
+ob-content = { path = "../../oberon/ob-content" }
+pg-script = { path = "../pg-script" }
+pg-persist = { path = "../pg-persist" }
+ob-ai = { path = "../../oberon/ob-ai" }
+pg-ui-model = { path = "../pg-ui-model" }
+ob-host = { path = "../../oberon/ob-host" }
+ob-runtime = { path = "../../oberon/ob-runtime" }
+serde_json = "1.0.151"
+
+[dev-dependencies]
+proptest = "1.11.0"

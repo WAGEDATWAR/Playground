@@ -1,0 +1,17 @@
+[package]
+name = "pg-game"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ob-canon = { path = "../../oberon/ob-canon" }
+ob-kernel = { path = "../../oberon/ob-kernel" }
+ob-content = { path = "../../oberon/ob-content" }
+ob-host = { path = "../../oberon/ob-host" }
+pg-api = { path = "../pg-api" }
+
+[dev-dependencies]
+ob-conformance = { path = "../../oberon/ob-conformance" }
+proptest = "1.11.0"

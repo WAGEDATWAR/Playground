@@ -41,9 +41,9 @@ cargo test --workspace
 The first run compiles everything (a few minutes); later runs are fast. You should see `test result: ok.` lines and no `FAILED`. As of 2026-12-25 that is 997 tests. `cargo run -p pg-cli -- check` runs every developer check in one go. To run only one crate or a few tests:
 
 ```bash
-cargo test -p pg-core                  # just the simulation core
-cargo test -p pg-core movement         # only tests with "movement" in their name
-cargo test -p pg-core --test base_pack
+cargo test -p pg-game                  # just the simulation core
+cargo test -p pg-game movement         # only tests with "movement" in their name
+cargo test -p pg-game --test base_pack
 ```
 
 The same checks CI runs:
@@ -134,23 +134,23 @@ If you change something and a replay no longer matches, `pg replay --diff a.json
 
 | Path | What |
 | --- | --- |
-| `crates/pg-core` | The deterministic simulation core |
-| `crates/ob-content` | Templates, components, content packs, settings and strings (Oberon) |
-| `crates/ob-host`, `crates/ob-host-os` | Storage, secrets, network and clock, and their desktop versions (Oberon) |
-| `crates/ob-ai` | AI providers and the client (Oberon) |
-| `crates/ob-canon` | Canonical values and the strict JSON parser (Oberon) |
-| `crates/ob-kernel` | The world, the tick, calendars, commands, replay, hashing, ids, tables, RNG, numerics, reader, test vectors (Oberon kernel; D-092) |
-| `crates/ob-sample` | A small game that uses only the engine: `cargo run -p ob-sample -- <seed>` (Oberon) |
-| `crates/ob-conformance` | The checks every game on the engine must pass, as a library for tests (Oberon) |
-| `crates/ob-script`, `crates/ob-api` | The Luau script host and the engine's part of the script API (Oberon) |
-| `crates/ob-persist` | Saves, exports, crash reports and bug bundles (Oberon) |
-| `crates/ob-runtime` | The simulation thread, autosave, keyframes, rewind and shadow verification (Oberon) |
-| `crates/ob-ui-model` | Widgets, the developer overlay and the developer console, as data (Oberon) |
-| `crates/pg-script`, `crates/pg-api` | What only Playground offers to scripts |
-| `crates/pg-persist` | Playground's save files and their migrations, and scenarios |
-| `crates/pg-runtime` | The app controller, conversation lines, settings, mods and what the window is shown of a town |
-| `crates/pg-ui-model`, `crates/pg-render`, `crates/pg-app` | Playground's screens as data, the renderer, the game window |
-| `tools/pg-cli` | The `pg` developer tool |
+| `playground/pg-game` | The deterministic simulation core |
+| `oberon/ob-content` | Templates, components, content packs, settings and strings (Oberon) |
+| `oberon/ob-host`, `oberon/ob-host-os` | Storage, secrets, network and clock, and their desktop versions (Oberon) |
+| `oberon/ob-ai` | AI providers and the client (Oberon) |
+| `oberon/ob-canon` | Canonical values and the strict JSON parser (Oberon) |
+| `oberon/ob-kernel` | The world, the tick, calendars, commands, replay, hashing, ids, tables, RNG, numerics, reader, test vectors (Oberon kernel; D-092) |
+| `oberon/ob-sample` | A small game that uses only the engine: `cargo run -p ob-sample -- <seed>` (Oberon) |
+| `oberon/ob-conformance` | The checks every game on the engine must pass, as a library for tests (Oberon) |
+| `oberon/ob-script`, `oberon/ob-api` | The Luau script host and the engine's part of the script API (Oberon) |
+| `oberon/ob-persist` | Saves, exports, crash reports and bug bundles (Oberon) |
+| `oberon/ob-runtime` | The simulation thread, autosave, keyframes, rewind and shadow verification (Oberon) |
+| `oberon/ob-ui-model` | Widgets, the developer overlay and the developer console, as data (Oberon) |
+| `playground/pg-script`, `playground/pg-api` | What only Playground offers to scripts |
+| `playground/pg-persist` | Playground's save files and their migrations, and scenarios |
+| `playground/pg-runtime` | The app controller, conversation lines, settings, mods and what the window is shown of a town |
+| `playground/pg-ui-model`, `playground/pg-render`, `playground/pg-app` | Playground's screens as data, the renderer, the game window |
+| `playground/pg-cli` | The `pg` developer tool |
 | `data/base` | The base game's own content pack |
 | `packs/cookbook/` | Sample packs, each with a golden in `packs/golden/` |
 | `golden/` | Golden replay logs checked in CI |
@@ -164,7 +164,7 @@ If you change something and a replay no longer matches, `pg replay --diff a.json
 
 - **`link.exe not found`** → install the Visual Studio Build Tools C++ workload (step 1.3).
 - **`cargo` is not recognized** → open a new terminal, or sign out and in, so `PATH` refreshes.
-- **A test fails only on your machine** → that is valuable information, especially anything about *hashes* or *replays* (they must be identical everywhere). Run `cargo test -p pg-core 2>&1` and send me the failing test names and output.
+- **A test fails only on your machine** → that is valuable information, especially anything about *hashes* or *replays* (they must be identical everywhere). Run `cargo test -p pg-game 2>&1` and send me the failing test names and output.
 - **Slow first build** → normal; dependencies compile once and are cached in `target/`.
 
 ## Packs with scripts (0.9)
@@ -376,7 +376,7 @@ cargo run -p pg-app -- --no-vsync --data-dir shots-data --demo new --capture sho
 ```
 
 Demo screens: new, options, ai, saved, game, inspector, journal, mods, mods-open, pause, overlay, console, drawer,
-focus. The PNGs are uncompressed (large, exact); the encoder is in `crates/pg-app/src/capture.rs`.
+focus. The PNGs are uncompressed (large, exact); the encoder is in `playground/pg-app/src/capture.rs`.
 
 ## Preview builds
 

@@ -1,0 +1,13 @@
+[package]
+name = "ob-content"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+blake3 = { version = "1.8.7", default-features = false, features = ["std", "pure"] }
+ob-api = { path = "../ob-api" }
+ob-canon = { path = "../ob-canon" }
+ob-host = { path = "../ob-host" }
+ob-kernel = { path = "../ob-kernel" }

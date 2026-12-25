@@ -27,7 +27,7 @@ for i in sorted(closed & set(ids)):
     errors.append(f"{i} is both open and closed")
 
 markers = {}
-for base in ("crates", "tools"):
+for base in ("oberon", "playground"):
     for path in (root / base).rglob("*.rs"):
         if "target" in path.parts:
             continue

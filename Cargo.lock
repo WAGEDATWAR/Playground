@@ -2554,7 +2554,7 @@ dependencies = [
  "ob-content",
  "ob-host",
  "ob-host-os",
- "pg-core",
+ "pg-game",
  "pg-render",
  "pg-runtime",
  "pg-ui-model",
@@ -2572,7 +2572,7 @@ dependencies = [
  "ob-host",
  "ob-host-os",
  "pg-api",
- "pg-core",
+ "pg-game",
  "pg-persist",
  "pg-runtime",
  "pg-script",
@@ -2580,7 +2580,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pg-core"
+name = "pg-game"
 version = "0.0.1"
 dependencies = [
  "ob-canon",
@@ -2599,7 +2599,7 @@ dependencies = [
  "ob-content",
  "ob-host",
  "ob-persist",
- "pg-core",
+ "pg-game",
 ]
 
 [[package]]
@@ -2618,11 +2618,10 @@ dependencies = [
  "ob-content",
  "ob-host",
  "ob-runtime",
- "pg-core",
+ "pg-game",
  "pg-persist",
  "pg-script",
  "pg-ui-model",
- "pg-worldgen",
  "proptest",
  "serde_json",
 ]
@@ -2635,7 +2634,7 @@ dependencies = [
  "ob-content",
  "ob-script",
  "pg-api",
- "pg-core",
+ "pg-game",
 ]
 
 [[package]]
@@ -2644,15 +2643,7 @@ version = "0.0.1"
 dependencies = [
  "ob-host",
  "ob-ui-model",
- "pg-core",
-]
-
-[[package]]
-name = "pg-worldgen"
-version = "0.0.1"
-dependencies = [
- "ob-content",
- "pg-core",
+ "pg-game",
 ]
 
 [[package]]

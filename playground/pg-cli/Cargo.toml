@@ -1,0 +1,23 @@
+[package]
+name = "pg-cli"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+pg-runtime = { path = "../pg-runtime" }
+ob-host-os = { path = "../../oberon/ob-host-os" }
+pg-game = { path = "../pg-game" }
+ob-content = { path = "../../oberon/ob-content" }
+pg-persist = { path = "../pg-persist" }
+ob-host = { path = "../../oberon/ob-host" }
+ob-ai = { path = "../../oberon/ob-ai" }
+serde_json = "1.0.151"
+pg-script = { path = "../pg-script" }
+pg-api = { path = "../pg-api" }
+ob-api = { path = "../../oberon/ob-api" }
+
+[[bin]]
+name = "pg"
+path = "src/main.rs"

@@ -1,0 +1,11 @@
+[package]
+name = "pg-ui-model"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+pg-game = { path = "../pg-game" }
+ob-host = { path = "../../oberon/ob-host" }
+ob-ui-model = { path = "../../oberon/ob-ui-model" }

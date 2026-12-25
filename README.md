@@ -19,4 +19,4 @@ Ids such as `S-070` in the documents and code are entries in a private list of s
 
 ## Layout
 
-`crates/` holds the workspace crates: `ob-*` is Oberon, the engine being separated out, and `pg-*` is Playground (`pg-core`, `pg-runtime`, `pg-app`, …). `tools/pg-cli` is the headless developer tool, `data/base` the base game's own content pack, and `packs/cookbook` the sample packs. See Blueprint §2.
+`crates/` holds the workspace crates: `ob-*` is Oberon, the engine being separated out, and `pg-*` is Playground (`pg-game`, `pg-runtime`, `pg-app`, …). `playground/pg-cli` is the headless developer tool, `data/base` the base game's own content pack, and `packs/cookbook` the sample packs. See Blueprint §2.
