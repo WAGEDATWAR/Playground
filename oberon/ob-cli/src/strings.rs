@@ -1,30 +1,40 @@
-//! `pg strings`: inspect and lint the string tables (suggestion S-026).
+//! `strings`: inspect and lint the string tables (suggestion S-026).
 
-use crate::shared::{load_content, DEFAULT_CONTENT_DIR};
+use crate::content::{load_content, pack_dirs, ContentTool};
+use crate::Command;
 use ob_content::strings::{pseudo, StringLint};
-use pg_game::reason::SENTENCES;
+use ob_kernel::reason::Sentences;
 use std::collections::BTreeSet;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pg strings lint [pack-dir...] | show <key> [--locale L] [--param name=value]... | pseudo <text>";
+const USAGE: &str = "usage: strings lint [pack-dir...] | show <key> [--locale L] [--param name=value]... | pseudo <text>";
 
-fn dirs(args: &[String]) -> Vec<String> {
-    let d: Vec<String> = args
+/// `strings`. `sentences` are the reasons the game's code gives; each needs a string `reason.<code>`.
+pub fn commands<T: ContentTool>(sentences: &'static Sentences) -> Vec<Command> {
+    vec![Command::new(
+        "strings",
+        "\
+    {tool} strings lint [pack-dir...]           Check string tables: missing, orphaned and mismatched keys, unused sentences.
+    {tool} strings show <key> [--locale L] [--param name=value]...   Look up one string (pseudo locale supported).
+    {tool} strings pseudo <text>                Show the pseudo-locale rendering of a text.
+",
+        move |args| strings_cmd::<T>(sentences, args),
+    )]
+}
+
+fn dirs<T: ContentTool>(args: &[String]) -> Vec<String> {
+    let named: Vec<String> = args
         .iter()
         .filter(|a| !a.starts_with("--"))
         .cloned()
         .collect();
-    if d.is_empty() {
-        vec![DEFAULT_CONTENT_DIR.to_owned()]
-    } else {
-        d
-    }
+    pack_dirs::<T>(&named)
 }
 
-pub fn strings_cmd(args: &[String]) -> Result<ExitCode, String> {
+fn strings_cmd<T: ContentTool>(sentences: &Sentences, args: &[String]) -> Result<ExitCode, String> {
     match args.split_first() {
-        Some((c, rest)) if c == "lint" => lint(rest),
-        Some((c, rest)) if c == "show" => show(rest),
+        Some((c, rest)) if c == "lint" => lint::<T>(sentences, rest),
+        Some((c, rest)) if c == "show" => show::<T>(rest),
         Some((c, rest)) if c == "pseudo" => {
             println!("{}", pseudo(&rest.join(" ")));
             Ok(ExitCode::SUCCESS)
@@ -33,11 +43,11 @@ pub fn strings_cmd(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-fn lint(args: &[String]) -> Result<ExitCode, String> {
-    let set = load_content(&dirs(args))?;
+fn lint<T: ContentTool>(sentences: &Sentences, args: &[String]) -> Result<ExitCode, String> {
+    let set = load_content::<T>(&dirs::<T>(args))?;
     let strings = set.strings();
     // Keys the program refers to: every built-in reason sentence.
-    let used: BTreeSet<String> = SENTENCES.codes().map(|c| format!("reason.{c}")).collect();
+    let used: BTreeSet<String> = sentences.codes().map(|c| format!("reason.{c}")).collect();
     let mut report: StringLint = strings.lint(Some(&used));
     // Only reason.* keys can be judged "unused" from code; other keys belong to menus and packs.
     report.unused.retain(|k| k.starts_with("reason."));
@@ -76,7 +86,7 @@ fn lint(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-fn show(args: &[String]) -> Result<ExitCode, String> {
+fn show<T: ContentTool>(args: &[String]) -> Result<ExitCode, String> {
     let key = args.first().ok_or(USAGE)?;
     let mut locale = "en".to_owned();
     let mut params: Vec<(String, String)> = Vec::new();
@@ -92,7 +102,7 @@ fn show(args: &[String]) -> Result<ExitCode, String> {
             other => return Err(format!("unknown option '{other}'\n{USAGE}")),
         }
     }
-    let set = load_content(&[DEFAULT_CONTENT_DIR.to_owned()])?;
+    let set = load_content::<T>(&pack_dirs::<T>(&[]))?;
     let p: Vec<(&str, &str)> = params
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))

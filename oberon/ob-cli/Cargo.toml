@@ -1,0 +1,21 @@
+[package]
+name = "ob-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "ob"
+path = "src/main.rs"
+
+[dependencies]
+ob-ai = { path = "../ob-ai" }
+ob-api = { path = "../ob-api" }
+ob-content = { path = "../ob-content" }
+ob-host = { path = "../ob-host" }
+ob-host-os = { path = "../ob-host-os" }
+ob-kernel = { path = "../ob-kernel" }
+ob-persist = { path = "../ob-persist" }
+ob-sample = { path = "../ob-sample" }
+serde_json = "1.0.151"

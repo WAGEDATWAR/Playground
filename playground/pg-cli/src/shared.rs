@@ -1,7 +1,7 @@
 //! Helpers shared by the `pg` subcommands.
 
-use ob_content::{DirPack, Limits};
-use pg_game::content::{load_pack, ContentSet};
+use crate::engine_cmds::PlaygroundTool;
+use pg_game::content::ContentSet;
 use std::sync::Arc;
 
 /// The shipped base content, relative to the repository root.
@@ -9,16 +9,7 @@ pub const DEFAULT_CONTENT_DIR: &str = "data/base";
 
 /// Loads and builds content from pack directories, with no output. Errors list every problem.
 pub fn load_content(dirs: &[String]) -> Result<Arc<ContentSet>, String> {
-    let mut packs = Vec::new();
-    for dir in dirs {
-        match load_pack(&DirPack::new(dir), &Limits::default()) {
-            Ok(p) => packs.push(p),
-            Err(report) => return Err(format!("cannot load pack '{dir}':\n{report}")),
-        }
-    }
-    ContentSet::build(packs, pg_game::components::registry())
-        .map(Arc::new)
-        .map_err(|report| format!("content did not build:\n{report}"))
+    ob_cli::content::load_content::<PlaygroundTool>(dirs)
 }
 
 /// First 8 hex characters of a hash, for compact display.

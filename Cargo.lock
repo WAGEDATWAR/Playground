@@ -2013,7 +2013,7 @@ dependencies = [
 
 [[package]]
 name = "ob-ai"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ob-canon",
  "ob-content",
@@ -2025,28 +2025,43 @@ dependencies = [
 
 [[package]]
 name = "ob-api"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ob-kernel",
 ]
 
 [[package]]
 name = "ob-canon"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
+name = "ob-cli"
+version = "0.1.0"
+dependencies = [
+ "ob-ai",
+ "ob-api",
+ "ob-content",
+ "ob-host",
+ "ob-host-os",
+ "ob-kernel",
+ "ob-persist",
+ "ob-sample",
+ "serde_json",
+]
+
+[[package]]
 name = "ob-conformance"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ob-kernel",
 ]
 
 [[package]]
 name = "ob-content"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "ob-api",
@@ -2057,14 +2072,14 @@ dependencies = [
 
 [[package]]
 name = "ob-host"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "ob-host-os"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "keyring",
  "ob-host",
@@ -2074,7 +2089,7 @@ dependencies = [
 
 [[package]]
 name = "ob-kernel"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "ob-canon",
@@ -2083,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "ob-persist"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "ob-content",
@@ -2097,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "ob-runtime"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ob-content",
  "ob-host",
@@ -2110,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "ob-sample"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ob-conformance",
  "ob-kernel",
@@ -2118,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "ob-script"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "mlua",
  "ob-api",
@@ -2130,7 +2145,7 @@ dependencies = [
 
 [[package]]
 name = "ob-ui-model"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ob-host",
 ]
@@ -2567,7 +2582,7 @@ name = "pg-cli"
 version = "0.0.1"
 dependencies = [
  "ob-ai",
- "ob-api",
+ "ob-cli",
  "ob-content",
  "ob-host",
  "ob-host-os",

@@ -1,13 +1,25 @@
-//! `pg events list | show`: the typed event catalog (suggestion S-022).
+//! `events list | show`: the typed event catalog (suggestion S-022).
 
-use crate::content_cmds::describe_field;
-use pg_game::events::catalog;
+use crate::content::describe_field;
+use crate::Command;
+use ob_content::events::EventCatalog;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pg events list [category] | show <kind>";
+const USAGE: &str = "usage: events list [category] | show <kind>";
 
-pub fn events_cmd(args: &[String]) -> Result<ExitCode, String> {
-    let catalog = catalog();
+/// `events`, for the game's catalog.
+pub fn commands(catalog: &'static EventCatalog) -> Vec<Command> {
+    vec![Command::new(
+        "events",
+        "\
+    {tool} events list [category] | show <kind>
+        The typed event catalog: kinds, categories, fields, default visibility.
+",
+        move |args| events_cmd(catalog, args),
+    )]
+}
+
+fn events_cmd(catalog: &EventCatalog, args: &[String]) -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
         Some("list") | None => {
             let filter = args.get(1).map(String::as_str);

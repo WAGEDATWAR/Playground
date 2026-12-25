@@ -1,45 +1,64 @@
-//! Developer commands for the AI client skeleton (0.7): `ai providers | key | settings | test | selfcheck`.
+//! `ai`: providers, keys, settings, sign-in, the connection test and the leak check.
 
 use crate::args::{parse, Parsed, Spec};
+use crate::Command;
 use ob_ai::client::{AiClient, ClientConfig};
 use ob_ai::login::{store_key, DeviceLoginSession, SessionState};
-use ob_ai::provider::{adapter_for, allowed_hosts, AiTask, AuthMethod, Provider};
+use ob_ai::provider::{adapter_for, allowed_hosts, AiTask, AuthMethod, KeyNames, Provider};
 use ob_ai::selfcheck;
 use ob_ai::settings::{validate_model_id, DeviceSettings, KeyManager};
 use ob_host::{AllowListNet, CancelToken, Clock, RedactingLog, Secret, StderrLog};
 use ob_host_os::{FsStorage, KeyringSecretStore, SystemClock, UreqNet};
-use pg_runtime::identity::{AI_KEYS, KEYRING_SERVICE, PLAYER2_CLIENT_ID};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
 const SPEC: Spec<'static> = Spec {
-    values: &[
-        "dir",
-        "provider",
-        "model",
-        "from-env",
-        "client-id",
-        "seed",
-        "reply",
-        "tone",
-        "filter",
-    ],
+    values: &["dir", "provider", "model", "from-env", "client-id"],
     switches: &["dry-run", "enable", "disable", "default-model"],
     optional: &[],
 };
 
-const USAGE: &str = "usage: pg ai providers | key set <provider> [--from-env VAR] | key clear <provider> | key status | settings show|set [--provider P] [--model M | --default-model] [--enable | --disable] | login player2 [--client-id ID] | test [--provider P] [--model M] [--dry-run] | dialogue-test [--seed S] [--reply TEXT] [--tone cozy|standard|mature] [--filter on|off] | selfcheck   (settings flags take --dir <data dir>, default ./pg-data)";
+const USAGE: &str = "usage: ai providers | key set <provider> [--from-env VAR] | key clear <provider> | key status | settings show|set [--provider P] [--model M | --default-model] [--enable | --disable] | login player2 [--client-id ID] | test [--provider P] [--model M] [--dry-run] | selfcheck   (settings flags take --dir <data dir>)";
 
-pub fn ai_cmd(args: &[String]) -> Result<ExitCode, String> {
+/// What the `ai` commands need to know about a game. The names are the ones players' keys are stored under.
+#[derive(Copy, Clone, Debug)]
+pub struct AiTool {
+    pub service: &'static str,
+    pub keys: KeyNames,
+    /// The game's client id at Player2, and the environment variable that overrides it.
+    pub client_id: &'static str,
+    pub client_id_var: &'static str,
+    /// Where the settings file is looked for without `--dir`.
+    pub data_dir: &'static str,
+}
+
+/// `ai` with all its subcommands.
+pub fn commands(tool: AiTool) -> Vec<Command> {
+    vec![Command::new(
+        "ai",
+        "\
+    {tool} ai providers                         The providers, their hosts, recommended models and whether a key is stored.
+    {tool} ai key set <provider> [--from-env VAR] | clear <provider> | status
+        Manage provider keys in the OS credential store (never in files).
+    {tool} ai settings show | set [--provider P] [--model M | --default-model] [--enable | --disable] [--dir D]
+    {tool} ai login player2 [--client-id ID]    Sign in with a code instead of a pasted key.
+    {tool} ai test [--provider P] [--model M] [--dry-run]
+        Run the connection test, or with --dry-run print the exact request (credentials hidden) without sending it.
+    {tool} ai selfcheck                         Run the AI client with a sentinel key and scan everything for leaks.
+",
+        move |args| ai_cmd(&tool, args),
+    )]
+}
+
+fn ai_cmd(tool: &AiTool, args: &[String]) -> Result<ExitCode, String> {
     match args.split_first() {
         Some((c, rest)) => match c.as_str() {
-            "providers" => providers(rest),
-            "key" => key(rest),
-            "settings" => settings(rest),
-            "login" => login(rest),
-            "test" => test(rest),
-            "dialogue-test" => dialogue_test(rest),
+            "providers" => providers(tool, rest),
+            "key" => key(tool, rest),
+            "settings" => settings(tool, rest),
+            "login" => login(tool, rest),
+            "test" => test(tool, rest),
             "selfcheck" => Ok(selfcheck_cmd()),
             other => Err(format!("unknown ai command '{other}'\n{USAGE}")),
         },
@@ -47,8 +66,8 @@ pub fn ai_cmd(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-fn data_dir(p: &Parsed) -> String {
-    p.one("dir").unwrap_or("pg-data").to_owned()
+fn data_dir(tool: &AiTool, p: &Parsed) -> String {
+    p.one("dir").unwrap_or(tool.data_dir).to_owned()
 }
 
 fn provider_arg(text: &str) -> Result<Provider, String> {
@@ -60,10 +79,10 @@ fn provider_arg(text: &str) -> Result<Provider, String> {
     })
 }
 
-fn providers(args: &[String]) -> Result<ExitCode, String> {
+fn providers(tool: &AiTool, args: &[String]) -> Result<ExitCode, String> {
     let _ = parse(args, &SPEC)?;
-    let store = KeyringSecretStore::new(KEYRING_SERVICE);
-    let keys = KeyManager::new(&store, AI_KEYS);
+    let store = KeyringSecretStore::new(tool.service);
+    let keys = KeyManager::new(&store, tool.keys);
     println!(
         "{:<11} {:<18} {:<28} key",
         "provider", "host", "recommended model"
@@ -92,10 +111,10 @@ fn providers(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn key(args: &[String]) -> Result<ExitCode, String> {
+fn key(tool: &AiTool, args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SPEC)?;
-    let store = KeyringSecretStore::new(KEYRING_SERVICE);
-    let keys = KeyManager::new(&store, AI_KEYS);
+    let store = KeyringSecretStore::new(tool.service);
+    let keys = KeyManager::new(&store, tool.keys);
     match p.positional.first().map(String::as_str) {
         Some("set") => {
             let provider = provider_arg(p.positional.get(1).ok_or(USAGE)?)?;
@@ -128,14 +147,14 @@ fn key(args: &[String]) -> Result<ExitCode, String> {
             println!("removed the key for {provider}");
             Ok(ExitCode::SUCCESS)
         }
-        Some("status") => providers(&[]),
+        Some("status") => providers(tool, &[]),
         _ => Err(USAGE.into()),
     }
 }
 
-fn settings(args: &[String]) -> Result<ExitCode, String> {
+fn settings(tool: &AiTool, args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SPEC)?;
-    let storage = FsStorage::new(data_dir(&p)).map_err(|e| e.to_string())?;
+    let storage = FsStorage::new(data_dir(tool, &p)).map_err(|e| e.to_string())?;
     let mut s = DeviceSettings::load(&storage).map_err(|e| e.to_string())?;
     match p.positional.first().map(String::as_str) {
         Some("show") | None => {}
@@ -182,9 +201,9 @@ fn settings(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn test(args: &[String]) -> Result<ExitCode, String> {
+fn test(tool: &AiTool, args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SPEC)?;
-    let storage = FsStorage::new(data_dir(&p)).map_err(|e| e.to_string())?;
+    let storage = FsStorage::new(data_dir(tool, &p)).map_err(|e| e.to_string())?;
     let mut s = DeviceSettings::load(&storage)
         .map_err(|e| e.to_string())?
         .ai;
@@ -226,11 +245,11 @@ fn test(args: &[String]) -> Result<ExitCode, String> {
         println!("body: {}", req.body.as_deref().unwrap_or(""));
         return Ok(ExitCode::SUCCESS);
     }
-    let secrets = Arc::new(KeyringSecretStore::new(KEYRING_SERVICE));
+    let secrets = Arc::new(KeyringSecretStore::new(tool.service));
     let client = AiClient::new(
         Arc::new(AllowListNet::new(UreqNet, &allowed_hosts())),
         secrets,
-        AI_KEYS,
+        tool.keys,
         Arc::new(SystemClock::new()),
         Arc::new(RedactingLog::new(StderrLog)),
         ClientConfig::default(),
@@ -253,22 +272,22 @@ fn test(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-/// `pg ai login player2`: the device-code sign-in. Shows a code and a link, polls until approved, and stores
+/// `ai login player2`: the device-code sign-in. Shows a code and a link, polls until approved, and stores
 /// the key in the credential store. Needs a client id registered with the provider.
-fn login(args: &[String]) -> Result<ExitCode, String> {
+fn login(tool: &AiTool, args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SPEC)?;
     let provider = provider_arg(p.positional.first().map_or("player2", String::as_str))?;
     if provider.auth_method() != AuthMethod::DeviceLogin {
         return Err(format!(
-            "{provider} uses a pasted key: pg ai key set {}",
+            "{provider} uses a pasted key: ai key set {}",
             provider.id()
         ));
     }
     let client_id = p
         .one("client-id")
         .map(str::to_owned)
-        .or_else(|| std::env::var("PG_PLAYER2_CLIENT_ID").ok())
-        .unwrap_or_else(|| PLAYER2_CLIENT_ID.to_owned());
+        .or_else(|| std::env::var(tool.client_id_var).ok())
+        .unwrap_or_else(|| tool.client_id.to_owned());
     let net = AllowListNet::new(UreqNet, &allowed_hosts());
     let clock = SystemClock::new();
     let cancel = CancelToken::new();
@@ -292,8 +311,8 @@ fn login(args: &[String]) -> Result<ExitCode, String> {
             SessionState::Waiting { next_in } => std::thread::sleep(next_in),
             SessionState::Done(key) => {
                 store_key(
-                    &KeyringSecretStore::new(KEYRING_SERVICE),
-                    AI_KEYS,
+                    &KeyringSecretStore::new(tool.service),
+                    tool.keys,
                     provider,
                     &key,
                 )?;
@@ -325,103 +344,4 @@ fn selfcheck_cmd() -> ExitCode {
         println!("redaction self-check FAILED");
         ExitCode::FAILURE
     }
-}
-
-/// `pg ai dialogue-test`: finds the first conversation in a generated town and shows what the AI would be
-/// sent, the fallback lines the game would use, and (with `--reply`) whether a given reply would be accepted.
-/// Makes no network request.
-fn dialogue_test(args: &[String]) -> Result<ExitCode, String> {
-    use pg_game::commands::Command as WorldCommand;
-    use pg_game::input::SimInput;
-    use pg_game::pipeline::Pipeline;
-    use pg_game::sim::Sim;
-    use pg_game::world::WorldState;
-    use pg_runtime::dialogue::prompt::{build_task, parse_lines, ContentRules};
-    let p = parse(args, &SPEC)?;
-    let seed = p.one("seed").unwrap_or("dialogue");
-    let content = crate::shared::load_content(&[crate::shared::DEFAULT_CONTENT_DIR.to_owned()])?;
-    let mut sim =
-        Sim::new(WorldState::new("Dialogue", seed), Pipeline::new()).with_content(content);
-    sim.submit(
-        0,
-        SimInput::Command {
-            actor: None,
-            cmd: WorldCommand::GenerateTown {
-                w: 48,
-                h: 36,
-                water: 15,
-                residents: 12,
-                tone: "standard".into(),
-            },
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    let rules = ContentRules {
-        tone_preset: p.one("tone").unwrap_or("standard").to_owned(),
-        graphic_filter: p.one("filter") != Some("off"),
-    };
-    for _ in 0..30_000 {
-        let report = sim.step().map_err(|e| e.to_string())?;
-        let Some(e) = report
-            .events
-            .iter()
-            .find(|e| e.kind == "conversation.started")
-        else {
-            continue;
-        };
-        let id = |k: &str| {
-            e.detail
-                .get(k)
-                .and_then(|c| pg_game::id::parse_id(c.as_str()?).ok())
-        };
-        let (Some(a), Some(b)) = (id("a"), id("b")) else {
-            continue;
-        };
-        let talk = sim
-            .world()
-            .game
-            .pawns
-            .get(a)
-            .and_then(|p| p.talk.clone())
-            .ok_or("the conversation ended at once")?;
-        let (fallback, req, _) = pg_runtime::dialogue::describe(&sim, a, b, &talk, e.tick, &rules)
-            .ok_or("no conversation data")?;
-        let task = build_task(&req);
-        println!(
-            "{} and {}: {} ({} tone), {} turn(s), tick {}
-",
-            req.first, req.second, req.topic, req.tone, req.turns, e.tick
-        );
-        println!(
-            "--- system (trusted) ---
-{}
-
---- user (scene data) ---
-{}
-",
-            task.system, task.user
-        );
-        println!("--- fallback lines the game uses ---");
-        for (who, line) in &fallback {
-            let name = if *who == a { &req.first } else { &req.second };
-            println!("  {name}: {line}");
-        }
-        if let Some(reply) = p.one("reply") {
-            println!(
-                "
---- the reply you gave ---"
-            );
-            match parse_lines(reply, req.turns, &rules) {
-                Ok(lines) => {
-                    println!("accepted:");
-                    for l in lines {
-                        println!("  {l}");
-                    }
-                }
-                Err(r) => println!("REFUSED: {} (the game would use the fallback lines)", r.0),
-            }
-        }
-        return Ok(ExitCode::SUCCESS);
-    }
-    Err("nobody talked in two game days with this seed".into())
 }

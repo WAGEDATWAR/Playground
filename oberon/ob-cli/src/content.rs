@@ -1,23 +1,76 @@
-//! Developer commands for content (milestone 0.3): `content lint | list | resolve | components`.
+//! `content`: check, list, compare and describe content packs.
 
+use crate::Command;
 use ob_content::schema::{FieldSchema, ParamSchema};
+use ob_content::{load_pack, ComponentRegistry, ContentSet, GameTables, LoadedPack};
 use ob_content::{DirPack, Limits, TemplateId, ValidationReport};
-use pg_game::canon::{Canon, ToCanon};
-use pg_game::content::{load_pack, ContentSet, LoadedPack};
+use ob_kernel::canon::{Canon, ToCanon};
 use std::process::ExitCode;
+use std::sync::Arc;
 
-const DEFAULT_PACK_DIR: &str = "data/base";
+/// What the content commands need to know about a game.
+pub trait ContentTool: 'static {
+    /// The game's own tables in a pack; `()` for a game without any.
+    type Tables: GameTables;
 
-fn pack_dirs(args: &[String]) -> Vec<String> {
+    /// The game's name, for the titles of the JSON Schemas.
+    const GAME: &'static str;
+
+    /// The packs a command works on when none are named.
+    const DEFAULT_PACKS: &'static [&'static str];
+
+    /// Every component a template may use.
+    fn components() -> ComponentRegistry;
+
+    /// Checks only the game can make on a whole content set.
+    fn check(_set: &ContentSet<Self::Tables>) -> ValidationReport {
+        ValidationReport::new()
+    }
+}
+
+/// `content` with all its subcommands.
+pub fn commands<T: ContentTool>() -> Vec<Command> {
+    vec![Command::new(
+        "content",
+        "\
+    {tool} content lint [pack-dir...]         Load and validate packs. Exit 1 on errors.
+    {tool} content tree [--dot] [pack-dir...] Which template extends which, with each pack (or Graphviz).
+    {tool} content list [pack-dir...]         List every resolved template: pack, chain depth, tags, components.
+    {tool} content resolve <id> [pack-dir...] Show a template's inheritance chain, which template sets each
+                                          component, and the fully resolved result.
+    {tool} content components                 List the registered components and their parameter schemas.
+    {tool} content diff <packs-a> <packs-b>   Compare two content sets (comma-separated pack dirs each).
+    {tool} content hash [pack-dir...]         Each pack's id, version and content hash.
+    {tool} content schema [manifest|templates]   JSON Schema for editors.
+",
+        content_cmd::<T>,
+    )]
+}
+
+/// Loads and builds content from pack directories, with no output. Errors list every problem.
+pub fn load_content<T: ContentTool>(dirs: &[String]) -> Result<Arc<ContentSet<T::Tables>>, String> {
+    let mut packs = Vec::new();
+    for dir in dirs {
+        match load_pack(&DirPack::new(dir), &Limits::default()) {
+            Ok(p) => packs.push(p),
+            Err(report) => return Err(format!("cannot load pack '{dir}':\n{report}")),
+        }
+    }
+    ContentSet::build(packs, T::components())
+        .map(Arc::new)
+        .map_err(|report| format!("content did not build:\n{report}"))
+}
+
+pub(crate) fn pack_dirs<T: ContentTool>(args: &[String]) -> Vec<String> {
     if args.is_empty() {
-        vec![DEFAULT_PACK_DIR.to_owned()]
+        T::DEFAULT_PACKS.iter().map(|d| (*d).to_owned()).collect()
     } else {
         args.to_vec()
     }
 }
 
 /// Loads every pack directory; prints any load errors and returns the packs that loaded.
-fn load_all(dirs: &[String]) -> (Vec<LoadedPack>, bool) {
+fn load_all<G: GameTables>(dirs: &[String]) -> (Vec<LoadedPack<G>>, bool) {
     let mut packs = Vec::new();
     let mut ok = true;
     for dir in dirs {
@@ -53,12 +106,12 @@ fn print_report(report: &ValidationReport) {
     }
 }
 
-fn build(dirs: &[String]) -> Result<ContentSet, String> {
+fn build<T: ContentTool>(dirs: &[String]) -> Result<ContentSet<T::Tables>, String> {
     let (packs, loaded_ok) = load_all(dirs);
     if !loaded_ok {
         return Err("one or more packs failed to load".into());
     }
-    ContentSet::build(packs, pg_game::components::registry()).map_err(|report| {
+    ContentSet::build(packs, T::components()).map_err(|report| {
         println!("content set FAILED to build:");
         print_report(&report);
         format!("{} error(s)", report.error_count())
@@ -72,16 +125,16 @@ fn pretty(c: &Canon) -> String {
     }
 }
 
-pub fn content_cmd(args: &[String]) -> Result<ExitCode, String> {
+fn content_cmd<T: ContentTool>(args: &[String]) -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
-        Some("lint") => lint(&args[1..]),
-        Some("list") => list(&args[1..]),
-        Some("resolve") => resolve(&args[1..]),
-        Some("components") => Ok(components()),
-        Some("diff") => diff(&args[1..]),
-        Some("schema") => crate::pack_cmds::schema_cmd(&args[1..]),
-        Some("hash") => hash(&args[1..]),
-        Some("tree") => tree(&args[1..]),
+        Some("lint") => lint::<T>(&args[1..]),
+        Some("list") => list::<T>(&args[1..]),
+        Some("resolve") => resolve::<T>(&args[1..]),
+        Some("components") => Ok(components::<T>()),
+        Some("diff") => diff::<T>(&args[1..]),
+        Some("schema") => schema::<T>(&args[1..]),
+        Some("hash") => hash::<T>(&args[1..]),
+        Some("tree") => tree::<T>(&args[1..]),
         Some(other) => Err(format!(
             "unknown content command '{other}' (try lint, list, tree, resolve, components, diff, schema, hash)"
         )),
@@ -89,12 +142,12 @@ pub fn content_cmd(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-/// `pg content tree [--dot] [pack-dir...]` (S-015): which template extends which, with the pack each comes
+/// `content tree [--dot] [pack-dir...]` (S-015): which template extends which, with the pack each comes
 /// from; `--dot` prints Graphviz instead. Chains deeper than five templates are flagged.
-fn tree(args: &[String]) -> Result<ExitCode, String> {
+fn tree<T: ContentTool>(args: &[String]) -> Result<ExitCode, String> {
     let dot = args.iter().any(|a| a == "--dot");
     let dirs: Vec<String> = args.iter().filter(|a| *a != "--dot").cloned().collect();
-    let set = build(&pack_dirs(&dirs))?;
+    let set = build::<T>(&pack_dirs::<T>(&dirs))?;
     let forest = ob_content::tree::forest(&set);
     if dot {
         print!("{}", ob_content::tree::render_dot(&forest));
@@ -115,25 +168,25 @@ fn tree(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `pg content hash [pack-dir...]`: each pack's id, version and full content hash (what a replay or save
+/// `content hash [pack-dir...]`: each pack's id, version and full content hash (what a replay or save
 /// records as the content it was made with). Used when a golden log must be re-pinned after a pack changed.
-fn hash(args: &[String]) -> Result<ExitCode, String> {
-    let set = build(&pack_dirs(args))?;
+fn hash<T: ContentTool>(args: &[String]) -> Result<ExitCode, String> {
+    let set = build::<T>(&pack_dirs::<T>(args))?;
     for r in set.refs() {
         println!("{} {} {}", r.pack_id, r.version, r.hash);
     }
     Ok(ExitCode::SUCCESS)
 }
 
-/// `pg content diff <packs-a> <packs-b>`: each side is one or more pack directories, comma-separated.
-fn diff(args: &[String]) -> Result<ExitCode, String> {
+/// `content diff <packs-a> <packs-b>`: each side is one or more pack directories, comma-separated.
+fn diff<T: ContentTool>(args: &[String]) -> Result<ExitCode, String> {
     let [a, b] = args else {
         return Err(
-            "usage: pg content diff <pack-dirs-a> <pack-dirs-b> (each side: dir[,dir...])".into(),
+            "usage: content diff <pack-dirs-a> <pack-dirs-b> (each side: dir[,dir...])".into(),
         );
     };
-    let side = |text: &str| -> Result<std::sync::Arc<pg_game::content::ContentSet>, String> {
-        crate::shared::load_content(&text.split(',').map(str::to_owned).collect::<Vec<_>>())
+    let side = |text: &str| -> Result<Arc<ContentSet<T::Tables>>, String> {
+        load_content::<T>(&text.split(',').map(str::to_owned).collect::<Vec<_>>())
     };
     let (old, new) = (side(a)?, side(b)?);
     let d = ob_content::diff::diff(&old, &new);
@@ -165,26 +218,11 @@ fn diff(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::FAILURE) // like diff(1): non-zero when the sets differ
 }
 
-fn lint(args: &[String]) -> Result<ExitCode, String> {
-    let dirs = pack_dirs(args);
-    match build(&dirs) {
+fn lint<T: ContentTool>(args: &[String]) -> Result<ExitCode, String> {
+    let dirs = pack_dirs::<T>(args);
+    match build::<T>(&dirs) {
         Ok(set) => {
-            // Occupations may use actions packs register in their scripts (API 0.2), so start the scripts
-            // to learn them; a pack that fails to start contributes none.
-            let scripts: Vec<pg_script::host::ScriptPackInput> = set
-                .script_packs()
-                .iter()
-                .map(pg_script::host::ScriptPackInput::from_content)
-                .collect();
-            let host = pg_script::host::ScriptHost::new(
-                &scripts,
-                1,
-                pg_script::host::ScriptLimits::default(),
-            );
-            let registry =
-                pg_game::action::ActionRegistry::with_extra(host.registrations().iter().cloned())
-                    .unwrap_or_else(|_| pg_game::action::ActionRegistry::builtin());
-            let extra = pg_game::population::check_occupations(set.game(), &registry);
+            let extra = T::check(&set);
             if !extra.is_empty() {
                 for i in extra.issues() {
                     println!("  {i}");
@@ -217,8 +255,8 @@ fn lint(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-fn list(args: &[String]) -> Result<ExitCode, String> {
-    let set = build(&pack_dirs(args))?;
+fn list<T: ContentTool>(args: &[String]) -> Result<ExitCode, String> {
+    let set = build::<T>(&pack_dirs::<T>(args))?;
     println!(
         "\n{:<24} {:<10} {:<6} {:<28} components",
         "template", "pack", "depth", "tags"
@@ -248,12 +286,12 @@ fn list(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn resolve(args: &[String]) -> Result<ExitCode, String> {
+fn resolve<T: ContentTool>(args: &[String]) -> Result<ExitCode, String> {
     let id_text = args
         .first()
         .ok_or("content resolve needs <template-id> [pack-dir...]")?;
     let id: TemplateId = id_text.parse().map_err(|e| format!("{e}"))?;
-    let set = build(&pack_dirs(&args[1..]))?;
+    let set = build::<T>(&pack_dirs::<T>(&args[1..]))?;
     let Some(resolved) = set.get(&id) else {
         println!("no template named '{id}'. Known templates:");
         for known in set.ids() {
@@ -309,7 +347,7 @@ fn resolve(args: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// One-line description of a field shape, for `pg actions` and `pg content components`.
+/// One-line description of a field shape, for the commands that list declared fields.
 pub fn describe_field(field: &FieldSchema) -> String {
     describe(field)
 }
@@ -343,9 +381,9 @@ fn fields_summary(schema: &ParamSchema) -> String {
         .join("; ")
 }
 
-fn components() -> ExitCode {
+fn components<T: ContentTool>() -> ExitCode {
     println!("registered components (* = required field):\n");
-    for def in pg_game::components::registry().iter() {
+    for def in T::components().iter() {
         println!("{}  - {}", def.name, def.doc);
         for (name, f) in &def.schema.fields {
             let default = f.default.as_ref().map_or_else(
@@ -357,4 +395,23 @@ fn components() -> ExitCode {
         println!();
     }
     ExitCode::SUCCESS
+}
+
+fn schema<T: ContentTool>(args: &[String]) -> Result<ExitCode, String> {
+    let canon = match args.first().map(String::as_str) {
+        None | Some("manifest") => ob_content::jsonschema::manifest_schema(T::GAME),
+        Some("templates") => ob_content::jsonschema::template_schema(T::GAME, &T::components()),
+        Some(other) => {
+            return Err(format!(
+                "unknown schema '{other}' (try manifest or templates)"
+            ))
+        }
+    };
+    let value: serde_json::Value =
+        serde_json::from_str(&canon.to_canonical_string()).map_err(|e| e.to_string())?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+    );
+    Ok(ExitCode::SUCCESS)
 }

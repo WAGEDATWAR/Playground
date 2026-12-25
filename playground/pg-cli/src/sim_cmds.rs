@@ -1,15 +1,16 @@
-//! Developer commands for the simulation driver: `sim`, `replay`, `time`, `pipeline`.
+//! Developer commands for the simulation driver: `sim`, `time`, `pipeline`.
 
 use crate::args::{parse, parse_size, Parsed, Spec};
-use crate::shared::{load_content, short, EventFilter, DEFAULT_CONTENT_DIR};
-use pg_game::canon::ToCanon;
+use crate::engine_cmds::PlaygroundTool;
+use crate::shared::{load_content, short, EventFilter};
+use ob_cli::replay::write_log;
 use pg_game::containment::validate_containment;
 use pg_game::content::ContentSet;
 use pg_game::id::{EntityId, Kind};
 use pg_game::input::{Command, SettingChange, SimInput};
 use pg_game::map::Tile;
 use pg_game::pipeline::Pipeline;
-use pg_game::replay::{bisect, build_sim, diff_logs, replay, ReplayLog};
+use pg_game::replay::ReplayLog;
 use pg_game::sim::{Sim, TownSim};
 use pg_game::time::{flags_for, DayClock, SlotMinutes, TICKS_PER_DAY};
 use pg_game::world::WorldState;
@@ -80,27 +81,6 @@ fn parse_put(text: &str) -> Result<(EntityId, EntityId, String), String> {
         )),
         _ => Err(format!("--put expects child:owner:container, got '{text}'")),
     }
-}
-
-fn write_log(path: &str, log: &ReplayLog, pretty: bool) -> Result<(), String> {
-    if path.ends_with(".pglog") {
-        return std::fs::write(path, pg_persist::logfile::encode_log(log))
-            .map_err(|e| format!("cannot write {path}: {e}"));
-    }
-    let canonical = log.to_canon().to_canonical_string();
-    let text = if pretty {
-        let v: serde_json::Value = serde_json::from_str(&canonical).map_err(|e| e.to_string())?;
-        serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?
-    } else {
-        canonical
-    };
-    std::fs::write(path, text + "\n").map_err(|e| format!("cannot write {path}: {e}"))
-}
-
-/// Reads a replay log in any form: plain JSON, compressed `.pglog`, or a `.pgbundle` (its trimmed log).
-fn read_log(path: &str) -> Result<ReplayLog, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-    pg_persist::logfile::read_any(&bytes).map_err(|e| format!("{path}: {e}"))
 }
 
 /// Everything `sim` and `map show` need to describe a demo world, as inputs applied at tick 0.
@@ -464,7 +444,7 @@ pub fn sim_cmd(args: &[String]) -> Result<ExitCode, String> {
     }
     println!("final hash {}", w.state_hash());
     if let Some(path) = p.one("log") {
-        write_log(path, &ReplayLog::record(&sim), p.has("pretty"))?;
+        write_log::<PlaygroundTool>(path, &ReplayLog::record(&sim), p.has("pretty"))?;
         println!("replay log written to {path}");
     }
     Ok(ExitCode::SUCCESS)
@@ -512,238 +492,6 @@ fn dev_pipeline() -> Pipeline {
     let mut p = Pipeline::new();
     pg_game::dev::install(&mut p);
     p
-}
-
-/// Content for a log: from `--content`, else the base pack if the log used content.
-fn content_for(log: &ReplayLog, p: &Parsed) -> Result<Option<Arc<ContentSet>>, String> {
-    let dirs: Vec<String> = p.all("content").into_iter().map(str::to_owned).collect();
-    if !dirs.is_empty() {
-        return load_content(&dirs).map(Some);
-    }
-    if log.content.is_empty() {
-        return Ok(None);
-    }
-    load_content(&[DEFAULT_CONTENT_DIR.to_owned()]).map(Some)
-}
-
-/// Splits the run at `at`, snapshots, resumes, and compares with the uninterrupted run.
-fn snapshot_equivalence(
-    log: &ReplayLog,
-    at: u64,
-    content: Option<Arc<ContentSet>>,
-) -> Result<bool, String> {
-    let mut whole = build_sim(log, content.clone()).map_err(|e| e.to_string())?;
-    whole.run_ticks(log.ticks).map_err(|e| e.to_string())?;
-    let at = at.min(log.ticks);
-    let mut first = build_sim(log, content.clone()).map_err(|e| e.to_string())?;
-    first.run_ticks(at).map_err(|e| e.to_string())?;
-    let snap = first.snapshot();
-    let pending = snap.pending.len();
-    let mut resumed = Sim::restore(snap, dev_pipeline());
-    if let Some(c) = content {
-        resumed = resumed.with_content(c);
-    }
-    resumed
-        .run_ticks(log.ticks - at)
-        .map_err(|e| e.to_string())?;
-    let same = resumed.world().state_hash() == whole.world().state_hash();
-    println!(
-        "snapshot at tick {at} ({pending} input(s) pending): resumed {} uninterrupted ({} vs {})",
-        if same { "==" } else { "!=" },
-        short(&resumed.world().state_hash()),
-        short(&whole.world().state_hash())
-    );
-    Ok(same)
-}
-
-const REPLAY_SPEC: Spec<'static> = Spec {
-    values: &["snapshot-at", "content", "out"],
-    switches: &["diff", "bisect", "rerecord"],
-    optional: &[],
-};
-
-pub fn replay_cmd(args: &[String]) -> Result<ExitCode, String> {
-    let p = parse(args, &REPLAY_SPEC)?;
-    if p.has("diff") {
-        return diff_cmd(&p);
-    }
-    if p.has("bisect") {
-        return bisect_cmd(&p);
-    }
-    let path = p.positional.first().ok_or("replay needs <log.json>")?;
-    let log = read_log(path)?;
-    if p.has("rerecord") {
-        return rerecord_cmd(path, log, &p);
-    }
-    println!(
-        "{path}: world {:?} seed {:?}, {} ticks, {} input(s), {} day hash(es), {} content pack(s)",
-        log.world_name,
-        log.seed_text,
-        log.ticks,
-        log.inputs.len(),
-        log.checkpoints.len(),
-        log.content.len()
-    );
-    let content = content_for(&log, &p)?;
-    let outcome = replay(&log, content.clone()).map_err(|e| e.to_string())?;
-    for d in &outcome.checkpoints {
-        let bad = outcome
-            .mismatches
-            .iter()
-            .find(|m| m.period == Some(d.period));
-        match bad {
-            None => println!("  day {:>3}  {}  ok", d.period, short(&d.hash)),
-            Some(m) => println!(
-                "  day {:>3}  {}  MISMATCH (tables: {})",
-                d.period,
-                short(&d.hash),
-                m.tables.join(", ")
-            ),
-        }
-    }
-    for m in &outcome.mismatches {
-        println!(
-            "  MISMATCH {:?}: expected {}  actual {}",
-            m.period, m.expected, m.actual
-        );
-    }
-    let mut ok = outcome.ok();
-    if let Some(at) = p.parse::<u64>("snapshot-at")? {
-        ok &= snapshot_equivalence(&log, at, content)?;
-    }
-    println!("{}", if ok { "REPLAY OK" } else { "REPLAY FAILED" });
-    Ok(if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
-}
-
-/// `pg replay <log> --rerecord [--out file]`: runs the log's inputs again against the current build and
-/// content and writes the result with its new hashes (the golden logs are re-pinned this way after a
-/// deliberate change to the state shape or the base content; say why in `docs/DECISIONS.md`).
-fn rerecord_cmd(path: &str, mut log: ReplayLog, p: &Parsed) -> Result<ExitCode, String> {
-    if log.start.is_some() {
-        return Err("a trimmed log cannot be re-recorded (it has no start of its own)".into());
-    }
-    let content = content_for(&log, p)?;
-    if let Some(c) = &content {
-        log.content = c
-            .refs()
-            .into_iter()
-            .map(|r| pg_game::replay::ContentRefRecord {
-                pack_id: r.pack_id.to_string(),
-                version: r.version.to_string(),
-                hash: r.hash,
-            })
-            .collect();
-    }
-    let mut sim = build_sim(&log, content).map_err(|e| e.to_string())?;
-    sim.run_ticks(log.ticks).map_err(|e| e.to_string())?;
-    let out = p.one("out").unwrap_or(path);
-    write_log(out, &ReplayLog::record(&sim), false)?;
-    println!(
-        "re-recorded {} tick(s), {} input(s): final hash {} written to {out}",
-        log.ticks,
-        log.inputs.len(),
-        short(&sim.world().state_hash())
-    );
-    Ok(ExitCode::SUCCESS)
-}
-
-fn two_logs(p: &Parsed, what: &str) -> Result<(ReplayLog, ReplayLog), String> {
-    match p.positional.as_slice() {
-        [a, b] => Ok((read_log(a)?, read_log(b)?)),
-        _ => Err(format!("replay --{what} needs exactly two log files")),
-    }
-}
-
-fn diff_cmd(p: &Parsed) -> Result<ExitCode, String> {
-    let (a, b) = two_logs(p, "diff")?;
-    let d = diff_logs(&a, &b);
-    if d.identical() {
-        println!("the two logs are identical (same header, inputs and hashes)");
-        return Ok(ExitCode::SUCCESS);
-    }
-    for h in &d.header_differences {
-        println!("header differs: {h}");
-    }
-    if let Some(i) = d.first_input_difference {
-        println!("first differing input: #{i}");
-        println!(
-            "  a: {}",
-            a.inputs.get(i).map_or("<none>".into(), |s| format!(
-                "tick {} {}",
-                s.tick,
-                s.input.to_canon().to_canonical_string()
-            ))
-        );
-        println!(
-            "  b: {}",
-            b.inputs.get(i).map_or("<none>".into(), |s| format!(
-                "tick {} {}",
-                s.tick,
-                s.input.to_canon().to_canonical_string()
-            ))
-        );
-    }
-    match &d.first_checkpoint_mismatch {
-        Some(m) => println!(
-            "first differing day hash: day {} (tick {}) in table(s): {}",
-            m.period,
-            m.tick,
-            m.tables.join(", ")
-        ),
-        None => println!("all recorded day hashes agree"),
-    }
-    if !d.final_tables.is_empty() {
-        println!(
-            "final state differs in table(s): {}",
-            d.final_tables.join(", ")
-        );
-    }
-    println!("tip: `pg replay --bisect a.json b.json` finds the exact tick");
-    Ok(ExitCode::FAILURE)
-}
-
-fn bisect_cmd(p: &Parsed) -> Result<ExitCode, String> {
-    let (a, b) = two_logs(p, "bisect")?;
-    let content = content_for(&a, p)?.or(content_for(&b, p)?);
-    let r = bisect(&a, &b, content).map_err(|e| e.to_string())?;
-    match r.first_diff_tick {
-        None => {
-            println!(
-                "no difference within the first {} ticks",
-                a.ticks.min(b.ticks)
-            );
-            Ok(ExitCode::SUCCESS)
-        }
-        Some(t) => {
-            let flags = flags_for(t, SlotMinutes::DEFAULT);
-            println!(
-                "first difference while processing tick {t} (day {}, {:02}:{:02}) in table(s): {}",
-                flags.day,
-                flags.minute_of_day / 60,
-                flags.minute_of_day % 60,
-                r.tables.join(", ")
-            );
-            for (table, ids) in &r.rows {
-                println!("  {table}: differing row(s): {}", ids.join(", "));
-            }
-            for (label, applied) in [("a", &r.applied_a), ("b", &r.applied_b)] {
-                if applied.is_empty() {
-                    println!("  {label}: no inputs applied on that tick (the difference comes from earlier state or a system)");
-                }
-                for s in applied {
-                    println!(
-                        "  {label}: input {}",
-                        s.input.to_canon().to_canonical_string()
-                    );
-                }
-            }
-            Ok(ExitCode::FAILURE)
-        }
-    }
 }
 
 pub fn time_cmd(args: &[String]) -> Result<ExitCode, String> {

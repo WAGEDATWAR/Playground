@@ -12,7 +12,7 @@ use std::fmt;
 use std::str::FromStr;
 
 /// The engine and modding-API versions this build provides (checked against pack requirements).
-pub const ENGINE_VERSION: Version = Version::new(0, 0, 1);
+pub const ENGINE_VERSION: Version = Version::new(0, 1, 0);
 pub const API_VERSION: Version = Version::new(ob_api::API_VERSION.0, ob_api::API_VERSION.1, 0);
 
 const MANIFEST_KEYS: &[&str] = &[
@@ -699,6 +699,11 @@ fn parse_setting(item: &Canon, path: &str, report: &mut ValidationReport) -> Opt
 mod tests {
     use super::*;
     use ob_canon::json::parse;
+
+    #[test]
+    fn the_engine_version_packs_ask_for_is_the_version_of_the_engine_crates() {
+        assert_eq!(ENGINE_VERSION.to_string(), env!("CARGO_PKG_VERSION"));
+    }
 
     fn load(json: &str) -> (Option<PackManifest>, ValidationReport) {
         let mut r = ValidationReport::new();

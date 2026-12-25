@@ -1,8 +1,8 @@
 //! Developer commands for the scheduler and actions: `schedule explain`, `actions` (0.5).
 
 use crate::args::parse;
-use crate::content_cmds::describe_field;
 use crate::sim_cmds::{build_demo, demo_from_flags, SIM_SPEC};
+use ob_cli::content::describe_field;
 use pg_game::action::{ActionRegistry, StepTemplate};
 use pg_game::id::EntityId;
 use pg_game::pawn::{Intent, Pawn};

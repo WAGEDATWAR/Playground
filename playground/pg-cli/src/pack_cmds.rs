@@ -19,7 +19,6 @@ use pg_game::id::{EntityId, Kind};
 use pg_game::input::SimInput;
 use pg_game::time::TICKS_PER_DAY;
 use pg_game::world::WorldState;
-use pg_persist::{PlaygroundSaves, Saves};
 use pg_runtime::keyframes::{SimFactory, TownFactory};
 use pg_script::host::{ScriptHost, ScriptLimits, ScriptPackInput};
 use std::process::ExitCode;
@@ -42,43 +41,6 @@ pub fn pack_cmd(args: &[String]) -> Result<ExitCode, String> {
             "unknown pack command '{other}' (try lint, test, docs, new)"
         )),
         None => Err("pack needs a command: lint, test, docs, new".into()),
-    }
-}
-
-pub fn schema_cmd(args: &[String]) -> Result<ExitCode, String> {
-    let canon = match args.first().map(String::as_str) {
-        None | Some("manifest") => {
-            ob_content::jsonschema::manifest_schema(PlaygroundSaves::NAMES.product)
-        }
-        Some("templates") => ob_content::jsonschema::template_schema(
-            PlaygroundSaves::NAMES.product,
-            &pg_game::components::registry(),
-        ),
-        Some(other) => {
-            return Err(format!(
-                "unknown schema '{other}' (try manifest or templates)"
-            ))
-        }
-    };
-    let value: serde_json::Value =
-        serde_json::from_str(&canon.to_canonical_string()).map_err(|e| e.to_string())?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
-    );
-    Ok(ExitCode::SUCCESS)
-}
-
-/// `pg api docs [--luau]` and `pg api version`: the API reference from its own command (Stage 2.6).
-pub fn api_cmd(args: &[String]) -> Result<ExitCode, String> {
-    match args.first().map(String::as_str) {
-        Some("docs") => docs(&args[1..]),
-        Some("version") => {
-            println!("{}.{}", ob_api::API_VERSION.0, ob_api::API_VERSION.1);
-            Ok(ExitCode::SUCCESS)
-        }
-        Some(other) => Err(format!("unknown api command '{other}' (try docs, version)")),
-        None => Err("api needs a command: docs, version".into()),
     }
 }
 
