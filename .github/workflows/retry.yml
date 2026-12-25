@@ -1,7 +1,7 @@
 name: Retry unstarted jobs
 
 # GitHub sometimes has no macOS machine free and cancels the job without starting it, which fails the whole run
-# (D-102). This runs such jobs again, for nightly, pull request and release tag runs alike, up to four times. A job
+# (D-102). This runs such jobs again, for nightly, pull request and release tag runs alike, up to nine times. A job
 # that ran and failed is left alone. GitHub only uses the copy of this file on the default branch.
 on:
   workflow_run:

@@ -17,7 +17,8 @@ import subprocess
 import sys
 
 NOT_ACQUIRED = "was not acquired by Runner"
-MAX_ATTEMPTS = 5
+# A release tag needs several macOS jobs one after another, and each can wait more than once (m2.8 took six attempts).
+MAX_ATTEMPTS = 10
 
 
 def decide(run, jobs, messages, runs):

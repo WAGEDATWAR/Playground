@@ -106,7 +106,7 @@ Last reviewed: 2026-12-23, at the Stage 2 gate, 2.8 (D-099: DF-057 closed, DF-00
 
 | ID | What | Closed | Commit |
 | --- | --- | --- | --- |
-| DF-087 | A CI job that GitHub never started (no macOS machine free within 15 minutes) failed the whole run, 5 of the 13 nightly runs from 2026-12-10 to 2026-12-22. Such jobs are now run again automatically, up to four times | 2026-12-23 | D-102 |
+| DF-087 | A CI job that GitHub never started (no macOS machine free within 15 minutes) failed the whole run, 5 of the 13 nightly runs from 2026-12-10 to 2026-12-22. Such jobs are now run again automatically, up to nine times | 2026-12-23 | D-102 |
 | DF-057 | Checks required before the Stage 1 gate: S-061 conversation and path scale, S-064 save-size watch, S-070 story digests. All three were done in 1.9 and recorded in `docs/gates/stage-1.md`; the entry had been left open | 2026-12-23 (done 2026-10-29) | 1.9 (D-081, D-082, D-083) |
 | DF-082 | Inspector attribution for `commitment.accept_modifier`: asked per pair (`Sim::explain_hooks_about`), and each moved answer records which pack said what (`regard_by`), shown for today's plans | 2026-12-23 | 2.7 (D-098) |
 | DF-004 | Empty pipeline slots: the Event slot now runs the built-in EventSystem every tick (delivers the tick's events to pack handlers; S8 presets will run inside it), and Relationship and Maintenance are documented in Blueprint §6.2 as extension-only anchors | 2026-12-09 | 2.6 (D-096) |

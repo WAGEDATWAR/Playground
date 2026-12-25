@@ -6,7 +6,7 @@ Running list of changes to the project and its documentation, newest first. Star
 
 ### 2026-12-23
 - Fixed: a generated town of more than 41 residents could hold two people with the same full name (seed `ej`, 47 residents). A repeated name is now passed over. Found by a randomised test in the nightly CI run; no golden moved.
-- CI: jobs that GitHub never started because no machine was free are run again automatically, up to four times (D-102, DF-087 closed). Jobs that ran and failed are not.
+- CI: jobs that GitHub never started because no machine was free are run again automatically, up to nine times (D-102, DF-087 closed). Jobs that ran and failed are not.
 - CI: a yanked crate is now a warning in the `cargo-deny` job instead of a failure (D-101). Security advisories, licences and sources still fail it, and `pg milestone` still fails on yanked crates.
 - Stage 2.8, the Stage 2 gate (D-099, report `docs/gates/stage-2.md`): scenario soaks can watch residents' shared plans at every slot boundary (`plans`); new scenarios `gate-stage2-town` and `gate-stage2-pack`, both in `pg check`; the 30-day soak gains limits on open plans, plan rows and shared-plan memories.
 - Fixed: a replan could move a reschedulable plan for one resident and not the other. Both now move, or the plan fails with the reason. No existing golden moved.
