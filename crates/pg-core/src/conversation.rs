@@ -20,7 +20,7 @@ use crate::id::{EntityId, Kind};
 use crate::memory;
 use crate::pawn::{Pawn, Step};
 use crate::pipeline::{Pipeline, System, SystemSlot, TickCtx};
-use crate::rng::{Key, Rng, Stream};
+use crate::rng::{Key, Rng, Streams};
 use crate::social::{Memory, PairKey, Relationship, Talk, TalkRecord};
 use crate::time::TICKS_PER_GAME_MINUTE;
 use crate::world::WorldState;
@@ -33,7 +33,7 @@ pub const FRIENDLY_ACTIONS: [&str; 2] = ["socialise", "idle_at"];
 const SOCIAL: &str = "social";
 
 fn pawn_ids(world: &WorldState) -> Vec<EntityId> {
-    world.pawns.iter().map(|(id, _)| id).collect()
+    world.game.pawns.iter().map(|(id, _)| id).collect()
 }
 
 /// Whether a resident can start a conversation now: able to talk, standing still and not busy.
@@ -90,7 +90,11 @@ pub fn choose_tone<'p>(
 
 /// The affinity two residents start from when they have no relationship yet.
 fn known_affinity(world: &WorldState, a: EntityId, b: EntityId, start: i32) -> i32 {
-    world.relationships.get(a, b).map_or(start, |r| r.affinity)
+    world
+        .game
+        .relationships
+        .get(a, b)
+        .map_or(start, |r| r.affinity)
 }
 
 pub struct ConversationSystem {
@@ -132,9 +136,10 @@ fn tidy_and_close(
     let ids = pawn_ids(ctx.world);
     // A talk whose other side no longer points back (the partner was removed, or was called off) ends.
     for id in &ids {
-        let broken = ctx.world.pawns.get(*id).is_some_and(|p| {
+        let broken = ctx.world.game.pawns.get(*id).is_some_and(|p| {
             p.talk.as_ref().is_some_and(|t| {
                 ctx.world
+                    .game
                     .pawns
                     .get(t.partner)
                     .and_then(|o| o.talk.as_ref())
@@ -142,7 +147,7 @@ fn tidy_and_close(
             })
         });
         if broken {
-            if let Some(p) = ctx.world.pawns.get_mut(*id) {
+            if let Some(p) = ctx.world.game.pawns.get_mut(*id) {
                 p.talk = None;
             }
         }
@@ -150,6 +155,7 @@ fn tidy_and_close(
     for id in ids {
         let Some(talk) = ctx
             .world
+            .game
             .pawns
             .get(id)
             .and_then(|p| p.talk.clone())
@@ -157,7 +163,10 @@ fn tidy_and_close(
         else {
             continue;
         };
-        let apart = match (ctx.world.pawns.get(id), ctx.world.pawns.get(talk.partner)) {
+        let apart = match (
+            ctx.world.game.pawns.get(id),
+            ctx.world.game.pawns.get(talk.partner),
+        ) {
             (Some(a), Some(b)) => {
                 a.position.map != b.position.map
                     || a.position.tile.manhattan(b.position.tile) > params.max_apart
@@ -168,7 +177,7 @@ fn tidy_and_close(
         };
         if apart {
             for who in [id, talk.partner] {
-                if let Some(p) = ctx.world.pawns.get_mut(who) {
+                if let Some(p) = ctx.world.game.pawns.get_mut(who) {
                     p.talk = None;
                 }
             }
@@ -200,7 +209,7 @@ fn close(
     let (Some(topic), Some(tone)) = (params.topic(&talk.topic), params.tone(&talk.tone)) else {
         // The data changed under a saved talk; drop it without an outcome.
         for who in [a, b] {
-            if let Some(p) = ctx.world.pawns.get_mut(who) {
+            if let Some(p) = ctx.world.game.pawns.get_mut(who) {
                 p.talk = None;
             }
         }
@@ -209,12 +218,12 @@ fn close(
     let Some(key) = PairKey::new(a, b) else {
         return;
     };
-    if ctx.world.relationships.get(a, b).is_none() {
+    if ctx.world.game.relationships.get(a, b).is_none() {
         let label = rel_params
             .label_for(rel_params.start_affinity)
             .map(|l| l.id.clone())
             .unwrap_or_default();
-        ctx.world.relationships.set(Relationship {
+        ctx.world.game.relationships.set(Relationship {
             key,
             affinity: rel_params.start_affinity,
             label,
@@ -250,7 +259,7 @@ fn close(
     let base = i64::from(topic.delta) * mean_delta / 1000;
     let rng = Rng::new(
         ctx.world.seed(),
-        Stream::SocialOutcome,
+        Streams::SocialOutcome,
         &[
             Key::Id(a),
             Key::Id(b),
@@ -273,7 +282,7 @@ fn close(
     }
     let requested = i32::try_from(requested).unwrap_or(0);
     let day = ctx.flags.day;
-    let Some(rel) = ctx.world.relationships.get_mut(a, b) else {
+    let Some(rel) = ctx.world.game.relationships.get_mut(a, b) else {
         return;
     };
     let result = rel.apply_delta(rel_params, requested, day, tick);
@@ -281,14 +290,20 @@ fn close(
     let affinity = rel.affinity;
     // Both feel less alone.
     // Outgoing residents get more out of company than reserved ones.
-    let outgoing = |id: EntityId| ctx.world.pawns.get(id).map_or(0, |p| i64::from(p.outgoing));
+    let outgoing = |id: EntityId| {
+        ctx.world
+            .game
+            .pawns
+            .get(id)
+            .map_or(0, |p| i64::from(p.outgoing))
+    };
     let (oa, ob) = (outgoing(a), outgoing(b));
     for (who, o) in [(a, oa), (b, ob)] {
         let restore = i32::try_from(
             i64::from(params.social_restore) * mean_restore / 1000 * (1000 + o / 2) / 1000,
         )
         .unwrap_or(0);
-        if let Some(p) = ctx.world.pawns.get_mut(who) {
+        if let Some(p) = ctx.world.game.pawns.get_mut(who) {
             if let Some(v) = p.needs.get_mut(SOCIAL) {
                 *v = (*v + restore).clamp(0, 1000);
             }
@@ -298,7 +313,7 @@ fn close(
     // A talk that looked back keeps the remembered conversation fresh for both.
     if let (Some(recalled), true) = (&talk.recalled, topic.rehearse > 0) {
         for (owner, other) in [(a, b), (b, a)] {
-            if let Some(m) = ctx.world.pawns.get_mut(owner).and_then(|p| {
+            if let Some(m) = ctx.world.game.pawns.get_mut(owner).and_then(|p| {
                 p.memories
                     .iter_mut()
                     .filter(|m| {
@@ -421,6 +436,7 @@ fn start_new(ctx: &mut TickCtx<'_>, params: &ConversationParams, start_affinity:
     let tick = ctx.flags.tick;
     let free: Vec<EntityId> = ctx
         .world
+        .game
         .pawns
         .iter()
         .filter(|(_, p)| available(p))
@@ -432,7 +448,7 @@ fn start_new(ctx: &mut TickCtx<'_>, params: &ConversationParams, start_affinity:
         if used.contains(a_id) {
             continue;
         }
-        let Some(a) = ctx.world.pawns.get(*a_id) else {
+        let Some(a) = ctx.world.game.pawns.get(*a_id) else {
             continue;
         };
         // The nearest candidate within talking range.
@@ -441,7 +457,7 @@ fn start_new(ctx: &mut TickCtx<'_>, params: &ConversationParams, start_affinity:
             if used.contains(b_id) {
                 continue;
             }
-            let Some(b) = ctx.world.pawns.get(*b_id) else {
+            let Some(b) = ctx.world.game.pawns.get(*b_id) else {
                 continue;
             };
             if b.position.map != a.position.map {
@@ -454,7 +470,7 @@ fn start_new(ctx: &mut TickCtx<'_>, params: &ConversationParams, start_affinity:
             if !(wants_company(a, params) || wants_company(b, params)) {
                 continue;
             }
-            if let Some(rel) = ctx.world.relationships.get(*a_id, *b_id) {
+            if let Some(rel) = ctx.world.game.relationships.get(*a_id, *b_id) {
                 // Outgoing pairs talk again sooner, reserved pairs later.
                 let sociable =
                     (1000 + (i64::from(a.outgoing) + i64::from(b.outgoing)) / 2).max(200);
@@ -474,7 +490,7 @@ fn start_new(ctx: &mut TickCtx<'_>, params: &ConversationParams, start_affinity:
         let Some((_, b_id)) = best else {
             continue;
         };
-        let Some(b) = ctx.world.pawns.get(b_id) else {
+        let Some(b) = ctx.world.game.pawns.get(b_id) else {
             continue;
         };
         let affinity = known_affinity(ctx.world, *a_id, b_id, start_affinity);
@@ -495,7 +511,7 @@ fn start_new(ctx: &mut TickCtx<'_>, params: &ConversationParams, start_affinity:
         let shared = shared_memory_topic(a, *a_id, b_id);
         let rng = Rng::new(
             ctx.world.seed(),
-            Stream::SocialTopic,
+            Streams::SocialTopic,
             &[
                 Key::Id(*a_id),
                 Key::Id(b_id),
@@ -551,6 +567,7 @@ fn start_new(ctx: &mut TickCtx<'_>, params: &ConversationParams, start_affinity:
         }
         let label = ctx
             .world
+            .game
             .relationships
             .get(*a_id, b_id)
             .map_or_else(String::new, |r| r.label.clone());
@@ -575,10 +592,10 @@ fn start_new(ctx: &mut TickCtx<'_>, params: &ConversationParams, start_affinity:
             recalled: recalled.clone(),
         };
         let (topic_id, tone_id) = (topic.id.clone(), tone.id.clone());
-        if let Some(p) = ctx.world.pawns.get_mut(*a_id) {
+        if let Some(p) = ctx.world.game.pawns.get_mut(*a_id) {
             p.talk = Some(make(b_id, true));
         }
-        if let Some(p) = ctx.world.pawns.get_mut(b_id) {
+        if let Some(p) = ctx.world.game.pawns.get_mut(b_id) {
             p.talk = Some(make(*a_id, false));
         }
         used.push(*a_id);
@@ -682,6 +699,7 @@ pub fn record_dialogue(
     lines: &[String],
 ) -> Result<&'static str, &'static str> {
     let live_turns = world
+        .game
         .pawns
         .get(a)
         .and_then(|p| p.talk.as_ref())
@@ -693,6 +711,7 @@ pub fn record_dialogue(
         }
         for (who, other) in [(a, b), (b, a)] {
             if let Some(t) = world
+                .game
                 .pawns
                 .get_mut(who)
                 .and_then(|p| p.talk.as_mut())
@@ -706,7 +725,7 @@ pub fn record_dialogue(
     // Afterwards: the memory each of them kept.
     let mut found = false;
     for (who, other) in [(a, b), (b, a)] {
-        let turns = world.pawns.get(who).and_then(|p| {
+        let turns = world.game.pawns.get(who).and_then(|p| {
             p.memories
                 .iter()
                 .find(|m| same_talk(m, other, started))
@@ -723,7 +742,7 @@ pub fn record_dialogue(
         return Err("no such conversation is remembered");
     }
     for (who, other) in [(a, b), (b, a)] {
-        if let Some(t) = world.pawns.get_mut(who).and_then(|p| {
+        if let Some(t) = world.game.pawns.get_mut(who).and_then(|p| {
             p.memories
                 .iter_mut()
                 .find(|m| same_talk(m, other, started))
@@ -836,7 +855,7 @@ pub fn dialogue(
     let second = talk.partner;
     let rng = Rng::new(
         seed,
-        Stream::SocialTopic,
+        Streams::SocialTopic,
         &[
             Key::Str("lines"),
             Key::Id(first.min(second)),

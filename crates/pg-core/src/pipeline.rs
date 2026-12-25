@@ -164,7 +164,7 @@ pub struct Services {
     pub paths: PathCache,
     pub costs: MoveCosts,
     /// Answers hook questions from packs; `None` when no scripts are loaded.
-    pub hooks: Option<Box<dyn crate::hooks::HookHost>>,
+    pub hooks: Option<Box<dyn crate::hooks::PackHost>>,
 }
 
 impl Services {
@@ -640,7 +640,7 @@ mod tests {
         got: Arc<Mutex<Vec<String>>>,
     }
 
-    impl crate::hooks::HookHost for Listener {
+    impl crate::hooks::HookHost<crate::world::Playground> for Listener {
         fn ask(
             &mut self,
             _p: &'static pg_api::HookPoint,
@@ -649,6 +649,9 @@ mod tests {
         ) -> Vec<i64> {
             Vec::new()
         }
+    }
+
+    impl crate::hooks::PackHost for Listener {
         fn listens(&self, kind: &str) -> bool {
             kind == self.listen
         }

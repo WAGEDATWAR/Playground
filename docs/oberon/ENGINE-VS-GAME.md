@@ -1,6 +1,6 @@
-# Oberon — engine vs game register (X0, updated for X1 and X2)
+# Oberon — engine vs game register (X0, updated for X1 to X4)
 
-**Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. X1 and X2 have moved `ob-canon` and `ob-kernel` (D-093, D-094); the remaining steps are in `docs/oberon/ROADMAP.md`.
+**Decisions:** D-092 (Playground), ED-001 to ED-010 (`docs/oberon/DECISIONS.md`). **Status:** draft for review, step X0 of `docs/proposals/engine-extraction.md`. X1 and X2 have moved `ob-canon` and `ob-kernel` (D-093, D-094), X3 the clean services (D-103) and X4 the world (D-105); the remaining steps are in `docs/oberon/ROADMAP.md`.
 
 **What this is.** The authoritative boundary between **Oberon** (the engine) and the **games** built on it (Playground, Combat Engine, later others), written the way Chimera writes `ENGINE-VS-GAME.md` and used the same way: every module gets one verdict and a destination, and no code moves until its row is agreed. Chimera's documents are the *reference*; this register is built from Playground's actual architecture and from what Combat Engine proved by forking it.
 
@@ -91,7 +91,7 @@ About **44,000 lines** (parked crates plus content, canon and host) are already 
 |---|---|---|---|---|
 | S1 | Entity kinds | `Kind` enum, 10 variants | `KindId` (number + inline prefix) in a validated `KindSet`, kernel range reserved, id text format unchanged | **X2 done** |
 | S2 | Pipeline slots | `SystemSlot`, 13 variants, `ALL: [..; 13]` | `Slot`/`SlotSet`/`OrderKey` in the kernel; the runner moves with the world | **X2 done** (runner X3) |
-| S3 | World state | one concrete `WorldState` | Kernel world + registered state modules (tables, canon, hash, schema, migration); per-table and per-row hashes assembled from registrations | X3 |
+| S3 | World state | `World<G>` in the kernel, `PlaygroundState` in `pg-core` | Kernel world plus the game's state module (tables, canon, hash, schema); per-table and per-row hashes derived from one list of tables | **X4 done** |
 | S4 | Commands | `Command` enum with `GenerateTown` etc. | Kernel commands plus registered domain commands routed to a handler; input-log format preserved | X3 |
 | S5 | Calendar | `TICKS_PER_GAME_MINUTE`, `TimeFlags{minute,slot,new_day}`, `Cadence` | Kernel tick + `Calendar` trait producing boundary flags; cadence counters; Playground supplies the minute/slot/day calendar | X4 |
 | S6 | Fractional numbers | integers only | Fixed-point `fx` (from `ce-fx`, 797 lines) in the kernel | X5 |
@@ -99,7 +99,7 @@ About **44,000 lines** (parked crates plus content, canon and host) are already 
 | S8 | Content game tables | `gamedata.rs` in `pg-core`, behind `ob_content::GameTables` | schema machinery and validator in the engine; tables supplied by the game as a type parameter | **X3 done** |
 | S9 | Replay | concrete types | replay and shadow verification generic over world and command | X3 |
 
-Also noted, not seams: `pg-core` depends on `ob-content` and `pg-api` (acceptable now that the content crate is split per S8); the hash domain tag must become a game-supplied parameter.
+Also noted, not seams: `pg-core` depends on `ob-content` and `pg-api` (acceptable now that the content crate is split per S8); the hash domain tag is a game-supplied parameter since X4.
 
 ---
 
@@ -112,24 +112,24 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 | Module | Lines | Verdict | Destination | Step | Note |
 |---|---:|---|---|---|---|
 | `canon` (crate) | 1,015 | KERNEL | `ob-canon` | **X1 done** (renamed) | already its own crate |
-| `hash` | 133 | KERNEL | `ob-kernel::hash` | **X1 done** | domain tag becomes a parameter |
-| `rng` | 595 | KERNEL | `ob-kernel::rng` | **X1 done** | stream names registered by modules/games |
+| `hash` | 133 | KERNEL | `ob-kernel::hash` | **X1 done** | domain tag is a parameter (X4) |
+| `rng` | 595 | KERNEL | `ob-kernel::rng` | **X1 done** | stream names registered by the game (X4) |
 | `table` | 191 | KERNEL | `ob-kernel::table` | **X1 done** | |
 | `read` | 277 | KERNEL | `ob-kernel::read` | **X1 done** | |
 | `vectors` | 211 | KERNEL | `ob-kernel::vectors` | **X1 done** | published and pinned test vectors |
 | `num` | 221 | KERNEL | `ob-kernel::num` | **X1 done** | `fx` joins at X5 |
-| `hooks` | 129 | KERNEL | `ob-kernel::hooks` | X3 (depends on `world`; deferred from X1, D-093) | combiners/clamps/attribution |
-| `ext` | 420 | KERNEL | `ob-kernel::ext` | X3 (uses `world`, `map`; deferred from X1) | component store: the game-extension bag, already generic |
+| `hooks` | 129 | KERNEL | `ob-kernel::hooks` | **X4 done**, event delivery at X5 | combiners/clamps/attribution |
+| `ext` | 420 | KERNEL | `ob-kernel::ext` | **X4 done** | component store: the game-extension bag, already generic |
 | `reason` | 409 | KERNEL | `ob-kernel::reason` | X3 (carries Playground's sentence table; split machinery from codes first) | code table registered by game/module |
 | `events` | 684 | KERNEL | `ob-kernel::events` | X3 (uses commands, input, pipeline, sim, world; deferred from X1) | catalog machinery generic; kinds are data |
 | `id` | 360 | SEAM S1 | `ob-kernel::id` | moved in X1, opened in **X2 done** (`KindId`, `KindSet`) | |
 | `pipeline` | 682 | SEAM S2 | `ob-kernel::slot` (order rule, slot registry) now; runner and `System` at X3 | **X2 done** (slots); X3 (runner) | systems keep `Cadence` |
 | `input` | 346 | SEAM S4 | `ob-kernel::input` | X3 | |
 | `commands` | 717 | SEAM S4 | split: kernel + `playground` | X3 | |
-| `world` | 878 | SEAM S3 | `ob-kernel::world` + `playground::world` | X3 | |
+| `world` | 878 | SEAM S3 | `ob-kernel::world` + `pg_core::world` | **X4 done** | |
 | `replay` | 1,118 | SEAM S9 | `ob-kernel::replay` | X3 | |
 | `sim` | 512 | SEAM | `ob-kernel::sim` | X3 | |
-| `time` | 262 | SEAM S5 | `ob-kernel::tick` + `playground::calendar` | X4 | |
+| `time` | 262 | SEAM S5 | `ob-kernel::tick` + `playground::calendar` | clock **X4 done**; calendar X6 | |
 | `dev` | 242 | FIXTURE | stays with each owner; kernel gets its own tiny probe | X3 | DF-007 |
 
 ### 4.2 Modules (generic version promoted on evidence)
@@ -225,10 +225,10 @@ For each file in `Playground/crates/pg-<x>/src` also present at the same relativ
 
 1. ~~Confirm the crate prefix `ob-`~~ confirmed 2026-11-06 (ED-009).
 2. Confirm `capacity` goes in `ob-body` or the kernel. It is read by movement, scheduling, conversation and actions in Playground, and by the whole combat stack; a "body-less" game would define capacities directly. Leaning: `ob-body`, with the capacity registry itself in the kernel.
-3. Decide whether `ext` (pack component store) is also the home for *game* components or only pack components. CE uses typed fields; the store is generic enough for both, but game-owned components are better as registered state modules (S3).
+3. ~~Decide whether `ext` (pack component store) is also the home for *game* components~~ settled at X4 (ED-020): `ext` is for packs; a game's own data is typed tables in its state module.
 4. Decide whether `reason`/`events` catalogs live in the kernel with game data registered, or per-module. Leaning: kernel machinery, registered data.
 5. ~~`pg-content` split plan (S8)~~ settled at X3 (ED-019): every table stays with the game until a second game wants one (ED-004). Was: list `gamedata.rs` tables that are generic (`NeedDef`, `MemoryParams`, `Penalty`) versus Playground-only (`OccupationDef`, `LineSet`, `WorldgenParams`).
 6. ~~Mod API naming in `pg-api`~~ settled 2026-12-09: engine areas are `eng.*`, `pg.*` stays Playground's (D-097, ED-008).
 7. Transformation is out of scope (DF-073). Nothing in this register reserves a slot for it beyond the open `KindId` and module registry.
 
-9. X1 found a tenth seam: `rng::Stream` names Playground's built-in streams (`worldgen.*`, `sched.*`, `social.*`, `path.*`, `dev.*`). Streams become registered per game/module (X2/X3); the kernel keeps `Raw`, `Event` and `Mod` forms.
+9. X1 found a tenth seam: `rng::Stream` names Playground's built-in streams (`worldgen.*`, `sched.*`, `social.*`, `path.*`, `dev.*`). Closed at X4: streams are registered per game (`StreamSet`); the kernel keeps the `Raw`, `Event` and `Pack` forms.

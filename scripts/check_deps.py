@@ -19,7 +19,7 @@ ALLOWED = {
     "ob-kernel": {"ob-canon"},
     "ob-content": {"ob-canon", "pg-api"},
     "pg-core": {"ob-canon", "ob-kernel", "ob-content", "ob-host", "pg-api"},
-    "pg-api": set(),
+    "pg-api": {"ob-kernel"},          # the hook point types it declares its points with
     "pg-script": {"pg-core", "pg-api", "ob-content"},
     "pg-persist": {"pg-core", "ob-content", "ob-host"},
     "ob-ai": {"ob-canon", "ob-kernel", "ob-content", "ob-host"},

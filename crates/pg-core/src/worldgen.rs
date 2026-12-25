@@ -23,9 +23,9 @@ use crate::gamedata::{GameData, WorldgenParams};
 use crate::id::EntityId;
 use crate::map::{MapKind, Tile, FLOOR, GRASS, ROAD, SAND, SIDEWALK, SURFACE_NONE, WATER};
 use crate::population::{apply_population, plan_population, PlacePlan, PlanError, PopulationPlan};
-use crate::rng::{Key, Rng, Seed, Stream};
+use crate::rng::{Key, Rng, Seed, Stream, Streams};
 use crate::town::{Building, BuildingRole, District, DistrictKind, Town};
-use crate::world::{TonePreset, WorldError, WorldState};
+use crate::world::{TonePreset, TownWorld, WorldError, WorldState};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap, VecDeque};
 use std::fmt;
@@ -238,8 +238,8 @@ fn value_noise(rng: &Rng, x: i32, y: i32, cell: i32) -> u32 {
 }
 
 fn terrain(g: &mut Grid, seed: Seed, attempt: u32, water_percent: u32) -> Result<(), String> {
-    let big = stream(seed, Stream::WorldgenTerrain, attempt, "relief");
-    let small = stream(seed, Stream::WorldgenTerrain, attempt, "detail");
+    let big = stream(seed, Streams::WorldgenTerrain, attempt, "relief");
+    let small = stream(seed, Streams::WorldgenTerrain, attempt, "detail");
     let heights: Vec<u32> = g
         .tiles()
         .map(|t| (3 * value_noise(&big, t.x, t.y, 14) + value_noise(&small, t.x, t.y, 6)) / 4)
@@ -342,7 +342,7 @@ fn districts(
     if candidates.is_empty() {
         return Err("no room for a district".into());
     }
-    let rng = stream(seed, Stream::WorldgenRoads, attempt, "districts");
+    let rng = stream(seed, Streams::WorldgenRoads, attempt, "districts");
     let mut spacing = (isqrt(area / want.max(1)) * 3 / 4).max(10);
     let mut chosen: Vec<Tile> = Vec::new();
     let mut counter = 0u32;
@@ -477,7 +477,7 @@ fn lay_road(g: &mut Grid, tiles: &[Tile]) {
 }
 
 fn main_roads(g: &mut Grid, seed: Seed, attempt: u32, list: &[District]) -> Result<(), String> {
-    let jitter = stream(seed, Stream::WorldgenRoads, attempt, "jitter");
+    let jitter = stream(seed, Streams::WorldgenRoads, attempt, "jitter");
     let noise = |t: Tile| -> u32 {
         let counter = (t.y as u32).wrapping_mul(2_654_435_761) ^ (t.x as u32).wrapping_mul(40_503);
         jitter.draw(counter) % 3
@@ -537,7 +537,7 @@ fn local_streets(g: &mut Grid, seed: Seed, attempt: u32, p: &WorldgenParams, lis
         if d.kind == DistrictKind::Park {
             continue;
         }
-        let rng = stream(seed, Stream::WorldgenPlots, attempt, "blocks");
+        let rng = stream(seed, Streams::WorldgenPlots, attempt, "blocks");
         let span = (p.block_max - p.block_min + 1).max(1);
         let counter = u32::try_from(i).unwrap_or(0);
         let spacing = i32::try_from(p.block_min).unwrap_or(14)
@@ -604,8 +604,8 @@ fn buildings(
     p: &WorldgenParams,
     list: &[District],
 ) -> Vec<Building> {
-    let rng = stream(seed, Stream::WorldgenPlots, attempt, "frontage");
-    let role_rng = stream(seed, Stream::WorldgenPlots, attempt, "roles");
+    let rng = stream(seed, Streams::WorldgenPlots, attempt, "frontage");
+    let role_rng = stream(seed, Streams::WorldgenPlots, attempt, "roles");
     let (mut counter, mut role_counter) = (0u32, 0u32);
     let roads: Vec<Tile> = g
         .tiles()
@@ -734,7 +734,7 @@ fn place_people(
     town: &Town,
     plan: &PopulationPlan,
 ) -> Result<PlacePlan, String> {
-    let rng = stream(seed, Stream::WorldgenPeople, attempt, "homes");
+    let rng = stream(seed, Streams::WorldgenPeople, attempt, "homes");
     let mut homes: Vec<usize> = town
         .buildings_with(BuildingRole::Home)
         .map(|(i, _)| i)
@@ -769,7 +769,7 @@ fn place_people(
         .filter(|(_, b)| b.role != BuildingRole::Home)
         .map(|(i, _)| i)
         .collect();
-    let jobs = stream(seed, Stream::WorldgenPeople, attempt, "workplaces");
+    let jobs = stream(seed, Streams::WorldgenPeople, attempt, "workplaces");
     let mut workplace: Vec<Option<Tile>> = vec![None; plan.residents.len()];
     for (i, r) in plan.residents.iter().enumerate() {
         let has_duties = data
@@ -904,7 +904,7 @@ pub fn generate_town(
     let Some(wg) = data.worldgen.as_ref() else {
         return Err(GenError::MissingData("town generator parameters"));
     };
-    if !world.maps.is_empty() {
+    if !world.game.maps.is_empty() {
         return Err(GenError::BadParams("the world already has a map".into()));
     }
     if !(MIN_SIDE..=MAX_SIDE).contains(&params.width)
@@ -938,7 +938,7 @@ fn build(
     attempt: u32,
 ) -> Result<GenOutcome, GenError> {
     let map = world.create_map(MapKind::Overworld, params.width, params.height)?;
-    if let Some(m) = world.maps.get_mut(map) {
+    if let Some(m) = world.game.maps.get_mut(map) {
         for t in l.grid.tiles() {
             let _ = m.set_terrain(t, l.grid.terrain_at(t));
             let _ = m.set_surface(t, l.grid.surface_at(t));
@@ -946,17 +946,17 @@ fn build(
             let _ = m.set_zone(t, l.grid.zone_at(t));
         }
     }
-    world.settings.tone = params.tone;
-    world.town = l.town;
+    world.game.settings.tone = params.tone;
+    world.game.town = l.town;
     apply_population(world, data, &plan, map, &l.places)?;
     world.rebuild_derived();
     let hash = world.state_hash().to_hex();
-    world.town.starting_hash = Some(hash.clone());
+    world.game.town.starting_hash = Some(hash.clone());
     Ok(GenOutcome {
         map,
         attempt,
-        districts: world.town.districts.len(),
-        buildings: world.town.buildings.len(),
+        districts: world.game.town.districts.len(),
+        buildings: world.game.town.buildings.len(),
         residents: plan.residents.len(),
         starting_hash: hash,
     })
@@ -965,7 +965,7 @@ fn build(
 /// Checks a generated world the way the generator does: reachability from the main plaza, overlapping
 /// buildings, homes for everyone. Run after load and after edits (Blueprint §12.3).
 pub fn validate_world(world: &WorldState) -> Result<(), String> {
-    let Some((map_id, map)) = world.maps.iter().next() else {
+    let Some((map_id, map)) = world.game.maps.iter().next() else {
         return Err("the world has no map".into());
     };
     let mut g = Grid::new(map.width(), map.height());
@@ -975,16 +975,17 @@ pub fn validate_world(world: &WorldState) -> Result<(), String> {
         g.set_blocked(t, map.is_blocked(t));
     }
     let homes: Vec<Tile> = world
+        .game
         .pawns
         .iter()
         .filter_map(|(_, p)| p.home_tile)
         .collect();
-    if homes.len() != world.pawns.len() {
+    if homes.len() != world.game.pawns.len() {
         return Err("a resident has no home".into());
     }
-    let workplaces: Vec<Option<Tile>> = world.pawns.iter().map(|(_, p)| p.workplace).collect();
-    validate(&g, &world.town, &PlacePlan { homes, workplaces })?;
-    for (id, p) in world.pawns.iter() {
+    let workplaces: Vec<Option<Tile>> = world.game.pawns.iter().map(|(_, p)| p.workplace).collect();
+    validate(&g, &world.game.town, &PlacePlan { homes, workplaces })?;
+    for (id, p) in world.game.pawns.iter() {
         if p.position.map == map_id && map.is_blocked(p.position.tile) {
             return Err(format!("{id} stands on a blocked tile"));
         }
@@ -995,18 +996,18 @@ pub fn validate_world(world: &WorldState) -> Result<(), String> {
 /// A text picture of a generated town for the developer tools: terrain, roads, plazas, buildings by role
 /// (`H` home, `S` shop, `O` office, `C` civic) and residents' home tiles (`h`).
 pub fn render_ascii(world: &WorldState) -> String {
-    let Some((_, map)) = world.maps.iter().next() else {
+    let Some((_, map)) = world.game.maps.iter().next() else {
         return String::new();
     };
     let mut out = String::new();
     for y in 0..map.height() {
         for x in 0..map.width() {
             let t = Tile::new(x, y);
-            let c = if let Some(b) = world.town.buildings.iter().find(|b| b.contains(t)) {
+            let c = if let Some(b) = world.game.town.buildings.iter().find(|b| b.contains(t)) {
                 b.role.letter()
-            } else if world.pawns.iter().any(|(_, p)| p.home_tile == Some(t)) {
+            } else if world.game.pawns.iter().any(|(_, p)| p.home_tile == Some(t)) {
                 'h'
-            } else if world.town.gathering.contains(&t) {
+            } else if world.game.town.gathering.contains(&t) {
                 '@'
             } else {
                 match (map.terrain_at(t), map.surface_at(t)) {

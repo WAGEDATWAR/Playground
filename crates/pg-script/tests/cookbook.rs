@@ -161,7 +161,7 @@ fn a_pack_with_scripts_changes_the_world_through_validated_writes() {
     assert!(!w.ext.is_empty());
     let host = lock(&r.host);
     let age = host.schemas().get("birthdays.town_age").unwrap();
-    for (id, _) in w.pawns.iter() {
+    for (id, _) in w.game.pawns.iter() {
         assert_eq!(
             w.ext.fields_of(age, id)["days"],
             3,
@@ -170,6 +170,7 @@ fn a_pack_with_scripts_changes_the_world_through_validated_writes() {
     }
     let caf = host.schemas().get("caffeine.caffeine").unwrap();
     let levels: Vec<i64> = w
+        .game
         .pawns
         .iter()
         .map(|(id, _)| w.ext.fields_of(caf, id)["level"])
@@ -255,7 +256,7 @@ fn arrival_ticks(c: &Arc<ContentSet>, start_tick: u64) -> u64 {
     let pawn = EntityId::new(Kind::Pawn, 1);
     let now = r.sim.world().clock.tick();
     // The pawn has lived its own life until now, so walk a fixed distance from wherever it stands.
-    let here = r.sim.world().pawns.get(pawn).unwrap().position.tile;
+    let here = r.sim.world().game.pawns.get(pawn).unwrap().position.tile;
     let goal = Tile::new(
         if here.x < 30 {
             here.x + 20
@@ -269,7 +270,7 @@ fn arrival_ticks(c: &Arc<ContentSet>, start_tick: u64) -> u64 {
         .unwrap();
     for _ in 0..5_000 {
         r.sim.step().unwrap();
-        if r.sim.world().pawns.get(pawn).unwrap().position.tile == goal {
+        if r.sim.world().game.pawns.get(pawn).unwrap().position.tile == goal {
             return r.sim.world().clock.tick() - now;
         }
     }
@@ -349,7 +350,7 @@ fn a_pack_that_fails_to_load_is_quarantined_at_once_and_others_still_run() {
         .get("birthdays.town_age")
         .unwrap()
         .clone();
-    let any = r.sim.world().pawns.iter().next().unwrap().0;
+    let any = r.sim.world().game.pawns.iter().next().unwrap().0;
     assert_eq!(r.sim.world().ext.fields_of(&age, any)["days"], 1);
 }
 
@@ -416,7 +417,7 @@ fn safe_mode_keeps_pack_data_as_inert_orphans() {
         .get("birthdays.town_age")
         .unwrap()
         .clone();
-    let any = back.sim.world().pawns.iter().next().unwrap().0;
+    let any = back.sim.world().game.pawns.iter().next().unwrap().0;
     assert_eq!(
         back.sim.world().ext.fields_of(&age, any)["days"],
         3,
@@ -507,7 +508,7 @@ fn the_hardy_pack_makes_gritty_residents_need_less_often_and_the_inspector_can_s
         if step < 48 {
             continue; // the first day: grit is still being handed out
         }
-        let ids: Vec<EntityId> = r.sim.world().pawns.iter().map(|(id, _)| id).collect();
+        let ids: Vec<EntityId> = r.sim.world().game.pawns.iter().map(|(id, _)| id).collect();
         for id in ids {
             let grit = {
                 let host = lock(&r.host);
@@ -517,6 +518,7 @@ fn the_hardy_pack_makes_gritty_residents_need_less_often_and_the_inspector_can_s
             let needs: i64 = r
                 .sim
                 .world()
+                .game
                 .pawns
                 .get(id)
                 .unwrap()
@@ -564,7 +566,8 @@ fn asking_the_hooks_to_explain_changes_nothing() {
         for _ in 0..40 {
             r.sim.run_ticks(300).unwrap();
             if explain {
-                let ids: Vec<EntityId> = r.sim.world().pawns.iter().map(|(id, _)| id).collect();
+                let ids: Vec<EntityId> =
+                    r.sim.world().game.pawns.iter().map(|(id, _)| id).collect();
                 for id in ids {
                     let _ = r.sim.explain_hooks(id);
                 }

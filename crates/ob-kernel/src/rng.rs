@@ -16,6 +16,9 @@
 
 use crate::id::EntityId;
 use crate::num::Permille;
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+use std::fmt;
 
 /// The SplitMix64 / golden-ratio increment.
 pub const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -99,93 +102,131 @@ impl Key<'_> {
     }
 }
 
+/// The name of one of a game's own streams. Declare them as constants next to the game's [`StreamSet`] and
+/// nowhere else, so a typo cannot silently create a new stream.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StreamId(&'static str);
+
+impl StreamId {
+    pub const fn new(name: &'static str) -> StreamId {
+        StreamId(name)
+    }
+
+    pub const fn name(self) -> &'static str {
+        self.0
+    }
+}
+
+/// Why a set of streams was refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamSetError {
+    Blank,
+    Duplicate(&'static str),
+    /// `event.*` and `mod.*` belong to the kernel's own stream families.
+    Reserved(&'static str),
+}
+
+impl fmt::Display for StreamSetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StreamSetError::Blank => f.write_str("a random stream has no name"),
+            StreamSetError::Duplicate(n) => write!(f, "random stream '{n}' is declared twice"),
+            StreamSetError::Reserved(n) => {
+                write!(f, "random stream '{n}' uses a prefix the kernel reserves")
+            }
+        }
+    }
+}
+
+impl std::error::Error for StreamSetError {}
+
+/// The random streams a game declares, in name order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreamSet {
+    ids: BTreeSet<StreamId>,
+}
+
+impl StreamSet {
+    pub fn new(ids: impl IntoIterator<Item = StreamId>) -> Result<StreamSet, StreamSetError> {
+        let mut set = StreamSet::default();
+        for id in ids {
+            let name = id.name();
+            if name.is_empty() {
+                return Err(StreamSetError::Blank);
+            }
+            if name.starts_with(EVENT_PREFIX) || name.starts_with(PACK_PREFIX) {
+                return Err(StreamSetError::Reserved(name));
+            }
+            if !set.ids.insert(id) {
+                return Err(StreamSetError::Duplicate(name));
+            }
+        }
+        Ok(set)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = StreamId> + '_ {
+        self.ids.iter().copied()
+    }
+
+    pub fn from_name(&self, name: &str) -> Option<StreamId> {
+        self.iter().find(|id| id.name() == name)
+    }
+
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+}
+
+const EVENT_PREFIX: &str = "event.";
+const PACK_PREFIX: &str = "mod.";
+
 /// A named random stream (Blueprint §5.1, suggestion S-005).
 ///
-/// Every stream the game uses is declared here, so a typo can never silently create a "new" stream: the
-/// compiler rejects it. Pack scripts draw only from their own namespaced streams ([`Stream::Pack`]).
-/// [`Stream::Raw`] exists for tests and developer tools that need an arbitrary name; a test fails if it
-/// appears in shipped (non-test) code outside this module and `vectors`.
+/// A game names its streams once, as [`StreamId`] constants in a [`StreamSet`]. Pack scripts draw only from
+/// their own namespaced streams ([`Stream::Pack`]). [`Stream::Raw`] exists for tests and developer tools that
+/// need an arbitrary name; a test fails if it appears in shipped (non-test) code outside this module and
+/// `vectors`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Stream<'a> {
-    WorldgenTerrain,
-    WorldgenRoads,
-    WorldgenPlots,
-    WorldgenPeople,
-    SchedVariation,
-    SchedTiebreak,
-    SocialTopic,
-    SocialOutcome,
-    SocialProposal,
-    PathTiebreak,
-    /// DEFERRED: DF-007 (see docs/DEFERRALS.md): streams for the developer fixtures.
-    /// `dev.*`: temporary scaffolding streams (removed with the scaffolding, D-009).
-    DevProbe,
-    DevWander,
-    DevMap,
-    DevSpawn,
-    DevPlan,
+    /// One of the game's declared streams.
+    Game(StreamId),
     /// `event.<category>`.
     Event(&'a str),
     /// `mod.<pack>.<name>`: the only streams scripts may draw from.
-    Pack {
-        pack: &'a str,
-        name: &'a str,
-    },
+    Pack { pack: &'a str, name: &'a str },
     /// An arbitrary name. Tests and developer tools only.
     Raw(&'a str),
 }
 
 impl<'a> Stream<'a> {
-    /// The fixed built-in streams with their canonical names.
-    pub const BUILTIN: [(Stream<'static>, &'static str); 15] = [
-        (Stream::WorldgenTerrain, "worldgen.terrain"),
-        (Stream::WorldgenRoads, "worldgen.roads"),
-        (Stream::WorldgenPlots, "worldgen.plots"),
-        (Stream::WorldgenPeople, "worldgen.people"),
-        (Stream::SchedVariation, "sched.variation"),
-        (Stream::SchedTiebreak, "sched.tiebreak"),
-        (Stream::SocialTopic, "social.topic"),
-        (Stream::SocialOutcome, "social.outcome"),
-        (Stream::SocialProposal, "social.proposal"),
-        (Stream::PathTiebreak, "path.tiebreak"),
-        (Stream::DevProbe, "dev.probe"),
-        (Stream::DevWander, "dev.wander"),
-        (Stream::DevMap, "dev.map"),
-        (Stream::DevSpawn, "dev.spawn"),
-        (Stream::DevPlan, "dev.plan"),
-    ];
-
     /// The canonical stream name that is hashed into every draw.
-    pub fn name(&self) -> std::borrow::Cow<'a, str> {
-        use std::borrow::Cow;
+    pub fn name(&self) -> Cow<'a, str> {
         match self {
-            Stream::Event(category) => Cow::Owned(format!("event.{category}")),
-            Stream::Pack { pack, name } => Cow::Owned(format!("mod.{pack}.{name}")),
+            Stream::Game(id) => Cow::Borrowed(id.name()),
+            Stream::Event(category) => Cow::Owned(format!("{EVENT_PREFIX}{category}")),
+            Stream::Pack { pack, name } => Cow::Owned(format!("{PACK_PREFIX}{pack}.{name}")),
             Stream::Raw(name) => Cow::Borrowed(name),
-            fixed => Cow::Borrowed(
-                Stream::BUILTIN
-                    .iter()
-                    .find(|(s, _)| s == fixed)
-                    .map_or("unknown", |(_, n)| n),
-            ),
         }
     }
 
-    /// Maps a stream name to its typed form: a built-in, an `event.*` or `mod.*.*` stream, or `Raw`.
-    pub fn parse(name: &'a str) -> Stream<'a> {
-        if let Some((s, _)) = Stream::BUILTIN.iter().find(|(_, n)| *n == name) {
-            return *s;
+    /// Maps a stream name to its typed form: one of the game's `streams`, an `event.*` or `mod.*.*` stream, or
+    /// `Raw`.
+    pub fn parse(streams: &StreamSet, name: &'a str) -> Stream<'a> {
+        if let Some(id) = streams.from_name(name) {
+            return Stream::Game(id);
         }
-        if let Some(category) = name.strip_prefix("event.") {
+        if let Some(category) = name.strip_prefix(EVENT_PREFIX) {
             return Stream::Event(category);
         }
-        if let Some(rest) = name.strip_prefix("mod.") {
-            if let Some((pack, stream_name)) = rest.split_once('.') {
-                return Stream::Pack {
-                    pack,
-                    name: stream_name,
-                };
-            }
+        if let Some((pack, name)) = name
+            .strip_prefix(PACK_PREFIX)
+            .and_then(|rest| rest.split_once('.'))
+        {
+            return Stream::Pack { pack, name };
         }
         Stream::Raw(name)
     }
@@ -427,39 +468,63 @@ mod tests {
         }
     }
 
+    const SKY: StreamId = StreamId::new("toy.sky");
+    const SEA: StreamId = StreamId::new("toy.sea");
+
     #[test]
-    fn stream_names_are_unique_and_round_trip() {
-        let mut seen = std::collections::BTreeSet::new();
-        for (stream, name) in Stream::BUILTIN {
-            assert!(seen.insert(name), "duplicate stream name {name}");
-            assert_eq!(stream.name(), name);
-            assert_eq!(Stream::parse(name), stream, "{name}");
-        }
-        assert_eq!(Stream::Event("crime").name(), "event.crime");
-        assert_eq!(Stream::parse("event.crime"), Stream::Event("crime"));
+    fn stream_sets_refuse_unusable_names() {
+        let set = StreamSet::new([SKY, SEA]).unwrap();
+        assert_eq!(set.len(), 2);
+        assert_eq!(set.from_name("toy.sky"), Some(SKY));
+        assert_eq!(set.from_name("toy.sun"), None);
         assert_eq!(
+            StreamSet::new([SKY, SEA, SKY]),
+            Err(StreamSetError::Duplicate("toy.sky"))
+        );
+        assert_eq!(
+            StreamSet::new([StreamId::new("")]),
+            Err(StreamSetError::Blank)
+        );
+        for reserved in ["event.crime", "mod.coffee.roll"] {
+            assert_eq!(
+                StreamSet::new([StreamId::new(reserved)]),
+                Err(StreamSetError::Reserved(reserved)),
+                "a game stream must not be able to collide with an event or a pack"
+            );
+        }
+    }
+
+    #[test]
+    fn stream_names_round_trip() {
+        let set = StreamSet::new([SKY, SEA]).unwrap();
+        for stream in [
+            Stream::Game(SKY),
+            Stream::Event("crime"),
             Stream::Pack {
                 pack: "coffee",
-                name: "roll"
-            }
-            .name(),
+                name: "roll",
+            },
+            Stream::Raw("anything.else"),
+            Stream::Raw("mod.nodot"),
+        ] {
+            assert_eq!(Stream::parse(&set, &stream.name()), stream);
+        }
+        assert_eq!(Stream::Event("crime").name(), "event.crime");
+        assert_eq!(
+            Stream::parse(&set, "mod.coffee.roll").name(),
             "mod.coffee.roll"
         );
         assert_eq!(
-            Stream::parse("mod.coffee.roll"),
-            Stream::Pack {
-                pack: "coffee",
-                name: "roll"
-            }
+            Stream::parse(&StreamSet::default(), "toy.sky"),
+            Stream::Raw("toy.sky"),
+            "another game does not know this stream"
         );
-        assert_eq!(Stream::parse("anything.else"), Stream::Raw("anything.else"));
-        assert_eq!(Stream::parse("mod.nodot"), Stream::Raw("mod.nodot"));
     }
 
     #[test]
     fn a_stream_draws_the_same_whichever_way_it_is_named() {
-        let a = rand(Seed(5), Stream::SchedVariation, &[Key::Int(1)], 0);
-        let b = rand(Seed(5), Stream::Raw("sched.variation"), &[Key::Int(1)], 0);
+        let a = rand(Seed(5), Stream::Game(SKY), &[Key::Int(1)], 0);
+        let b = rand(Seed(5), Stream::Raw("toy.sky"), &[Key::Int(1)], 0);
         assert_eq!(a, b, "the typed stream hashes its canonical name");
     }
 

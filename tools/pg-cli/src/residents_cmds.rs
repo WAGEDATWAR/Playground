@@ -140,13 +140,15 @@ fn inspect(args: &[String]) -> Result<ExitCode, String> {
     let packs = pg_runtime::inspect::pack_lines(&mut sim, id);
     let world = sim.world();
     let pawn = world
+        .game
         .pawns
         .get(id)
-        .ok_or_else(|| format!("no pawn {id} (the world has {})", world.pawns.len()))?;
+        .ok_or_else(|| format!("no pawn {id} (the world has {})", world.game.pawns.len()))?;
     let data = content.game();
     let text = |key: &str, params: &[(&str, &str)]| content.strings().text("en", key, params);
     let name = |who: EntityId| {
         world
+            .game
             .pawns
             .get(who)
             .map_or_else(|| who.to_string(), |p| p.name.clone())
@@ -287,7 +289,7 @@ what matters most now:"
         "
 relationships:"
     );
-    for r in world.relationships.of(id) {
+    for r in world.game.relationships.of(id) {
         let other = r.key.other(id).unwrap_or(id);
         let l = data
             .relationships
@@ -375,6 +377,7 @@ fn report(args: &[String]) -> Result<ExitCode, String> {
     let text = |key: &str| content.strings().text("en", key, &[]);
     let name = |id: EntityId| {
         world
+            .game
             .pawns
             .get(id)
             .map_or_else(|| id.to_string(), |p| p.name.clone())
@@ -382,7 +385,7 @@ fn report(args: &[String]) -> Result<ExitCode, String> {
     println!(
         "social report: {} resident(s), {days} day(s), seed '{}'
 ",
-        world.pawns.len(),
+        world.game.pawns.len(),
         setup.seed
     );
     println!("conversations per day: {:?}  (total {}, called off {cancelled}, label changes {label_changes})", per_day, per_day.iter().sum::<u64>());
@@ -410,7 +413,7 @@ tones:  {}",
     // Social need, in fifths.
     let mut lonely = [0u32; 5];
     let mut moods: BTreeMap<String, u32> = BTreeMap::new();
-    for (_, pw) in world.pawns.iter() {
+    for (_, pw) in world.game.pawns.iter() {
         let level = pw.needs.get("social").copied().unwrap_or(0).clamp(0, 999);
         lonely[(level / 200) as usize] += 1;
         *moods.entry(pw.mood.clone()).or_default() += 1;
@@ -434,7 +437,7 @@ moods: {}",
             .collect())
     );
     let mut labels: BTreeMap<String, u32> = BTreeMap::new();
-    for r in world.relationships.iter() {
+    for r in world.game.relationships.iter() {
         *labels.entry(r.label.clone()).or_default() += 1;
     }
     let label_name = |id: &str| {
@@ -446,14 +449,14 @@ moods: {}",
     println!(
         "
 relationships ({}): {}",
-        world.relationships.len(),
+        world.game.relationships.len(),
         labels
             .iter()
             .map(|(k, v)| format!("{} {v}", label_name(k)))
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let mut pairs: Vec<_> = world.relationships.iter().collect();
+    let mut pairs: Vec<_> = world.game.relationships.iter().collect();
     pairs.sort_by(|a, b| b.affinity.cmp(&a.affinity).then(a.key.cmp(&b.key)));
     println!(
         "
@@ -485,11 +488,12 @@ strongest pairs:"
         .and_then(|rp| rp.labels.iter().find(|l| l.id == "friend"))
         .map_or(550, |l| l.min);
     let friends: Vec<_> = world
+        .game
         .relationships
         .iter()
         .filter(|r| r.affinity >= friend_min)
         .collect();
-    let household = |id: EntityId| world.pawns.get(id).and_then(|p| p.household);
+    let household = |id: EntityId| world.game.pawns.get(id).and_then(|p| p.household);
     let across = friends
         .iter()
         .filter(|r| household(r.key.a) != household(r.key.b))

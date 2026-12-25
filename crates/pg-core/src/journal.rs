@@ -141,7 +141,7 @@ fn pawn_id(e: &Event, key: &str) -> Option<EntityId> {
 /// Writes the journal entry an event deserves, if any.
 pub fn record(world: &mut WorldState, e: &Event) {
     let name = |w: &WorldState, id: Option<EntityId>| {
-        id.and_then(|i| w.pawns.get(i))
+        id.and_then(|i| w.game.pawns.get(i))
             .map_or_else(String::new, |p| p.name.clone())
     };
     let entry = |kind: &str, weight: u8, args: &[(&str, String)]| JournalEntry {
@@ -231,7 +231,7 @@ pub fn record(world: &mut WorldState, e: &Event) {
         _ => None,
     };
     if let Some(m) = made {
-        world.journal.push(m);
+        world.game.journal.push(m);
     }
 }
 
@@ -239,6 +239,7 @@ pub fn record(world: &mut WorldState, e: &Event) {
 mod tests {
     use super::*;
     use crate::map::{MapKind, Tile};
+    use crate::world::TownWorld;
 
     fn world() -> (WorldState, EntityId, EntityId) {
         let mut w = WorldState::new("J", "journal");
@@ -328,6 +329,7 @@ mod tests {
             record(&mut w, e);
         }
         let kinds: Vec<&str> = w
+            .game
             .journal
             .entries()
             .iter()
@@ -344,7 +346,7 @@ mod tests {
                 "recovered"
             ]
         );
-        let first = &w.journal.entries()[0];
+        let first = &w.game.journal.entries()[0];
         assert_eq!(
             first.args,
             vec![
@@ -363,13 +365,13 @@ mod tests {
         for t in 0..(KEPT as u64 + 30) {
             record(&mut w, &ev(t, "pawn.collapsed", &[("pawn", id(a))]));
         }
-        assert_eq!(w.journal.len(), KEPT);
-        assert_eq!(w.journal.entries()[0].tick, 30);
+        assert_eq!(w.game.journal.len(), KEPT);
+        assert_eq!(w.game.journal.entries()[0].tick, 30);
         assert_ne!(w.state_hash(), before, "the journal is world state");
         // It survives a save and load, bit for bit.
         let text = w.to_canon().to_canonical_string();
         let back = WorldState::from_canon(&crate::canon::json::parse(&text).unwrap()).unwrap();
-        assert_eq!(back.journal, w.journal);
+        assert_eq!(back.game.journal, w.game.journal);
         assert_eq!(back.state_hash(), w.state_hash());
     }
 

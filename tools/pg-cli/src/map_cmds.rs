@@ -10,7 +10,8 @@ use pg_core::path::{
     find_path, BatchExecutor, PathJob, PathOutcome, SerialExecutor, DEFAULT_EXPANSION_CAP,
 };
 use pg_core::rng::{Key, Rng, Seed, Stream};
-use pg_core::world::WorldState;
+use pg_core::time::DayClock;
+use pg_core::world::{TownWorld, WorldState};
 use pg_runtime::exec::ScopedThreads;
 use std::collections::BTreeMap;
 use std::process::ExitCode;
@@ -98,13 +99,13 @@ fn show(args: &[String]) -> Result<ExitCode, String> {
     sim.run_ticks(ticks).map_err(|e| e.to_string())?;
     let world = sim.world();
     let map_id = EntityId::new(Kind::Map, 1);
-    let Some(map) = world.maps.get(map_id) else {
+    let Some(map) = world.game.maps.get(map_id) else {
         return Err("the demo world has no map".into());
     };
 
     let mut overlay = BTreeMap::new();
     if !p.has("no-routes") {
-        for (_, pawn) in world.pawns.iter() {
+        for (_, pawn) in world.game.pawns.iter() {
             if let Some(r) = &pawn.route {
                 for t in r.remaining() {
                     overlay.insert(*t, '+');
@@ -112,14 +113,14 @@ fn show(args: &[String]) -> Result<ExitCode, String> {
             }
         }
     }
-    for (_, o) in world.objects.iter() {
+    for (_, o) in world.game.objects.iter() {
         if let pg_core::object::Location::OnMap { map: m, tile } = &o.location {
             if *m == map_id {
                 overlay.insert(*tile, '*');
             }
         }
     }
-    for (i, (_, pawn)) in world.pawns.iter().enumerate() {
+    for (i, (_, pawn)) in world.game.pawns.iter().enumerate() {
         if pawn.position.map == map_id {
             overlay.insert(pawn.position.tile, pawn_letter(i));
         }
@@ -146,7 +147,7 @@ fn show(args: &[String]) -> Result<ExitCode, String> {
         "{:<3} {:<8} {:<10} {:<9} {:<9} route",
         "", "id", "name", "at", "goal"
     );
-    for (i, (id, pawn)) in world.pawns.iter().enumerate() {
+    for (i, (id, pawn)) in world.game.pawns.iter().enumerate() {
         let (goal, route) = pawn
             .route
             .as_ref()
@@ -196,7 +197,7 @@ fn path(args: &[String]) -> Result<ExitCode, String> {
     let (fx, fy) = parse_tile(p.one("from").ok_or("path needs --from x,y")?)?;
     let (tx, ty) = parse_tile(p.one("to").ok_or("path needs --to x,y")?)?;
     let cap = p.parse::<u32>("cap")?.unwrap_or(DEFAULT_EXPANSION_CAP);
-    let Some(map) = world.maps.get(id) else {
+    let Some(map) = world.game.maps.get(id) else {
         return Err("no map".into());
     };
     let (from, to) = (Tile::new(fx, fy), Tile::new(tx, ty));
@@ -262,7 +263,7 @@ fn bench(args: &[String]) -> Result<ExitCode, String> {
         })
         .collect::<Result<_, _>>()?;
     let (world, id) = demo_map(seed, w, h, style.unwrap_or(1))?;
-    let Some(map) = world.maps.get(id) else {
+    let Some(map) = world.game.maps.get(id) else {
         return Err("no map".into());
     };
     let costs = MoveCosts::default();

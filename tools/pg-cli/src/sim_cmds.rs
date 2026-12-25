@@ -11,7 +11,7 @@ use pg_core::map::Tile;
 use pg_core::pipeline::{Cadence, Pipeline};
 use pg_core::replay::{bisect, build_sim, diff_logs, replay, ReplayLog};
 use pg_core::sim::Sim;
-use pg_core::time::{flags_for, SlotMinutes, TICKS_PER_DAY};
+use pg_core::time::{flags_for, DayClock, SlotMinutes, TICKS_PER_DAY};
 use pg_core::world::WorldState;
 use pg_runtime::exec::ScopedThreads;
 use pg_runtime::keyframes::SimFactory;
@@ -435,18 +435,23 @@ pub fn sim_cmd(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let w = sim.world();
-    let walking = w.pawns.iter().filter(|(_, p)| p.route.is_some()).count();
+    let walking = w
+        .game
+        .pawns
+        .iter()
+        .filter(|(_, p)| p.route.is_some())
+        .count();
     println!(
         "done: tick {}  day {}  maps {}  pawns {} ({walking} walking)  objects {}  probe(value={}, minutes={}, days={})  slot={}min  events={event_count}",
         w.clock.tick(),
         w.clock.day(),
-        w.maps.len(),
-        w.pawns.len(),
-        w.objects.len(),
-        w.probe.value,
-        w.probe.minutes,
-        w.probe.days,
-        w.settings.slot_minutes.get()
+        w.game.maps.len(),
+        w.game.pawns.len(),
+        w.game.objects.len(),
+        w.game.probe.value,
+        w.game.probe.minutes,
+        w.game.probe.days,
+        w.game.settings.slot_minutes.get()
     );
     if p.has("needs") {
         print_needs(w);
@@ -476,7 +481,7 @@ pub fn sim_cmd(args: &[String]) -> Result<ExitCode, String> {
 
 /// `pg sim --needs`: each pawn's needs, mood and capacities at the end of the run (Stage 1).
 fn print_needs(w: &pg_core::world::WorldState) {
-    let Some((_, first)) = w.pawns.iter().next() else {
+    let Some((_, first)) = w.game.pawns.iter().next() else {
         return;
     };
     let ids: Vec<&String> = first.needs.keys().collect();
@@ -489,7 +494,7 @@ fn print_needs(w: &pg_core::world::WorldState) {
         print!(" {n:>8}");
     }
     println!("  capacities below full");
-    for (id, p) in w.pawns.iter() {
+    for (id, p) in w.game.pawns.iter() {
         print!("{:<10} {:<14}", id.to_string(), p.mood);
         for n in &ids {
             print!(" {:>8}", p.needs.get(*n).copied().unwrap_or(0));

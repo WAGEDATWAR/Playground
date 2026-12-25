@@ -21,7 +21,7 @@ use pg_core::id::EntityId;
 use pg_core::memory::{select_relevant_memories, Context};
 use pg_core::pipeline::Event;
 use pg_core::sim::Sim;
-use pg_core::time::TICKS_PER_GAME_MINUTE;
+use pg_core::time::{DayClock, TICKS_PER_GAME_MINUTE};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
@@ -156,7 +156,7 @@ impl DialogueService {
             return;
         };
         let world = sim.world();
-        let Some(focus) = self.focus.and_then(|f| world.pawns.get(f)) else {
+        let Some(focus) = self.focus.and_then(|f| world.game.pawns.get(f)) else {
             return;
         };
         for e in events.iter().filter(|e| e.kind == "conversation.started") {
@@ -170,7 +170,7 @@ impl DialogueService {
             ) else {
                 continue;
             };
-            let (Some(pa), Some(pb)) = (world.pawns.get(a), world.pawns.get(b)) else {
+            let (Some(pa), Some(pb)) = (world.game.pawns.get(a), world.game.pawns.get(b)) else {
                 continue;
             };
             let Some(talk) = pa.talk.clone() else {
@@ -377,7 +377,7 @@ pub fn describe(
     let content = sim.content()?;
     let params = content.game().conversation.as_ref()?;
     let world = sim.world();
-    let (pa, pb) = (world.pawns.get(a)?, world.pawns.get(b)?);
+    let (pa, pb) = (world.game.pawns.get(a)?, world.game.pawns.get(b)?);
     let strings = content.strings();
     let fallback = fallback_dialogue(params, world.seed(), a, talk)
         .into_iter()
@@ -400,7 +400,7 @@ pub fn describe(
             )
         })
         .collect();
-    let relationship = world.relationships.get(a, b).map_or_else(
+    let relationship = world.game.relationships.get(a, b).map_or_else(
         || "stranger".to_owned(),
         |r| game_label(content.game(), strings, &r.label),
     );
@@ -499,7 +499,7 @@ impl DialogueHook {
             .map(|g| g.clone())
             .unwrap_or_else(|e| e.into_inner().clone());
         let rules = ContentRules {
-            tone_preset: sim.world().settings.tone.name().to_owned(),
+            tone_preset: sim.world().game.settings.tone.name().to_owned(),
             graphic_filter,
         };
         let polled = {

@@ -126,13 +126,13 @@ fn a_saved_world_loads_back_identical_at_every_stage_of_a_run() {
         let back = round_trip(w);
         // Compared canonically: derived fields (map edit versions, dirty chunks) are not saved.
         assert_eq!(back.to_canon(), w.to_canon(), "tick {stop}");
-        assert_eq!(back.occupancy, w.occupancy, "tick {stop}");
+        assert_eq!(back.game.occupancy, w.game.occupancy, "tick {stop}");
         assert_eq!(back.state_hash(), w.state_hash(), "tick {stop}");
     }
     // The run actually exercised the rich state.
     let w = sim.world();
-    assert!(w.pawns.iter().any(|(_, p)| p.schedule.is_some()));
-    assert!(w.commitments.len() == 1 && w.objects.len() == 2);
+    assert!(w.game.pawns.iter().any(|(_, p)| p.schedule.is_some()));
+    assert!(w.game.commitments.len() == 1 && w.game.objects.len() == 2);
 }
 
 #[test]

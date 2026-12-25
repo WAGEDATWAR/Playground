@@ -5,6 +5,7 @@ use crate::map::MapKind;
 use crate::pipeline::{Event, Pipeline};
 use crate::schedule::{Chore, DutyTemplate, PlanInputs};
 use crate::sim::Sim;
+use crate::world::TownWorld;
 use ob_content::ActionId;
 
 const SLOT: u64 = 300; // ticks per 30-minute slot
@@ -92,7 +93,7 @@ fn run_to(sim: &mut Sim, tick: u64) -> Vec<Event> {
 }
 
 fn pawn(sim: &Sim, id: EntityId) -> &crate::pawn::Pawn {
-    sim.world().pawns.get(id).unwrap()
+    sim.world().game.pawns.get(id).unwrap()
 }
 
 fn kinds<'a>(events: &'a [Event], kind: &str) -> Vec<&'a Event> {
@@ -128,7 +129,7 @@ fn propose(
 }
 
 fn only_commitment(sim: &Sim) -> &Commitment {
-    sim.world().commitments.iter().next().unwrap().1
+    sim.world().game.commitments.iter().next().unwrap().1
 }
 
 #[test]
@@ -263,7 +264,7 @@ fn a_pawn_that_appears_mid_slot_is_planned_at_the_next_boundary() {
         },
     );
     run(&mut sim, 1);
-    let id = sim.world().pawns.iter().next().unwrap().0;
+    let id = sim.world().game.pawns.iter().next().unwrap().0;
     assert!(pawn(&sim, id).schedule.is_none(), "not planned mid-slot");
     run(&mut sim, SLOT);
     let s = pawn(&sim, id).schedule.as_ref().unwrap();
@@ -527,7 +528,7 @@ fn proposals_for_nonsense_are_rejected_without_changing_the_world() {
     propose(&mut sim, ids[0], ids[1], 4, 2, t(99, 5), 10); // off the map
     let events = run(&mut sim, 1);
     assert_eq!(kinds(&events, "input_rejected").len(), 5);
-    assert_eq!(sim.world().commitments.len(), 0);
+    assert_eq!(sim.world().game.commitments.len(), 0);
 }
 
 #[test]
@@ -644,7 +645,8 @@ fn outcome_world() -> (Sim, EntityId, Vec<EntityId>) {
         .enumerate()
         .map(|(i, (x, y))| {
             let id = w.spawn_pawn(&format!("P{i}"), map, t(*x, *y)).unwrap();
-            w.pawns
+            w.game
+                .pawns
                 .get_mut(id)
                 .unwrap()
                 .needs
@@ -693,7 +695,7 @@ fn a_kept_plan_leaves_memories_warmth_and_less_loneliness() {
     let events = run_to(&mut sim, 1810);
     assert_eq!(only_commitment(&sim).state, CommitState::Completed);
     let o = commitment_params();
-    let rel = sim.world().relationships.get(ids[0], ids[1]).unwrap();
+    let rel = sim.world().game.relationships.get(ids[0], ids[1]).unwrap();
     assert_eq!(rel.affinity, o.kept_affinity);
     for (me, other) in [(ids[0], ids[1]), (ids[1], ids[0])] {
         assert_eq!(memory_keys(&sim, me), ["memory.commitment.kept"]);
@@ -705,7 +707,7 @@ fn a_kept_plan_leaves_memories_warmth_and_less_loneliness() {
     assert_eq!(done.len(), 1);
     assert!(done[0].detail.get("proposer").is_some());
     assert_eq!(
-        sim.world().journal.entries().last().unwrap().kind,
+        sim.world().game.journal.entries().last().unwrap().kind,
         "plan_kept"
     );
 }
@@ -722,7 +724,7 @@ fn a_plan_one_pawn_misses_is_remembered_by_both_and_cools_the_pair() {
     let events = run(&mut sim, 5 * SLOT);
     assert_eq!(only_commitment(&sim).state, CommitState::Failed);
     let o = commitment_params();
-    let rel = sim.world().relationships.get(ids[0], ids[1]).unwrap();
+    let rel = sim.world().game.relationships.get(ids[0], ids[1]).unwrap();
     assert_eq!(rel.affinity, o.stood_up_affinity);
     assert_eq!(memory_keys(&sim, ids[0]), ["memory.commitment.stood_up"]);
     assert_eq!(memory_keys(&sim, ids[1]), ["memory.commitment.missed"]);
@@ -730,7 +732,7 @@ fn a_plan_one_pawn_misses_is_remembered_by_both_and_cools_the_pair() {
     assert_eq!(pawn(&sim, ids[0]).needs["social"], 100);
     assert_eq!(kinds(&events, "commitment.failed").len(), 1);
     assert_eq!(
-        sim.world().journal.entries().last().unwrap().kind,
+        sim.world().game.journal.entries().last().unwrap().kind,
         "plan_broken"
     );
 }
@@ -745,7 +747,7 @@ fn when_neither_comes_the_cooling_is_halved() {
     run(&mut sim, 5 * SLOT);
     assert_eq!(only_commitment(&sim).state, CommitState::Failed);
     let o = commitment_params();
-    let rel = sim.world().relationships.get(ids[0], ids[1]).unwrap();
+    let rel = sim.world().game.relationships.get(ids[0], ids[1]).unwrap();
     assert_eq!(rel.affinity, o.stood_up_affinity / 2);
     for p in &ids {
         assert_eq!(memory_keys(&sim, *p), ["memory.commitment.missed"]);
@@ -762,6 +764,7 @@ fn a_pawn_who_could_not_come_is_excused() {
     // The second pawn passes out (the needs system is not installed, so nothing wakes them).
     let mut snap = sim.snapshot();
     snap.world
+        .game
         .pawns
         .get_mut(ids[1])
         .unwrap()
@@ -771,7 +774,7 @@ fn a_pawn_who_could_not_come_is_excused() {
     run(&mut sim, 5 * SLOT);
     assert_eq!(only_commitment(&sim).state, CommitState::Failed);
     assert!(
-        sim.world().relationships.get(ids[0], ids[1]).is_none(),
+        sim.world().game.relationships.get(ids[0], ids[1]).is_none(),
         "nobody is blamed, so nothing between them changes"
     );
     assert!(pawn(&sim, ids[0]).memories.is_empty());
@@ -784,16 +787,19 @@ fn an_invitee_on_bad_terms_declines() {
     let data = outcome_data();
     let rel_params = data.relationships.as_ref().unwrap();
     let mut snap = sim.snapshot();
-    snap.world.relationships.set(crate::social::Relationship {
-        key: crate::social::PairKey::new(ids[0], ids[1]).unwrap(),
-        affinity: rel_params.commitment.decline_below - 50,
-        label: rel_params.labels[0].id.clone(),
-        last_interaction_tick: 0,
-        day: 0,
-        day_change: 0,
-        last_topic: None,
-        forgotten: 0,
-    });
+    snap.world
+        .game
+        .relationships
+        .set(crate::social::Relationship {
+            key: crate::social::PairKey::new(ids[0], ids[1]).unwrap(),
+            affinity: rel_params.commitment.decline_below - 50,
+            label: rel_params.labels[0].id.clone(),
+            last_interaction_tick: 0,
+            day: 0,
+            day_change: 0,
+            last_topic: None,
+            forgotten: 0,
+        });
     let mut sim = Sim::restore(snap, outcome_pipeline());
     run_to(&mut sim, 305);
     propose(&mut sim, ids[0], ids[1], 4, 2, t(5, 5), 100_000);
@@ -820,7 +826,9 @@ type Asked = Vec<(EntityId, EntityId)>;
 /// Answers `commitment.accept_modifier` with a fixed shift and remembers who it was asked about.
 struct Regard(i64, std::sync::Arc<std::sync::Mutex<Asked>>);
 
-impl crate::hooks::HookHost for Regard {
+impl crate::hooks::PackHost for Regard {}
+
+impl crate::hooks::HookHost<crate::world::Playground> for Regard {
     fn ask(&mut self, _p: &'static pg_api::HookPoint, _w: &WorldState, _s: EntityId) -> Vec<i64> {
         Vec::new()
     }
@@ -851,16 +859,19 @@ fn answer_with_regard(below: i32, shift: Option<i64>) -> (Commitment, Asked, [En
     let data = outcome_data();
     let rel_params = data.relationships.as_ref().unwrap();
     let mut snap = sim.snapshot();
-    snap.world.relationships.set(crate::social::Relationship {
-        key: crate::social::PairKey::new(ids[0], ids[1]).unwrap(),
-        affinity: rel_params.commitment.decline_below - below,
-        label: rel_params.labels[0].id.clone(),
-        last_interaction_tick: 0,
-        day: 0,
-        day_change: 0,
-        last_topic: None,
-        forgotten: 0,
-    });
+    snap.world
+        .game
+        .relationships
+        .set(crate::social::Relationship {
+            key: crate::social::PairKey::new(ids[0], ids[1]).unwrap(),
+            affinity: rel_params.commitment.decline_below - below,
+            label: rel_params.labels[0].id.clone(),
+            last_interaction_tick: 0,
+            day: 0,
+            day_change: 0,
+            last_topic: None,
+            forgotten: 0,
+        });
     let mut sim = Sim::restore(snap, outcome_pipeline());
     let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     if let Some(v) = shift {
@@ -938,7 +949,9 @@ fn the_commitment_hook_is_not_asked_for_strangers() {
 
 struct Answer(i64);
 
-impl crate::hooks::HookHost for Answer {
+impl crate::hooks::PackHost for Answer {}
+
+impl crate::hooks::HookHost<crate::world::Playground> for Answer {
     fn ask(
         &mut self,
         point: &'static pg_api::HookPoint,
@@ -1008,7 +1021,12 @@ fn propose_flexible(sim: &mut Sim, a: EntityId, b: EntityId, start: u32, len: u3
 }
 
 fn commitments(sim: &Sim) -> Vec<&Commitment> {
-    sim.world().commitments.iter().map(|(_, c)| c).collect()
+    sim.world()
+        .game
+        .commitments
+        .iter()
+        .map(|(_, c)| c)
+        .collect()
 }
 
 fn reservation_reasons(sim: &Sim, p: EntityId) -> Vec<String> {
@@ -1134,7 +1152,7 @@ fn replanned_after_accepting(then: PlanInputs) -> (Sim, Vec<EntityId>) {
     run_to(&mut sim, 705);
     assert_eq!(only_commitment(&sim).state, CommitState::Accepted);
     let mut snap = sim.snapshot();
-    snap.world.pawns.get_mut(ids[1]).unwrap().replan = Some(crate::pawn::Replan {
+    snap.world.game.pawns.get_mut(ids[1]).unwrap().replan = Some(crate::pawn::Replan {
         from: 3,
         why: "test".into(),
     });

@@ -9,7 +9,7 @@ use pg_core::content::ContentSet;
 use pg_core::pipeline::Pipeline;
 use pg_core::replay::replay;
 use pg_core::sim::{Sim, SimSnapshot};
-use pg_core::time::TICKS_PER_DAY;
+use pg_core::time::{DayClock, TICKS_PER_DAY};
 use pg_persist::codec;
 use pg_persist::compat::ContentRefRecord;
 use pg_persist::export::{commit_import, export_world, import_world, ImportOptions};
@@ -343,7 +343,7 @@ fn load(args: &[String]) -> Result<ExitCode, String> {
         loaded.generation,
         loaded.world.clock.tick(),
         loaded.world.clock.day(),
-        loaded.world.pawns.len(),
+        loaded.world.game.pawns.len(),
         short(&loaded.world.state_hash()),
         loaded.recovery
     );
@@ -413,7 +413,7 @@ fn import(args: &[String]) -> Result<ExitCode, String> {
         plan.app_version,
         plan.created_iso,
         plan.world.clock.tick(),
-        plan.world.pawns.len()
+        plan.world.game.pawns.len()
     );
     if let Some(c) = &plan.compat {
         for line in c.explain() {

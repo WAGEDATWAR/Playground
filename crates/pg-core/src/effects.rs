@@ -75,7 +75,7 @@ impl Precondition {
 
     /// Whether the condition holds for `pawn`; `Err` says why not.
     pub fn check(&self, world: &WorldState, pawn: EntityId) -> Result<(), String> {
-        let Some(p) = world.pawns.get(pawn) else {
+        let Some(p) = world.game.pawns.get(pawn) else {
             return Err("the pawn is gone".into());
         };
         match self {
@@ -95,7 +95,7 @@ impl Precondition {
                 None => Err(format!("the pawn has no need '{need}'")),
             },
             Precondition::Company { radius } => {
-                let near = world.pawns.iter().any(|(id, other)| {
+                let near = world.game.pawns.iter().any(|(id, other)| {
                     id != pawn
                         && other.position.map == p.position.map
                         && other.position.tile.manhattan(p.position.tile) <= *radius
@@ -245,7 +245,7 @@ fn other_pawn(
     if id == pawn {
         return Err(refused(def, format!("'{name}' is the acting pawn")));
     }
-    if world.pawns.get(id).is_none() {
+    if world.game.pawns.get(id).is_none() {
         return Err(refused(def, format!("{id} is no longer here")));
     }
     Ok(id)
@@ -266,6 +266,7 @@ pub fn plan_effects(
         out.push(match effect {
             Effect::AddNeed { need, delta } => {
                 let has = world
+                    .game
                     .pawns
                     .get(pawn)
                     .is_some_and(|p| p.needs.contains_key(need));
@@ -282,7 +283,7 @@ pub fn plan_effects(
                 if data.relationships.is_none() {
                     return Err(refused(def, "this world has no relationship rules"));
                 }
-                if world.relationships.get(pawn, other).is_none() {
+                if world.game.relationships.get(pawn, other).is_none() {
                     return Err(refused(
                         def,
                         format!("{pawn} and {other} do not know each other"),
@@ -329,6 +330,7 @@ pub fn apply_planned(ctx: &mut TickCtx<'_>, pawn: EntityId, planned: &[Planned],
             Planned::Need { need, delta } => {
                 if let Some(v) = ctx
                     .world
+                    .game
                     .pawns
                     .get_mut(pawn)
                     .and_then(|p| p.needs.get_mut(need))
@@ -364,12 +366,12 @@ pub fn ensure_relationship(
     let (Some(params), Some(key)) = (&data.relationships, crate::social::PairKey::new(a, b)) else {
         return false;
     };
-    if world.relationships.get(a, b).is_none() {
+    if world.game.relationships.get(a, b).is_none() {
         let label = params
             .label_for(params.start_affinity)
             .map(|l| l.id.clone())
             .unwrap_or_default();
-        world.relationships.set(crate::social::Relationship {
+        world.game.relationships.set(crate::social::Relationship {
             key,
             affinity: params.start_affinity,
             label,
@@ -407,7 +409,7 @@ pub fn adjust_relationship(
     }
     let requested = i32::try_from(requested).unwrap_or(0);
     let (day, tick) = (ctx.flags.day, ctx.flags.tick);
-    let Some(rel) = ctx.world.relationships.get_mut(a, b) else {
+    let Some(rel) = ctx.world.game.relationships.get_mut(a, b) else {
         return 0;
     };
     let result = rel.apply_delta(params, requested, day, tick);

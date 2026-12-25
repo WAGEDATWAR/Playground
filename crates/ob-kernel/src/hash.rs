@@ -64,10 +64,11 @@ pub fn hash_value<T: ToCanon + ?Sized>(value: &T) -> StateHash {
 
 /// Combines per-row hashes (in the order given, which is id order for tables) into the table's hash
 /// (suggestion S-023): each row contributes its id and its own hash, so the table hash changes if any
-/// row changes, and the rows that changed can be named by comparing the lists.
-pub fn combine_row_hashes(rows: &[(String, StateHash)]) -> StateHash {
+/// row changes, and the rows that changed can be named by comparing the lists. `domain` is the game's
+/// [`HASH_DOMAIN`](crate::game::Game::HASH_DOMAIN), so equal rows in two games do not hash alike.
+pub fn combine_row_hashes(domain: &str, rows: &[(String, StateHash)]) -> StateHash {
     let mut h = blake3::Hasher::new();
-    h.update(b"pg-rows-v1");
+    h.update(domain.as_bytes());
     for (id, row) in rows {
         h.update(&(id.len() as u32).to_le_bytes());
         h.update(id.as_bytes());
@@ -118,6 +119,26 @@ mod tests {
         let swapped = combine_table_hashes([("pawns", h2), ("objects", h1)]);
         assert_eq!(a, b);
         assert_ne!(a, swapped);
+    }
+
+    /// Spells out the bytes that are hashed, so a refactor cannot move every table hash unnoticed.
+    #[test]
+    fn row_hashes_are_pinned_and_separated_by_domain() {
+        let rows = vec![("pawn_1".to_owned(), StateHash::from_bytes([7; 32]))];
+        let mut bytes = b"pg-rows-v1".to_vec();
+        bytes.extend([6, 0, 0, 0]);
+        bytes.extend(b"pawn_1");
+        bytes.extend([7; 32]);
+        assert_eq!(combine_row_hashes("pg-rows-v1", &rows), hash_raw(&bytes));
+        assert_ne!(
+            combine_row_hashes("pg-rows-v1", &rows),
+            combine_row_hashes("other-game", &rows)
+        );
+        assert_ne!(
+            combine_row_hashes("pg-rows-v1", &[]),
+            combine_row_hashes("other-game", &[]),
+            "even empty tables of two games differ"
+        );
     }
 
     #[test]

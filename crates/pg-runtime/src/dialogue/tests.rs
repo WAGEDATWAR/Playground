@@ -118,6 +118,7 @@ fn wait(service: &mut DialogueService, now: u64) -> Vec<String> {
 
 fn turns_of(sim: &Sim, a: EntityId) -> usize {
     sim.world()
+        .game
         .pawns
         .get(a)
         .unwrap()
@@ -148,6 +149,7 @@ fn with_ai_off_a_heard_conversation_gets_fallback_lines_and_no_request() {
     let turns = turns_of(&sim, a);
     let started = sim
         .world()
+        .game
         .pawns
         .get(a)
         .unwrap()
@@ -299,9 +301,9 @@ fn cooldowns_and_the_in_flight_cap_hold_requests_back() {
 /// The world with recorded lines taken out, so runs can be compared on everything but the words.
 fn without_words(sim: &Sim) -> pg_core::hash::StateHash {
     let mut w = sim.world().clone();
-    let ids: Vec<EntityId> = w.pawns.iter().map(|(id, _)| id).collect();
+    let ids: Vec<EntityId> = w.game.pawns.iter().map(|(id, _)| id).collect();
     for id in ids {
-        if let Some(p) = w.pawns.get_mut(id) {
+        if let Some(p) = w.game.pawns.get_mut(id) {
             if let Some(t) = p.talk.as_mut() {
                 t.lines.clear();
             }
@@ -355,6 +357,7 @@ fn outcomes_are_identical_with_ai_on_off_or_failing_and_only_the_words_differ() 
         let heard = hook.service.lock().unwrap().stats().heard;
         let written = sim
             .world()
+            .game
             .pawns
             .iter()
             .flat_map(|(_, p)| p.memories.iter())

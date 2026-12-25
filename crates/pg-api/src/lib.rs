@@ -322,75 +322,7 @@ pub const FUNCTIONS: &[ApiFn] = &[
     },
 ];
 
-/// How several packs' answers to one hook combine before the engine's clamp (Blueprint §23.9).
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Combiner {
-    Sum,
-    /// Values are permille factors; the result is their product in permille, rounded half up.
-    ProductPermille,
-    Min,
-    Max,
-    /// The first pack in load order that answers.
-    FirstWins,
-}
-
-impl Combiner {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Combiner::Sum => "sum",
-            Combiner::ProductPermille => "product-permille",
-            Combiner::Min => "min",
-            Combiner::Max => "max",
-            Combiner::FirstWins => "first-wins",
-        }
-    }
-
-    /// Combines `values` (in pack load order). With no answers the result is `default`.
-    pub fn combine(self, values: &[i64], default: i64) -> i64 {
-        let Some(first) = values.first().copied() else {
-            return default;
-        };
-        match self {
-            Combiner::Sum => values.iter().fold(0i64, |a, v| a.saturating_add(*v)),
-            Combiner::ProductPermille => values.iter().fold(1000i64, |a, v| {
-                let p = i128::from(a) * i128::from(*v);
-                let r = (p + if p >= 0 { 500 } else { -500 }) / 1000;
-                i64::try_from(r).unwrap_or(if r < 0 { i64::MIN } else { i64::MAX })
-            }),
-            Combiner::Min => values.iter().copied().min().unwrap_or(default),
-            Combiner::Max => values.iter().copied().max().unwrap_or(default),
-            Combiner::FirstWins => first,
-        }
-    }
-}
-
-/// A place where the engine asks packs for a bounded value (Blueprint §23.1 item 6: bias, never override).
-#[derive(Copy, Clone, Debug)]
-pub struct HookPoint {
-    pub id: &'static str,
-    pub combiner: Combiner,
-    /// The engine clamps the combined answer to `min..=max`.
-    pub min: i64,
-    pub max: i64,
-    /// What the engine uses when no pack answers.
-    pub default: i64,
-    pub since: &'static str,
-    pub summary: &'static str,
-    /// The fields of the context table the hook receives.
-    pub context: &'static str,
-    /// Whether the question is about a pair: the context also has `other`, the second entity. The inspector
-    /// asks these points per relationship, never about one pawn alone (DF-082).
-    pub pair: bool,
-}
-
-impl HookPoint {
-    /// Combines and clamps.
-    pub fn resolve(&self, answers: &[i64]) -> i64 {
-        self.combiner
-            .combine(answers, self.default)
-            .clamp(self.min, self.max)
-    }
-}
+pub use ob_kernel::hooks::{Combiner, HookPoint};
 
 /// Every hook point in API 0.2.
 pub const HOOK_POINTS: &[HookPoint] = &[

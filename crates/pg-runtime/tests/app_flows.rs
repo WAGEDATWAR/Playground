@@ -784,10 +784,10 @@ fn the_new_world_controls_shape_the_generated_town() {
         .load("shoreline", &LoadOptions::default())
         .unwrap()
         .world;
-    assert_eq!(world.settings.tone, TonePreset::Cozy);
-    assert_eq!(world.pawns.len(), 12);
-    assert!(!world.town.buildings.is_empty() && !world.town.gathering.is_empty());
-    let (_, map) = world.maps.iter().next().unwrap();
+    assert_eq!(world.game.settings.tone, TonePreset::Cozy);
+    assert_eq!(world.game.pawns.len(), 12);
+    assert!(!world.game.town.buildings.is_empty() && !world.game.town.gathering.is_empty());
+    let (_, map) = world.game.maps.iter().next().unwrap();
     assert_eq!((map.width(), map.height()), (48, 36));
     let water = (0..map.height())
         .flat_map(|y| (0..map.width()).map(move |x| Tile::new(x, y)))

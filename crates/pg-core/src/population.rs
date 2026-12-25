@@ -10,9 +10,9 @@ use crate::action::ActionRegistry;
 use crate::gamedata::{GameData, MemoryParams, RelationshipParams};
 use crate::id::{EntityId, Kind};
 use crate::map::Tile;
-use crate::rng::{Key, Rng, Seed, Stream};
+use crate::rng::{Key, Rng, Seed, Streams};
 use crate::social::{Household, Memory, Occupation, PairKey, Relationship};
-use crate::world::{WorldError, WorldState};
+use crate::world::{TownWorld, WorldError, WorldState};
 use ob_content::{ActionId, ValidationReport};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -170,7 +170,7 @@ struct Draws {
 impl Draws {
     fn new(seed: Seed, purpose: &str) -> Draws {
         Draws {
-            rng: Rng::new(seed, Stream::WorldgenPeople, &[Key::Str(purpose)]),
+            rng: Rng::new(seed, Streams::WorldgenPeople, &[Key::Str(purpose)]),
             next: 0,
         }
     }
@@ -420,11 +420,11 @@ pub fn apply_population(
     for (r, tile) in plan.residents.iter().zip(tiles) {
         let id = world.spawn_pawn(&r.full_name(), map, *tile)?;
         let seed = world.seed();
-        if let Some(p) = world.pawns.get_mut(id) {
+        if let Some(p) = world.game.pawns.get_mut(id) {
             // Personality: the average of two draws, so most residents are near the middle.
             let rng = crate::rng::Rng::new(
                 seed,
-                crate::rng::Stream::WorldgenPeople,
+                crate::rng::Streams::WorldgenPeople,
                 &[crate::rng::Key::Id(id), crate::rng::Key::Str("outgoing")],
             );
             p.outgoing =
@@ -448,11 +448,11 @@ pub fn apply_population(
             .collect();
         members.sort();
         for m in &members {
-            if let Some(p) = world.pawns.get_mut(*m) {
+            if let Some(p) = world.game.pawns.get_mut(*m) {
                 p.household = Some(hid);
             }
         }
-        let _ = world.households.insert(
+        let _ = world.game.households.insert(
             hid,
             Household {
                 id: hid,
@@ -474,7 +474,7 @@ pub fn apply_population(
                 .label_for(link.affinity)
                 .map(|l| l.id.clone())
                 .unwrap_or_default();
-            world.relationships.set(Relationship {
+            world.game.relationships.set(Relationship {
                 key,
                 affinity: link.affinity,
                 label,
@@ -503,7 +503,7 @@ pub fn apply_population(
                     mem.decay_k,
                 );
                 m.summary_key = Some(link.tie.summary_key().to_owned());
-                if let Some(p) = world.pawns.get_mut(owner) {
+                if let Some(p) = world.game.pawns.get_mut(owner) {
                     p.memories.push(m);
                 }
             }
@@ -653,24 +653,24 @@ mod tests {
     #[test]
     fn applying_a_plan_makes_pawns_households_relationships_and_memories_that_agree() {
         let (w, _) = town("apply", 14);
-        assert_eq!(w.pawns.len(), 14);
-        let hh_members: usize = w.households.iter().map(|(_, h)| h.members.len()).sum();
+        assert_eq!(w.game.pawns.len(), 14);
+        let hh_members: usize = w.game.households.iter().map(|(_, h)| h.members.len()).sum();
         assert_eq!(hh_members, 14);
-        for (hid, h) in w.households.iter() {
+        for (hid, h) in w.game.households.iter() {
             for m in &h.members {
-                assert_eq!(w.pawns.get(*m).unwrap().household, Some(hid));
+                assert_eq!(w.game.pawns.get(*m).unwrap().household, Some(hid));
             }
         }
-        for rel in w.relationships.iter() {
-            assert!(w.pawns.contains(rel.key.a) && w.pawns.contains(rel.key.b));
+        for rel in w.game.relationships.iter() {
+            assert!(w.game.pawns.contains(rel.key.a) && w.game.pawns.contains(rel.key.b));
             assert!(!rel.label.is_empty());
         }
-        let memories: usize = w.pawns.iter().map(|(_, p)| p.memories.len()).sum();
+        let memories: usize = w.game.pawns.iter().map(|(_, p)| p.memories.len()).sum();
         assert!(
             memories > 0 && memories.is_multiple_of(2),
             "each shared memory has two owners"
         );
-        for (id, p) in w.pawns.iter() {
+        for (id, p) in w.game.pawns.iter() {
             assert_eq!(p.needs.len(), 3);
             assert!(p.occupation.is_some());
             for m in &p.memories {
@@ -692,7 +692,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(back.state_hash(), w.state_hash());
-        assert_eq!(back.relationships.len(), w.relationships.len());
+        assert_eq!(back.game.relationships.len(), w.game.relationships.len());
     }
 
     #[test]
@@ -736,7 +736,7 @@ mod tests {
             let m = w.create_map(MapKind::Overworld, 10, 10).unwrap();
             let tiles: Vec<Tile> = (0..n as i32).map(|i| Tile::new(i % 10, i / 10)).collect();
             apply_population(&mut w, &d, &p, m, &PlacePlan::at(tiles)).unwrap();
-            proptest::prop_assert_eq!(w.pawns.len(), n);
+            proptest::prop_assert_eq!(w.game.pawns.len(), n);
         }
     }
 

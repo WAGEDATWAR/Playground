@@ -171,6 +171,7 @@ fn template_of<'a>(
     id: EntityId,
 ) -> Result<&'a std::sync::Arc<ResolvedTemplate>, ContainmentError> {
     let obj = world
+        .game
         .objects
         .get(id)
         .ok_or(ContainmentError::UnknownObject(id))?;
@@ -182,11 +183,11 @@ fn template_of<'a>(
 /// Whether `id` is `ancestor` or sits (at any depth) inside it. Bounded so corrupt data cannot loop.
 fn is_inside(world: &WorldState, id: EntityId, ancestor: EntityId) -> bool {
     let mut current = id;
-    for _ in 0..=world.objects.len() {
+    for _ in 0..=world.game.objects.len() {
         if current == ancestor {
             return true;
         }
-        match world.objects.get(current).map(|o| &o.location) {
+        match world.game.objects.get(current).map(|o| &o.location) {
             Some(Location::InContainer(p)) => current = p.owner,
             _ => return false,
         }
@@ -206,6 +207,7 @@ fn check_insert(
     already_inside: bool,
 ) -> Result<(), ContainmentError> {
     let owner_obj = world
+        .game
         .objects
         .get(owner)
         .ok_or(ContainmentError::UnknownObject(owner))?;
@@ -268,6 +270,7 @@ pub fn spawn_object(
     match &location {
         Location::OnMap { map, tile } => {
             let m = world
+                .game
                 .maps
                 .get(*map)
                 .ok_or(ContainmentError::UnknownMap(*map))?;
@@ -297,6 +300,7 @@ pub fn spawn_object(
         .collect();
     if let Location::InContainer(p) = &location {
         if let Some(c) = world
+            .game
             .objects
             .get_mut(p.owner)
             .and_then(|o| o.containers.get_mut(&p.container))
@@ -304,7 +308,7 @@ pub fn spawn_object(
             c.slots.push(id);
         }
     }
-    let _ = world.objects.insert(
+    let _ = world.game.objects.insert(
         id,
         ObjectInstance {
             id,
@@ -320,10 +324,12 @@ pub fn spawn_object(
 /// Removes `id` from the container list it currently sits in (if any). Callers validate first, so this
 /// never needs to be undone.
 fn detach(world: &mut WorldState, id: EntityId) {
-    let Some(Location::InContainer(p)) = world.objects.get(id).map(|o| o.location.clone()) else {
+    let Some(Location::InContainer(p)) = world.game.objects.get(id).map(|o| o.location.clone())
+    else {
         return;
     };
     if let Some(c) = world
+        .game
         .objects
         .get_mut(p.owner)
         .and_then(|o| o.containers.get_mut(&p.container))
@@ -340,10 +346,11 @@ pub fn move_to_tile(
     map: EntityId,
     tile: Tile,
 ) -> Result<(), ContainmentError> {
-    if !world.objects.contains(id) {
+    if !world.game.objects.contains(id) {
         return Err(ContainmentError::UnknownObject(id));
     }
     let m = world
+        .game
         .maps
         .get(map)
         .ok_or(ContainmentError::UnknownMap(map))?;
@@ -351,7 +358,7 @@ pub fn move_to_tile(
         return Err(ContainmentError::OutOfBounds(tile));
     }
     detach(world, id);
-    if let Some(o) = world.objects.get_mut(id) {
+    if let Some(o) = world.game.objects.get_mut(id) {
         o.location = Location::OnMap { map, tile };
     }
     debug_check(world, content);
@@ -368,7 +375,7 @@ pub fn move_into(
 ) -> Result<(), ContainmentError> {
     let child_template = template_of(world, content, child)?.clone();
     let already_inside = matches!(
-        world.objects.get(child).map(|o| &o.location),
+        world.game.objects.get(child).map(|o| &o.location),
         Some(Location::InContainer(p)) if p.owner == owner && p.container == container
     );
     check_insert(
@@ -382,13 +389,14 @@ pub fn move_into(
     )?;
     detach(world, child);
     if let Some(c) = world
+        .game
         .objects
         .get_mut(owner)
         .and_then(|o| o.containers.get_mut(container))
     {
         c.slots.push(child);
     }
-    if let Some(o) = world.objects.get_mut(child) {
+    if let Some(o) = world.game.objects.get_mut(child) {
         o.location = Location::InContainer(Parent {
             owner,
             container: container.to_owned(),
@@ -405,7 +413,7 @@ pub fn descendants(world: &WorldState, id: EntityId) -> Vec<EntityId> {
     seen.insert(id);
     let mut stack = vec![id];
     while let Some(current) = stack.pop() {
-        let Some(obj) = world.objects.get(current) else {
+        let Some(obj) = world.game.objects.get(current) else {
             continue;
         };
         let mut kids = Vec::new();
@@ -433,6 +441,7 @@ pub fn delete_object(
     policy: DeletePolicy,
 ) -> Result<Vec<EntityId>, ContainmentError> {
     let obj = world
+        .game
         .objects
         .get(id)
         .ok_or(ContainmentError::UnknownObject(id))?;
@@ -457,6 +466,7 @@ pub fn delete_object(
             // Pre-check that every child fits in the deleted object's place.
             if let Location::InContainer(p) = &location {
                 let owner_obj = world
+                    .game
                     .objects
                     .get(p.owner)
                     .ok_or(ContainmentError::UnknownObject(p.owner))?;
@@ -500,7 +510,7 @@ pub fn delete_object(
         for kid in &direct {
             match &location {
                 Location::OnMap { map, tile } => {
-                    if let Some(o) = world.objects.get_mut(*kid) {
+                    if let Some(o) = world.game.objects.get_mut(*kid) {
                         o.location = Location::OnMap {
                             map: *map,
                             tile: *tile,
@@ -509,13 +519,14 @@ pub fn delete_object(
                 }
                 Location::InContainer(p) => {
                     if let Some(c) = world
+                        .game
                         .objects
                         .get_mut(p.owner)
                         .and_then(|o| o.containers.get_mut(&p.container))
                     {
                         c.slots.push(*kid);
                     }
-                    if let Some(o) = world.objects.get_mut(*kid) {
+                    if let Some(o) = world.game.objects.get_mut(*kid) {
                         o.location = Location::InContainer(p.clone());
                     }
                 }
@@ -523,7 +534,7 @@ pub fn delete_object(
         }
     }
     for gone in &removed {
-        world.objects.remove(*gone);
+        world.game.objects.remove(*gone);
     }
     debug_check(world, content);
     Ok(removed)
@@ -535,7 +546,7 @@ pub fn validate_containment(world: &WorldState, content: &ContentSet) -> Validat
     // Which container lists each object, to detect duplicates and parent/child disagreement.
     let mut listed_in: BTreeMap<EntityId, Vec<(EntityId, String)>> = BTreeMap::new();
 
-    for (id, obj) in world.objects.iter() {
+    for (id, obj) in world.game.objects.iter() {
         let path = id.to_string();
         let Some(resolved) = content.get(&obj.template) else {
             report.error(
@@ -580,7 +591,7 @@ pub fn validate_containment(world: &WorldState, content: &ContentSet) -> Validat
             }
             for kid in &state.slots {
                 listed_in.entry(*kid).or_default().push((id, cid.clone()));
-                match world.objects.get(*kid) {
+                match world.game.objects.get(*kid) {
                     None => report.error(
                         "unknown_object_ref",
                         &cpath,
@@ -610,7 +621,7 @@ pub fn validate_containment(world: &WorldState, content: &ContentSet) -> Validat
         }
 
         match &obj.location {
-            Location::OnMap { map, tile } => match world.maps.get(*map) {
+            Location::OnMap { map, tile } => match world.game.maps.get(*map) {
                 None => report.error("bad_location", &path, format!("on unknown map {map}")),
                 Some(m) if !m.in_bounds(*tile) => report.error(
                     "bad_location",
@@ -619,7 +630,7 @@ pub fn validate_containment(world: &WorldState, content: &ContentSet) -> Validat
                 ),
                 Some(_) => {}
             },
-            Location::InContainer(p) => match world.objects.get(p.owner) {
+            Location::InContainer(p) => match world.game.objects.get(p.owner) {
                 None => report.error(
                     "unknown_object_ref",
                     &path,
@@ -649,10 +660,12 @@ pub fn validate_containment(world: &WorldState, content: &ContentSet) -> Validat
         // Cycle: the parent chain must reach a map within `len` steps.
         let mut current = id;
         let mut steps = 0usize;
-        while let Some(Location::InContainer(p)) = world.objects.get(current).map(|o| &o.location) {
+        while let Some(Location::InContainer(p)) =
+            world.game.objects.get(current).map(|o| &o.location)
+        {
             current = p.owner;
             steps += 1;
-            if steps > world.objects.len() {
+            if steps > world.game.objects.len() {
                 report.error("cycle", &path, "containment cycle");
                 break;
             }
@@ -681,6 +694,7 @@ mod tests {
     use super::*;
     use crate::content::load_pack;
     use crate::map::MapKind;
+    use crate::world::TownWorld;
     use ob_content::{ComponentRegistry, Limits, MemoryPack};
     use proptest::prelude::*;
 
@@ -739,6 +753,7 @@ mod tests {
         let c = content();
         let drawer = spawn_object(&mut w, &c, &tid("furniture.drawer"), on(m, 1, 1)).unwrap();
         assert!(w
+            .game
             .objects
             .get(drawer)
             .unwrap()
@@ -746,7 +761,7 @@ mod tests {
             .contains_key("contents"));
         let coin = spawn_object(&mut w, &c, &tid("item.coin"), inside(drawer, "contents")).unwrap();
         assert_eq!(
-            w.objects.get(drawer).unwrap().containers["contents"].slots,
+            w.game.objects.get(drawer).unwrap().containers["contents"].slots,
             vec![coin]
         );
         assert!(validate_containment(&w, &c).is_ok());
@@ -759,13 +774,13 @@ mod tests {
         let drawer = spawn_object(&mut w, &c, &tid("furniture.drawer"), on(m, 1, 1)).unwrap();
         spawn_object(&mut w, &c, &tid("item.coin"), inside(drawer, "contents")).unwrap();
         spawn_object(&mut w, &c, &tid("item.coin"), inside(drawer, "contents")).unwrap();
-        let before = (w.id_counters.clone(), w.objects.len());
+        let before = (w.id_counters.clone(), w.game.objects.len());
         assert!(matches!(
             spawn_object(&mut w, &c, &tid("item.coin"), inside(drawer, "contents")),
             Err(ContainmentError::Full { .. })
         ));
         assert_eq!(
-            (w.id_counters.clone(), w.objects.len()),
+            (w.id_counters.clone(), w.game.objects.len()),
             before,
             "a refused spawn changes nothing"
         );
@@ -841,18 +856,18 @@ mod tests {
         let d2 = spawn_object(&mut w, &c, &tid("furniture.drawer"), on(m, 2, 1)).unwrap();
         let coin = spawn_object(&mut w, &c, &tid("item.coin"), inside(d1, "contents")).unwrap();
         move_into(&mut w, &c, coin, d2, "contents").unwrap();
-        assert!(w.objects.get(d1).unwrap().containers["contents"]
+        assert!(w.game.objects.get(d1).unwrap().containers["contents"]
             .slots
             .is_empty());
         assert_eq!(
-            w.objects.get(d2).unwrap().containers["contents"].slots,
+            w.game.objects.get(d2).unwrap().containers["contents"].slots,
             vec![coin]
         );
         move_to_tile(&mut w, &c, coin, m, Tile::new(5, 5)).unwrap();
-        assert!(w.objects.get(d2).unwrap().containers["contents"]
+        assert!(w.game.objects.get(d2).unwrap().containers["contents"]
             .slots
             .is_empty());
-        assert_eq!(w.objects.get(coin).unwrap().location, on(m, 5, 5));
+        assert_eq!(w.game.objects.get(coin).unwrap().location, on(m, 5, 5));
         assert!(matches!(
             move_to_tile(&mut w, &c, coin, m, Tile::new(50, 5)),
             Err(ContainmentError::OutOfBounds(_))
@@ -904,7 +919,7 @@ mod tests {
             vec![dr]
         );
         assert!(
-            w.objects.get(cab).unwrap().containers["shelf"]
+            w.game.objects.get(cab).unwrap().containers["shelf"]
                 .slots
                 .is_empty(),
             "removed from its parent's list"
@@ -917,7 +932,7 @@ mod tests {
         let mut want = vec![cab2, dr2, coin2];
         want.sort();
         assert_eq!(gone, want);
-        assert!(!w.objects.contains(dr2) && !w.objects.contains(coin2));
+        assert!(!w.game.objects.contains(dr2) && !w.game.objects.contains(coin2));
 
         // Evict puts the children where the deleted object was. On the map: they land on its tile.
         let drawer = spawn_object(&mut w, &c, &tid("furniture.drawer"), on(m, 7, 7)).unwrap();
@@ -929,8 +944,8 @@ mod tests {
             delete_object(&mut w, &c, drawer, DeletePolicy::Evict).unwrap(),
             vec![drawer]
         );
-        assert_eq!(w.objects.get(coin_a).unwrap().location, on(m, 7, 7));
-        assert_eq!(w.objects.get(coin_b).unwrap().location, on(m, 7, 7));
+        assert_eq!(w.game.objects.get(coin_a).unwrap().location, on(m, 7, 7));
+        assert_eq!(w.game.objects.get(coin_b).unwrap().location, on(m, 7, 7));
 
         // Evict fails (changing nothing) when the parent container will not take the children:
         // a shelf accepts only drawers, so evicting a drawer's coins into it is refused.
@@ -954,12 +969,13 @@ mod tests {
 
         // Parent says one thing, child another.
         let mut bad = w.clone();
-        bad.objects.get_mut(coin).unwrap().location = on(m, 3, 3);
+        bad.game.objects.get_mut(coin).unwrap().location = on(m, 3, 3);
         assert!(validate_containment(&bad, &c).has_code("parent_mismatch"));
 
         // Listed twice.
         let mut bad = w.clone();
-        bad.objects
+        bad.game
+            .objects
             .get_mut(drawer)
             .unwrap()
             .containers
@@ -977,7 +993,8 @@ mod tests {
             .map(|_| spawn_object(&mut bad, &c, &tid("item.coin"), on(m, 6, 6)).unwrap())
             .collect();
         for extra in extras {
-            bad.objects
+            bad.game
+                .objects
                 .get_mut(drawer)
                 .unwrap()
                 .containers
@@ -990,18 +1007,18 @@ mod tests {
 
         // A cycle.
         let mut bad = w.clone();
-        bad.objects.get_mut(drawer).unwrap().location = inside(coin, "contents");
+        bad.game.objects.get_mut(drawer).unwrap().location = inside(coin, "contents");
         assert!(validate_containment(&bad, &c).has_code("cycle"));
 
         // Dangling references and bad locations.
         let mut bad = w.clone();
-        bad.objects.remove(coin);
+        bad.game.objects.remove(coin);
         assert!(validate_containment(&bad, &c).has_code("unknown_object_ref"));
         let mut bad = w.clone();
-        bad.objects.get_mut(drawer).unwrap().location = on(EntityId::new(Kind::Map, 9), 0, 0);
+        bad.game.objects.get_mut(drawer).unwrap().location = on(EntityId::new(Kind::Map, 9), 0, 0);
         assert!(validate_containment(&bad, &c).has_code("bad_location"));
         let mut bad = w.clone();
-        bad.objects.get_mut(drawer).unwrap().containers.clear();
+        bad.game.objects.get_mut(drawer).unwrap().containers.clear();
         assert!(validate_containment(&bad, &c).has_code("missing_container_state"));
     }
 
@@ -1034,7 +1051,7 @@ mod tests {
             let c = content();
             let (mut w, m) = world();
             for op in ops {
-                let ids: Vec<EntityId> = w.objects.ids().collect();
+                let ids: Vec<EntityId> = w.game.objects.ids().collect();
                 let pick = |i: usize| ids.get(i % ids.len().max(1)).copied();
                 // Errors are fine (that is the point); only invariant violations are bugs.
                 match op {

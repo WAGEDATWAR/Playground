@@ -8,6 +8,8 @@ use crate::map::MapKind;
 use crate::pawn::{Route, Step, Task};
 use crate::sim::Sim;
 use crate::social::Memory;
+use crate::time::DayClock;
+use crate::world::TownWorld;
 use ob_content::{ComponentRegistry, DirPack, Limits};
 
 fn content() -> Arc<ContentSet> {
@@ -82,7 +84,7 @@ fn count(events: &[(String, Canon)], kind: &str) -> usize {
 }
 
 fn pawn(sim: &Sim, id: EntityId) -> &crate::pawn::Pawn {
-    sim.world().pawns.get(id).unwrap()
+    sim.world().game.pawns.get(id).unwrap()
 }
 
 /// Edits the world of a running sim through its snapshot (tests only).
@@ -95,7 +97,12 @@ fn set_world(sim: &mut Sim, f: impl FnOnce(&mut WorldState)) {
 
 fn set_need(sim: &mut Sim, id: EntityId, need: &str, v: i32) {
     set_world(sim, |w| {
-        w.pawns.get_mut(id).unwrap().needs.insert(need.into(), v);
+        w.game
+            .pawns
+            .get_mut(id)
+            .unwrap()
+            .needs
+            .insert(need.into(), v);
     });
 }
 
@@ -129,7 +136,7 @@ fn new_pawns_get_their_needs_a_home_and_steady_decay_and_walking_is_hungrier() {
     let d = data();
     let [a, b] = [ids[0], ids[1]];
     set_world(&mut sim, |w| {
-        w.pawns.get_mut(b).unwrap().route = Some(Route::to(Tile::new(9, 9)));
+        w.game.pawns.get_mut(b).unwrap().route = Some(Route::to(Tile::new(9, 9)));
     });
     run_minutes(&mut sim, 60);
     let (pa, pb) = (pawn(&sim, a), pawn(&sim, b));
@@ -172,7 +179,7 @@ fn a_need_raises_urgent_then_critical_once_each_and_asks_for_a_replan() {
         "urgent hunger fumbles a little"
     );
     set_world(&mut sim, |w| {
-        let p = w.pawns.get_mut(id).unwrap();
+        let p = w.game.pawns.get_mut(id).unwrap();
         p.replan = None;
         p.needs.insert("hunger".into(), 105);
     });
@@ -204,7 +211,7 @@ fn an_exhausted_pawn_collapses_in_place_recovers_slowly_and_does_not_flicker() {
     let (mut sim, ids) = quiet(1);
     let id = ids[0];
     set_world(&mut sim, |w| {
-        let p = w.pawns.get_mut(id).unwrap();
+        let p = w.game.pawns.get_mut(id).unwrap();
         p.needs.insert("energy".into(), 82);
         p.task = Some(performing("idle_at"));
         p.route = Some(Route::to(Tile::new(9, 9)));
@@ -244,9 +251,9 @@ fn performing_a_restoring_action_restores_and_company_actions_need_company() {
     let [a, b, c] = [ids[0], ids[1], ids[2]];
     set_need(&mut sim, a, "hunger", 300);
     set_world(&mut sim, |w| {
-        w.pawns.get_mut(a).unwrap().task = Some(performing("eat"));
-        w.pawns.get_mut(b).unwrap().task = Some(performing("socialise"));
-        w.pawns.get_mut(c).unwrap().task = Some(performing("socialise"));
+        w.game.pawns.get_mut(a).unwrap().task = Some(performing("eat"));
+        w.game.pawns.get_mut(b).unwrap().task = Some(performing("socialise"));
+        w.game.pawns.get_mut(c).unwrap().task = Some(performing("socialise"));
     });
     run_minutes(&mut sim, 60);
     let d = data();
@@ -259,7 +266,7 @@ fn performing_a_restoring_action_restores_and_company_actions_need_company() {
     // Alone, the same action restores nothing.
     let (mut alone, ids) = quiet(1);
     set_world(&mut alone, |w| {
-        w.pawns.get_mut(ids[0]).unwrap().task = Some(performing("socialise"));
+        w.game.pawns.get_mut(ids[0]).unwrap().task = Some(performing("socialise"));
     });
     run_minutes(&mut alone, 60);
     assert_eq!(pawn(&alone, ids[0]).needs["social"], start("social") - 35);
@@ -286,7 +293,7 @@ fn the_mood_rule_table_decides_in_order_and_starting_memories_do_not_count() {
         pawn(sim, id).mood.clone()
     };
     set_world(&mut sim, |w| {
-        let p = w.pawns.get_mut(id).unwrap();
+        let p = w.game.pawns.get_mut(id).unwrap();
         for n in ["hunger", "energy", "social"] {
             p.needs.insert(n.into(), 900);
         }
@@ -301,7 +308,8 @@ fn the_mood_rule_table_decides_in_order_and_starting_memories_do_not_count() {
     assert_eq!(settle(&mut sim), "uneasy");
     let now = sim.world().clock.tick();
     set_world(&mut sim, |w| {
-        w.pawns
+        w.game
+            .pawns
             .get_mut(id)
             .unwrap()
             .memories
@@ -309,7 +317,8 @@ fn the_mood_rule_table_decides_in_order_and_starting_memories_do_not_count() {
     });
     assert_eq!(settle(&mut sim), "sad", "a moderate bad memory");
     set_world(&mut sim, |w| {
-        w.pawns
+        w.game
+            .pawns
             .get_mut(id)
             .unwrap()
             .memories
@@ -321,7 +330,7 @@ fn the_mood_rule_table_decides_in_order_and_starting_memories_do_not_count() {
     assert_ne!(pawn(&sim, id).mood, "upset");
     // A good recent memory cheers a pawn whose needs are fine.
     set_world(&mut sim, |w| {
-        let p = w.pawns.get_mut(id).unwrap();
+        let p = w.game.pawns.get_mut(id).unwrap();
         p.memories.clear();
         for n in ["hunger", "energy", "social"] {
             p.needs.insert(n.into(), 900);
@@ -329,7 +338,8 @@ fn the_mood_rule_table_decides_in_order_and_starting_memories_do_not_count() {
     });
     let now = sim.world().clock.tick();
     set_world(&mut sim, |w| {
-        w.pawns
+        w.game
+            .pawns
             .get_mut(id)
             .unwrap()
             .memories
@@ -338,7 +348,7 @@ fn the_mood_rule_table_decides_in_order_and_starting_memories_do_not_count() {
     assert_eq!(settle(&mut sim), "cheerful");
     // A memory from before the world began (tick 0) moves nobody.
     set_world(&mut sim, |w| {
-        let p = w.pawns.get_mut(id).unwrap();
+        let p = w.game.pawns.get_mut(id).unwrap();
         p.memories.clear();
         p.memories.push(memory(4, 30, 0, 4));
     });
@@ -356,7 +366,7 @@ fn a_pawn_with_nothing_to_do_for_hours_gets_bored_and_a_busy_one_does_not() {
         }
     }
     set_world(&mut sim, |w| {
-        w.pawns.get_mut(busy).unwrap().task = Some(performing("idle_at"));
+        w.game.pawns.get_mut(busy).unwrap().task = Some(performing("idle_at"));
     });
     run_minutes(&mut sim, 2 * 60);
     assert_eq!(pawn(&sim, idle).mood, "neutral");
@@ -409,7 +419,7 @@ fn the_plan_source_adds_the_days_routine_and_an_urgent_need_is_wanted_at_once() 
     let id = EntityId::new(Kind::Pawn, 1);
     let plans = LifePlanSource::new(data());
     let w = sim.world();
-    let slot = w.settings.slot_minutes.get();
+    let slot = w.game.settings.slot_minutes.get();
     let inputs = plans.inputs(w, id, 0);
     let of =
         |n: &str| -> Vec<&UrgentNeed> { inputs.urgent.iter().filter(|u| u.need == n).collect() };
@@ -428,7 +438,7 @@ fn the_plan_source_adds_the_days_routine_and_an_urgent_need_is_wanted_at_once() 
         breakfast.len, 2,
         "40 minutes of eating is two 30-minute slots"
     );
-    let home = w.pawns.get(id).unwrap().position.tile;
+    let home = w.game.pawns.get(id).unwrap().position.tile;
     assert_eq!(
         breakfast.params.get("at"),
         Some(&home.to_canon()),
@@ -447,7 +457,8 @@ fn the_plan_source_adds_the_days_routine_and_an_urgent_need_is_wanted_at_once() 
     assert!(later.urgent.iter().filter(|u| u.need == "hunger").count() < 3);
     // A need that is already urgent is wanted at once, on top of the routine.
     let mut w2 = w.clone();
-    w2.pawns
+    w2.game
+        .pawns
         .get_mut(id)
         .unwrap()
         .needs
@@ -487,7 +498,7 @@ fn residents_look_after_themselves_over_several_days() {
                 }
             }
         }
-        for (_, p) in sim.world().pawns.iter() {
+        for (_, p) in sim.world().game.pawns.iter() {
             let g = |n: &str| p.needs.get(n).copied().unwrap_or(1000);
             lowest = (
                 lowest.0.min(g("hunger")),
@@ -540,7 +551,7 @@ fn the_places_resolve_sensibly_and_the_plaza_is_near_the_middle() {
     assert_eq!(resolve_place(w, id, PlaceKind::Gathering, 0), Some(middle));
     assert_eq!(
         resolve_place(w, id, PlaceKind::Home, 0),
-        Some(w.pawns.get(id).unwrap().position.tile)
+        Some(w.game.pawns.get(id).unwrap().position.tile)
     );
     for kind in PlaceKind::ALL {
         assert!(resolve_place(w, id, kind, 3).is_some(), "{kind:?}");
@@ -572,7 +583,7 @@ fn a_game_world_runs_the_real_systems_and_none_of_the_scaffolding() {
     let mut sim = generated("no-scaffolding");
     assert!(!sim.pipeline().order().iter().any(|s| s.starts_with("dev.")));
     sim.run_ticks(crate::time::TICKS_PER_DAY).unwrap();
-    assert_eq!(sim.world().probe.days, 0);
+    assert_eq!(sim.world().game.probe.days, 0);
     let bare = Sim::with_dev_systems(WorldState::new("Bare", "bare"));
     assert!(bare.pipeline().order().iter().any(|s| s == "dev.day"));
 }
@@ -583,7 +594,7 @@ fn occupations_drive_the_days_duties_and_leisure_and_the_habit_stays_in_range() 
     let w = sim.world();
     let plans = LifePlanSource::new(data());
     let mut worked = 0;
-    for (id, p) in w.pawns.iter() {
+    for (id, p) in w.game.pawns.iter() {
         let Some(occ) = p.occupation.as_ref() else {
             continue;
         };
@@ -592,7 +603,7 @@ fn occupations_drive_the_days_duties_and_leisure_and_the_habit_stays_in_range() 
         assert_eq!(a.duties.len(), def.duties.len(), "{}", occ.template);
         assert!(a.duties.iter().all(|d| d.len >= 1 && d.min_len <= d.len));
         assert_eq!(a.open_weight, def.open_weight);
-        let slot = w.settings.slot_minutes.get();
+        let slot = w.game.settings.slot_minutes.get();
         for (d, t) in a.duties.iter().zip(&def.duties) {
             let (lo, hi) = (
                 i64::from((t.start - t.shift_earlier.min(t.start)) / slot),
@@ -620,6 +631,7 @@ fn different_variations_spread_duty_starts_across_the_allowed_shift() {
     let w = sim.world();
     let d = data();
     let (id, def) = w
+        .game
         .pawns
         .iter()
         .find_map(|(id, p)| {
@@ -651,9 +663,9 @@ fn different_variations_spread_duty_starts_across_the_allowed_shift() {
 #[test]
 fn a_pawn_without_an_occupation_falls_back_and_an_unknown_pawn_gets_nothing() {
     let mut sim = generated("fallback");
-    let id = sim.world().pawns.iter().next().unwrap().0;
+    let id = sim.world().game.pawns.iter().next().unwrap().0;
     set_world(&mut sim, |w| {
-        if let Some(p) = w.pawns.get_mut(id) {
+        if let Some(p) = w.game.pawns.get_mut(id) {
             p.occupation = None;
         }
     });
@@ -682,6 +694,7 @@ fn leisure_weights_follow_needs_and_mood_and_say_why() {
     let d = data();
     let (id, def) = sim
         .world()
+        .game
         .pawns
         .iter()
         .find_map(|(id, p)| {
@@ -692,7 +705,7 @@ fn leisure_weights_follow_needs_and_mood_and_say_why() {
     let base = gathering_leisure(&def);
     let mut w = sim.world().clone();
     let set = |w: &mut WorldState, social: i32, mood: &str| {
-        let p = w.pawns.get_mut(id).unwrap();
+        let p = w.game.pawns.get_mut(id).unwrap();
         p.needs.insert("social".into(), social);
         p.mood = mood.into();
     };
@@ -718,6 +731,7 @@ fn the_time_window_becomes_start_slots_and_permille_reads_naturally() {
     let d = data();
     let (id, def) = sim
         .world()
+        .game
         .pawns
         .iter()
         .find_map(|(id, p)| {
@@ -726,7 +740,7 @@ fn the_time_window_becomes_start_slots_and_permille_reads_naturally() {
         })
         .unwrap();
     let inputs = occupation_inputs(sim.world(), id, 0, 0, &def);
-    let slot_minutes = sim.world().settings.slot_minutes.get();
+    let slot_minutes = sim.world().game.settings.slot_minutes.get();
     let gathering = gathering_leisure(&def);
     let until = gathering.until.expect("the base data limits the evening");
     let option = inputs

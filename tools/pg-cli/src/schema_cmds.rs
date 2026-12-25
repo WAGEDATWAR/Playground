@@ -90,7 +90,7 @@ fn current_shape() -> Result<String, String> {
     while tick < 28_800 {
         sim.run_ticks(10).map_err(|e| e.to_string())?;
         tick += 10;
-        let talking = sim.world().pawns.iter().any(|(_, p)| p.talk.is_some());
+        let talking = sim.world().game.pawns.iter().any(|(_, p)| p.talk.is_some());
         if talking && talks_seen < 2 {
             talks_seen += 1;
             walk("world", &sim.world().to_canon(), &mut shape);

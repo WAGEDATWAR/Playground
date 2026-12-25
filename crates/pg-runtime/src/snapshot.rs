@@ -10,6 +10,7 @@ use pg_core::id::EntityId;
 use pg_core::map::{Dir4, MapData, Tile};
 use pg_core::pawn::Intent;
 use pg_core::pipeline::Event;
+use pg_core::time::DayClock;
 use pg_core::world::WorldState;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -69,9 +70,10 @@ impl RenderSnapshot {
         events: &[Event],
         day_hash: &str,
     ) -> RenderSnapshot {
-        let slot = world.settings.slot_minutes;
+        let slot = world.game.settings.slot_minutes;
         let clock = world.clock;
         let maps = world
+            .game
             .maps
             .iter()
             .map(|(id, m)| {
@@ -84,6 +86,7 @@ impl RenderSnapshot {
             })
             .collect();
         let pawns = world
+            .game
             .pawns
             .iter()
             .map(|(id, p)| PawnView {
@@ -107,7 +110,7 @@ impl RenderSnapshot {
         }
         RenderSnapshot {
             tick: clock.tick(),
-            step_ticks: world.settings.movement.move_ticks_per_tile.max(1),
+            step_ticks: world.game.settings.movement.move_ticks_per_tile.max(1),
             day: clock.day(),
             minute_of_day: clock.minute_of_day(),
             slot_of_day: clock.slot_of_day(slot),
@@ -122,6 +125,7 @@ impl RenderSnapshot {
             bubbles: Vec::new(),
             journal: prev.map_or_else(Default::default, |p| std::sync::Arc::clone(&p.journal)),
             failures: world
+                .game
                 .pawns
                 .iter()
                 .filter_map(|(_, p)| p.last_failure.clone().map(|f| (p.name.clone(), f)))
@@ -165,6 +169,7 @@ mod tests {
     use super::*;
     use pg_core::map::MapKind;
     use pg_core::pipeline::Event;
+    use pg_core::world::TownWorld;
 
     fn world() -> WorldState {
         let mut w = WorldState::new("Snap", "s");
@@ -204,7 +209,8 @@ mod tests {
             "no edit, same allocation"
         );
         let m = EntityId::new(pg_core::id::Kind::Map, 1);
-        w.maps
+        w.game
+            .maps
             .get_mut(m)
             .unwrap()
             .set_blocked(Tile::new(5, 5), true)

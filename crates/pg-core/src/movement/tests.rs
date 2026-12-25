@@ -5,7 +5,7 @@ use crate::path::{BatchExecutor, PathJob, PathOutcome, SerialExecutor};
 use crate::pipeline::Pipeline;
 use crate::sim::Sim;
 use crate::time::TICKS_PER_DAY;
-use crate::world::WorldState;
+use crate::world::{TownWorld, WorldState};
 
 fn t(x: i32, y: i32) -> Tile {
     Tile::new(x, y)
@@ -47,11 +47,11 @@ fn edit_blocked(sim: &mut Sim, map: EntityId, x: i32, y: i32, blocked: bool) {
 }
 
 fn pos(sim: &Sim, pawn: EntityId) -> Tile {
-    sim.world().pawns.get(pawn).unwrap().position.tile
+    sim.world().game.pawns.get(pawn).unwrap().position.tile
 }
 
 fn walking(sim: &Sim, pawn: EntityId) -> bool {
-    sim.world().pawns.get(pawn).unwrap().route.is_some()
+    sim.world().game.pawns.get(pawn).unwrap().route.is_some()
 }
 
 /// Occupancy must always match the pawn table exactly, and no two pawns may share a tile.
@@ -60,13 +60,13 @@ fn assert_consistent(sim: &Sim) {
     let mut rebuilt = w.clone();
     rebuilt.rebuild_derived();
     assert_eq!(
-        w.occupancy,
-        rebuilt.occupancy,
+        w.game.occupancy,
+        rebuilt.game.occupancy,
         "derived occupancy drifted from the pawn table at tick {}",
         w.clock.tick()
     );
     let mut seen = std::collections::BTreeSet::new();
-    for (_, p) in w.pawns.iter() {
+    for (_, p) in w.game.pawns.iter() {
         assert!(
             seen.insert((p.position.map, p.position.tile)),
             "two pawns on one tile at tick {}",
@@ -109,14 +109,14 @@ fn a_pawn_walks_a_straight_route_at_two_ticks_per_tile() {
     assert_eq!(steps, 20);
     assert!(kinds.contains(&"move.arrived".to_owned()));
     assert!(!kinds.contains(&"move.failed".to_owned()));
-    assert_eq!(sim.world().pawns.get(a).unwrap().facing, Dir4::E);
+    assert_eq!(sim.world().game.pawns.get(a).unwrap().facing, Dir4::E);
 }
 
 #[test]
 fn move_ticks_per_tile_is_a_world_setting() {
     let mut world = WorldState::new("t", "seed");
     let map = world.create_map(MapKind::Overworld, 20, 1).unwrap();
-    world.settings.movement.move_ticks_per_tile = 5;
+    world.game.settings.movement.move_ticks_per_tile = 5;
     let mut sim = Sim::new(world, Pipeline::new());
     let a = spawn(&mut sim, map, 0, 0, "Ann");
     go(&mut sim, a, 10, 0);
@@ -233,7 +233,7 @@ fn an_unreachable_goal_fails_with_unreachable_or_too_far() {
     let (mut sim, map) = setup(9, 3);
     {
         let mut snap = sim.snapshot();
-        let m = snap.world.maps.get_mut(map).unwrap();
+        let m = snap.world.game.maps.get_mut(map).unwrap();
         for y in 0..3 {
             m.set_terrain(t(4, y), WATER).unwrap();
         }
@@ -335,6 +335,7 @@ fn walking_is_identical_with_a_threaded_executor() {
     let serial = build(Box::new(SerialExecutor));
     let walkers = serial
         .world()
+        .game
         .pawns
         .iter()
         .filter(|(_, p)| p.route.is_some())
@@ -360,7 +361,7 @@ fn many_wanderers_keep_occupancy_consistent_and_replay_identically() {
     let mut b = crowd("crowd", 36, 36, 18);
     b.run_ticks(3000).unwrap();
     assert_eq!(a.world().state_hash(), b.world().state_hash());
-    assert_eq!(a.world().pawns.len(), 18);
+    assert_eq!(a.world().game.pawns.len(), 18);
     // A mid-run snapshot resumes identically (route state is part of the saved state).
     let mut c = crowd("crowd", 36, 36, 18);
     c.run_ticks(1234).unwrap();

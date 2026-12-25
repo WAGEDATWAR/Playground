@@ -31,7 +31,7 @@ impl System for MovementSystem {
     }
 
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
-        let settings = ctx.world.settings.movement;
+        let settings = ctx.world.game.settings.movement;
         resolve_repaths(ctx, &settings);
         step_pawns(ctx, &settings);
     }
@@ -46,7 +46,7 @@ fn event(ctx: &mut TickCtx<'_>, kind: &str, pawn: EntityId, extra: (&str, Canon)
 }
 
 fn fail(ctx: &mut TickCtx<'_>, pawn: EntityId, reason: &str) {
-    if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+    if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
         p.route = None;
         p.move_failure = Some(reason.to_owned());
     }
@@ -54,8 +54,8 @@ fn fail(ctx: &mut TickCtx<'_>, pawn: EntityId, reason: &str) {
 }
 
 fn arrive(ctx: &mut TickCtx<'_>, pawn: EntityId) {
-    let tile = ctx.world.pawns.get(pawn).map(|p| p.position.tile);
-    if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+    let tile = ctx.world.game.pawns.get(pawn).map(|p| p.position.tile);
+    if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
         p.route = None;
     }
     if let Some(t) = tile {
@@ -66,6 +66,7 @@ fn arrive(ctx: &mut TickCtx<'_>, pawn: EntityId) {
 fn resolve_repaths(ctx: &mut TickCtx<'_>, settings: &MovementSettings) {
     let wanting: Vec<(EntityId, EntityId, Tile, Tile)> = ctx
         .world
+        .game
         .pawns
         .iter()
         .filter_map(|(id, p)| {
@@ -82,6 +83,7 @@ fn resolve_repaths(ctx: &mut TickCtx<'_>, settings: &MovementSettings) {
     // pawn this tick, so the obstacle-aware solves are plain, ordered, deterministic searches.
     let standing: BTreeSet<Tile> = ctx
         .world
+        .game
         .pawns
         .iter()
         .filter(|(_, p)| p.route.is_none())
@@ -89,6 +91,7 @@ fn resolve_repaths(ctx: &mut TickCtx<'_>, settings: &MovementSettings) {
         .collect();
     let blocked_before = |id: EntityId| {
         ctx.world
+            .game
             .pawns
             .get(id)
             .and_then(|p| p.route.as_ref())
@@ -111,7 +114,7 @@ fn resolve_repaths(ctx: &mut TickCtx<'_>, settings: &MovementSettings) {
         let mut slot_of_job = Vec::new();
         let mut aware_out: Vec<(usize, PathOutcome)> = Vec::new();
         for (i, (id, map_id, from, goal)) in wanting.iter().enumerate() {
-            if let Some(map) = world.maps.get(*map_id) {
+            if let Some(map) = world.game.maps.get(*map_id) {
                 if aware.contains(id) {
                     let mut around = find_path_avoiding(
                         map,
@@ -165,7 +168,12 @@ fn resolve_repaths(ctx: &mut TickCtx<'_>, settings: &MovementSettings) {
             None => fail(ctx, pawn, "unknown_map"),
             Some(PathOutcome::Found { path, .. }) => {
                 let (exceeded, arrived) = {
-                    let Some(route) = ctx.world.pawns.get_mut(pawn).and_then(|p| p.route.as_mut())
+                    let Some(route) = ctx
+                        .world
+                        .game
+                        .pawns
+                        .get_mut(pawn)
+                        .and_then(|p| p.route.as_mut())
                     else {
                         continue;
                     };
@@ -196,6 +204,7 @@ fn resolve_repaths(ctx: &mut TickCtx<'_>, settings: &MovementSettings) {
 fn step_pawns(ctx: &mut TickCtx<'_>, settings: &MovementSettings) {
     let walkers: Vec<EntityId> = ctx
         .world
+        .game
         .pawns
         .iter()
         .filter(|(_, p)| p.route.as_ref().is_some_and(|r| !r.needs_repath))
@@ -208,11 +217,11 @@ fn step_pawns(ctx: &mut TickCtx<'_>, settings: &MovementSettings) {
 
 /// Moves `pawn` to `to`, keeping occupancy, position and facing in step.
 fn relocate(ctx: &mut TickCtx<'_>, pawn: EntityId, map: EntityId, from: Tile, to: Tile) -> bool {
-    if ctx.world.occupancy.place(map, to, pawn).is_err() {
+    if ctx.world.game.occupancy.place(map, to, pawn).is_err() {
         return false;
     }
-    ctx.world.occupancy.vacate(map, from, pawn);
-    if let Some(p) = ctx.world.pawns.get_mut(pawn) {
+    ctx.world.game.occupancy.vacate(map, from, pawn);
+    if let Some(p) = ctx.world.game.pawns.get_mut(pawn) {
         p.position.tile = to;
         p.facing = Dir4::between(from, to).unwrap_or(p.facing);
     }
@@ -222,6 +231,7 @@ fn relocate(ctx: &mut TickCtx<'_>, pawn: EntityId, map: EntityId, from: Tile, to
 
 fn can_enter(ctx: &TickCtx<'_>, map: EntityId, tile: Tile) -> bool {
     ctx.world
+        .game
         .maps
         .get(map)
         .is_some_and(|m| ctx.services.costs.step_cost(m, tile).is_some())
@@ -232,6 +242,7 @@ fn can_enter(ctx: &TickCtx<'_>, map: EntityId, tile: Tile) -> bool {
 fn step_ticks(ctx: &mut TickCtx<'_>, pawn: EntityId, base: u32) -> u32 {
     let walking = ctx
         .world
+        .game
         .pawns
         .get(pawn)
         .and_then(|p| p.route.as_ref())
@@ -252,7 +263,7 @@ fn step_ticks(ctx: &mut TickCtx<'_>, pawn: EntityId, base: u32) -> u32 {
 
 fn step_one(ctx: &mut TickCtx<'_>, pawn: EntityId, settings: &MovementSettings) {
     // A pawn that cannot act stands still; one that can walks as fast as its `moving` capacity allows.
-    let Some(caps) = ctx.world.pawns.get(pawn).map(|p| p.capacities) else {
+    let Some(caps) = ctx.world.game.pawns.get(pawn).map(|p| p.capacities) else {
         return;
     };
     if !caps.can_act() {
@@ -261,7 +272,7 @@ fn step_one(ctx: &mut TickCtx<'_>, pawn: EntityId, settings: &MovementSettings) 
     let needed = caps.scale_step_ticks(step_ticks(ctx, pawn, settings.move_ticks_per_tile));
     // Count the tick and see whether a step is due.
     let (map, cur, next) = {
-        let Some(p) = ctx.world.pawns.get_mut(pawn) else {
+        let Some(p) = ctx.world.game.pawns.get_mut(pawn) else {
             return;
         };
         let (map, cur) = (p.position.map, p.position.tile);
@@ -286,17 +297,28 @@ fn step_one(ctx: &mut TickCtx<'_>, pawn: EntityId, settings: &MovementSettings) 
 
     // The map may have been edited under the route.
     if !can_enter(ctx, map, next) {
-        if let Some(r) = ctx.world.pawns.get_mut(pawn).and_then(|p| p.route.as_mut()) {
+        if let Some(r) = ctx
+            .world
+            .game
+            .pawns
+            .get_mut(pawn)
+            .and_then(|p| p.route.as_mut())
+        {
             r.needs_repath = true;
         }
         return;
     }
 
-    match ctx.world.occupancy.occupant(map, next) {
+    match ctx.world.game.occupancy.occupant(map, next) {
         None => {
             if relocate(ctx, pawn, map, cur, next) {
                 let done = {
-                    let Some(route) = ctx.world.pawns.get_mut(pawn).and_then(|p| p.route.as_mut())
+                    let Some(route) = ctx
+                        .world
+                        .game
+                        .pawns
+                        .get_mut(pawn)
+                        .and_then(|p| p.route.as_mut())
                     else {
                         return;
                     };
@@ -312,7 +334,12 @@ fn step_one(ctx: &mut TickCtx<'_>, pawn: EntityId, settings: &MovementSettings) 
         }
         Some(_) => {
             let waited = {
-                let Some(route) = ctx.world.pawns.get_mut(pawn).and_then(|p| p.route.as_mut())
+                let Some(route) = ctx
+                    .world
+                    .game
+                    .pawns
+                    .get_mut(pawn)
+                    .and_then(|p| p.route.as_mut())
                 else {
                     return;
                 };
@@ -340,6 +367,7 @@ fn try_sidestep(
 ) {
     let goal = ctx
         .world
+        .game
         .pawns
         .get(pawn)
         .and_then(|p| p.route.as_ref())
@@ -359,7 +387,7 @@ fn try_sidestep(
         .filter(|(_, _, _, n)| {
             *n != blocked_next
                 && can_enter(ctx, map, *n)
-                && ctx.world.occupancy.occupant(map, *n).is_none()
+                && ctx.world.game.occupancy.occupant(map, *n).is_none()
         })
         .collect();
     options.sort();
@@ -367,12 +395,13 @@ fn try_sidestep(
     let Some(side) = free else {
         // Nowhere to step aside. Keep waiting, but not forever: a head-on deadlock in a one-tile corridor
         // would otherwise never resolve, so give up after the whole wait-and-repath budget is spent.
-        let settings = ctx.world.settings.movement;
+        let settings = ctx.world.game.settings.movement;
         let budget = settings
             .max_wait_ticks
             .saturating_mul(settings.max_repaths.saturating_add(1));
         let waited = ctx
             .world
+            .game
             .pawns
             .get(pawn)
             .and_then(|p| p.route.as_ref())
@@ -383,7 +412,13 @@ fn try_sidestep(
         return;
     };
     if relocate(ctx, pawn, map, cur, side) {
-        if let Some(r) = ctx.world.pawns.get_mut(pawn).and_then(|p| p.route.as_mut()) {
+        if let Some(r) = ctx
+            .world
+            .game
+            .pawns
+            .get_mut(pawn)
+            .and_then(|p| p.route.as_mut())
+        {
             r.needs_repath = true;
             r.waited = 0;
             r.since_step = 0;

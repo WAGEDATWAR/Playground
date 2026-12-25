@@ -1,13 +1,12 @@
-//! Oberon kernel: the deterministic primitives every game builds on (Blueprint v3.22 §2.1).
+//! Oberon kernel: the deterministic base every game builds on (Blueprint §2.1).
 //!
-//! Extracted from `pg-core` in step X1 (decision D-092, ED-005): the code moved unchanged, so every
-//! Playground hash, replay and save is byte-identical. Pure, headless and deterministic: no I/O, no
-//! clock, no scripting VM, no floating point in authoritative state.
+//! It holds the primitives (hashing, ids, numbers, randomness, tables, the strict reader), the clock, and since
+//! step X4 the world itself: a game implements [`game::Game`] once and gets a [`world::World`] that saves,
+//! restores and hashes its tables. Pure, headless and deterministic: no I/O, no wall clock, no scripting VM, no
+//! floating point in authoritative state.
 //!
-//! Interim seams, to be opened in later steps (see `docs/oberon/ENGINE-VS-GAME.md` §3):
-//! * Entity kinds are open (`id::KindId`, `id::KindSet`, step X2); each game declares its own.
-//! * `rng::Stream` still names Playground's built-in streams (registered per game from step X2/X3).
-//! * `hash` still mixes the `pg-rows-v1` domain tag (a game-supplied parameter from step X3).
+//! Still in the game crate: the tick pipeline, commands, replay, events and reasons (step X5) and the calendar
+//! (step X6). See `docs/oberon/ROADMAP.md`.
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic, clippy::float_cmp)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
@@ -17,11 +16,18 @@
 )]
 
 pub use ob_canon as canon;
+pub mod ext;
+pub mod game;
 pub mod hash;
+pub mod hooks;
 pub mod id;
 pub mod num;
 pub mod read;
 pub mod rng;
 pub mod slot;
 pub mod table;
+pub mod tick;
+#[cfg(test)]
+mod toy;
 pub mod vectors;
+pub mod world;

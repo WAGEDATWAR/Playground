@@ -41,7 +41,7 @@ use pg_core::input::SimInput;
 use pg_core::pipeline::Pipeline;
 use pg_core::read::{ReadError, Reader, Root};
 use pg_core::sim::{Sim, SimSnapshot};
-use pg_core::time::TICKS_PER_DAY;
+use pg_core::time::{DayClock, TICKS_PER_DAY};
 use pg_core::world::WorldState;
 
 pub const SCENARIO_FORMAT: &str = "playground-scenario";
@@ -501,7 +501,7 @@ impl Runner<'_> {
                         .map_err(|e| e.to_string())?;
                 }
                 self.sim.run_ticks(1).map_err(|e| e.to_string())?;
-                Ok(format!("{} pawn(s) now", self.sim.world().pawns.len()))
+                Ok(format!("{} pawn(s) now", self.sim.world().game.pawns.len()))
             }
             Step::Command(c) => {
                 self.sim
@@ -577,11 +577,15 @@ impl Runner<'_> {
                         }
                     }
                 };
-                check("pawns", e.pawns.map(|v| v as u64), w.pawns.len() as u64);
+                check(
+                    "pawns",
+                    e.pawns.map(|v| v as u64),
+                    w.game.pawns.len() as u64,
+                );
                 check(
                     "commitments",
                     e.commitments.map(|v| v as u64),
-                    w.commitments.len() as u64,
+                    w.game.commitments.len() as u64,
                 );
                 check("tick", e.tick, w.clock.tick());
                 check("day", e.day, w.clock.day());
@@ -594,17 +598,22 @@ impl Runner<'_> {
                         ));
                     }
                 }
-                let memories: usize = w.pawns.iter().map(|(_, p)| p.memories.len()).sum();
+                let memories: usize = w.game.pawns.iter().map(|(_, p)| p.memories.len()).sum();
                 let talks: usize = w
+                    .game
                     .pawns
                     .iter()
                     .map(|(_, p)| p.memories.iter().filter(|m| m.talk.is_some()).count())
                     .sum();
                 for (name, want, got) in [
-                    ("relationships", e.relationships_min, w.relationships.len()),
+                    (
+                        "relationships",
+                        e.relationships_min,
+                        w.game.relationships.len(),
+                    ),
                     ("memories", e.memories_min, memories),
                     ("remembered conversations", e.remembered_talks_min, talks),
-                    ("journal entries", e.journal_min, w.journal.len()),
+                    ("journal entries", e.journal_min, w.game.journal.len()),
                 ] {
                     if let Some(want) = want {
                         if got < want {
@@ -645,7 +654,7 @@ impl Runner<'_> {
                 want.trim().chars().take(8).collect::<String>()
             ));
         }
-        let (pawns, tick) = (world.pawns.len(), world.clock.tick());
+        let (pawns, tick) = (world.game.pawns.len(), world.clock.tick());
         self.sim = self.env.new_sim(world);
         Ok(format!(
             "schema {schema} -> {} migrated; {pawns} pawn(s) at tick {tick}; hash {}",
@@ -664,7 +673,7 @@ impl Runner<'_> {
         plans: Option<&PlanBounds>,
     ) -> Result<String, String> {
         let mut watch = plans.map(|_| PlanWatch::default());
-        let pawns = self.sim.world().pawns.len();
+        let pawns = self.sim.world().game.pawns.len();
         let (mut most_memories, mut most_journal) = (0usize, 0usize);
         let inputs_before = self.sim.applied_inputs().len();
         let mut sizes: Vec<u64> = Vec::new();
@@ -696,13 +705,14 @@ impl Runner<'_> {
             sizes.push(self.sim.world().to_canon().to_canonical_string().len() as u64);
             let w = self.sim.world();
             most_memories = most_memories.max(
-                w.pawns
+                w.game
+                    .pawns
                     .iter()
                     .map(|(_, p)| p.memories.len())
                     .max()
                     .unwrap_or(0),
             );
-            most_journal = most_journal.max(w.journal.len());
+            most_journal = most_journal.max(w.game.journal.len());
         }
         let mut notes = vec![format!("{days} day(s)")];
         // Bounded state: after the first days settle, the world may not keep growing.
@@ -738,10 +748,10 @@ impl Runner<'_> {
             }
             notes.push(format!("script fuel per day {base} -> {worst}"));
         }
-        if self.sim.world().pawns.len() != pawns {
+        if self.sim.world().game.pawns.len() != pawns {
             return Err(format!(
                 "the population changed during the soak ({pawns} -> {})",
-                self.sim.world().pawns.len()
+                self.sim.world().game.pawns.len()
             ));
         }
         let inputs_after = self.sim.applied_inputs().len();
@@ -1136,7 +1146,7 @@ mod tests {
                 "test.leaky"
             }
             fn run(&mut self, ctx: &mut TickCtx<'_>) {
-                ctx.world.probe.value +=
+                ctx.world.game.probe.value +=
                     i64::try_from(OUTSIDE.fetch_add(1, Ordering::SeqCst) % 7).unwrap_or(0);
             }
         }

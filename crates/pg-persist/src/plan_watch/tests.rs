@@ -4,6 +4,7 @@ use pg_core::canon::Canon;
 use pg_core::commands::Command;
 use pg_core::id::Kind;
 use pg_core::map::Tile;
+use pg_core::world::TownWorld;
 
 fn pawn(n: u32) -> EntityId {
     EntityId::new(Kind::Pawn, n)
@@ -47,6 +48,7 @@ fn accepted_start(a: u32, b: u32) -> u32 {
             sim.run_ticks(800).unwrap();
             let accepted = sim
                 .world()
+                .game
                 .commitments
                 .iter()
                 .any(|(_, c)| c.state == CommitState::Accepted);
@@ -110,6 +112,7 @@ fn accepted_world() -> WorldState {
 
 fn drop_from_invitee(w: &mut WorldState) {
     let s = w
+        .game
         .pawns
         .get_mut(pawn(2))
         .and_then(|p| p.schedule.as_mut())
@@ -139,7 +142,14 @@ fn a_plan_lost_later_must_be_closed_at_the_next_boundary() {
     drop_from_invitee(&mut w);
     let silent = watch.clone().observe(&w).unwrap_err();
     assert!(silent.contains("does not say why"), "{silent}");
-    let day = w.pawns.get_mut(pawn(2)).unwrap().schedule.as_mut().unwrap();
+    let day = w
+        .game
+        .pawns
+        .get_mut(pawn(2))
+        .unwrap()
+        .schedule
+        .as_mut()
+        .unwrap();
     day.dropped.push(pg_core::schedule::Dropped {
         what: "commitment cmt_1 at slot 9".into(),
         reason: ReasonCode::builtin("commitment_failed", [("why", Canon::str("a duty"))]),
@@ -151,7 +161,8 @@ fn a_plan_lost_later_must_be_closed_at_the_next_boundary() {
     // Closed with a reason: fine, and counted.
     let id = EntityId::new(Kind::Commitment, 1);
     let reason = ReasonCode::builtin("commitment_no_show", [("why", Canon::str("gone"))]);
-    w.commitments
+    w.game
+        .commitments
         .get_mut(id)
         .unwrap()
         .transition(CommitState::Failed, reason)
@@ -175,7 +186,7 @@ fn an_outcome_without_an_explanation_is_caught() {
         ),
     ] {
         let mut w = accepted_world();
-        let c = w.commitments.get_mut(id).unwrap();
+        let c = w.game.commitments.get_mut(id).unwrap();
         c.state = CommitState::Failed;
         c.reason = reason;
         let why = PlanWatch::default().observe(&w).unwrap_err();

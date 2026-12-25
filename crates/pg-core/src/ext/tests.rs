@@ -1,5 +1,8 @@
 use super::*;
+use crate::canon::{Canon, ToCanon};
+use crate::id::{EntityId, Kind};
 use crate::map::{MapKind, Tile};
+use crate::world::{TownWorld, WorldState};
 
 fn schemas() -> ExtSchemas {
     let mut s = ExtSchemas::new();
@@ -140,31 +143,6 @@ fn orphan_values_survive_a_missing_pack_and_still_hash() {
     let back = WorldState::from_canon(&w.to_canon()).unwrap();
     assert_eq!(back.ext.stored("coffee.caffeine", p, "level"), Some(7));
     assert_eq!(back.state_hash(), w.state_hash());
-}
-
-#[test]
-fn errors_accumulate_into_a_quarantine_inside_a_window() {
-    let mut s = ExtStore::new();
-    assert!(!s.record_error("p", 10, 3, 100, false));
-    assert!(!s.record_error("p", 20, 3, 100, false));
-    assert!(
-        s.record_error("p", 30, 3, 100, false),
-        "the third error inside the window quarantines"
-    );
-    assert!(s.is_quarantined("p"));
-    assert!(
-        !s.record_error("p", 31, 3, 100, false),
-        "already quarantined"
-    );
-    // Old errors fall out of the window.
-    assert!(!s.record_error("q", 10, 3, 50, false));
-    assert!(!s.record_error("q", 20, 3, 50, false));
-    assert!(!s.record_error("q", 200, 3, 50, false));
-    assert!(!s.is_quarantined("q"));
-    // A load failure quarantines at once.
-    assert!(s.record_error("r", 5, 3, 50, true));
-    s.clear_health("r");
-    assert!(!s.is_quarantined("r") && s.health("r").is_none());
 }
 
 #[test]

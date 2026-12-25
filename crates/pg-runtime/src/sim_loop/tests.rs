@@ -4,6 +4,7 @@ use ob_host::{Faults, FixedClock, MemLog, MemStorage};
 use pg_core::id::{EntityId, Kind};
 use pg_core::map::{MapKind, Tile};
 use pg_core::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx};
+use pg_core::world::TownWorld;
 use pg_persist::store::{LoadOptions, SlotStore};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -130,7 +131,7 @@ fn commands_apply_at_the_next_tick_and_are_refused_when_nothing_can_take_them() 
         .is_empty());
     r.advance(100);
     // The nudge was applied at the next tick (the probe walks randomly, so only its tick count is stable).
-    assert!(r.lp.sim().world().probe.minutes <= 1);
+    assert!(r.lp.sim().world().game.probe.minutes <= 1);
     let refused = r.lp.control(Control::Command(Command::DevMove {
         pawn: EntityId::new(Kind::Pawn, 99),
         to: Tile::new(1, 1),
@@ -517,7 +518,7 @@ impl System for Leaky {
     }
 
     fn run(&mut self, ctx: &mut TickCtx<'_>) {
-        ctx.world.probe.value +=
+        ctx.world.game.probe.value +=
             i64::try_from(LEAK.fetch_add(1, Ordering::SeqCst) % 7).unwrap_or(0);
     }
 }

@@ -22,8 +22,8 @@ use crate::map::Tile;
 use crate::pawn::{Intent, Replan, Step};
 use crate::pipeline::{Pipeline, System, SystemSlot, TickCtx};
 use crate::schedule::{DutyTemplate, LeisureOption, PlanInputs, UrgentNeed};
-use crate::time::TICKS_PER_GAME_MINUTE;
-use crate::world::WorldState;
+use crate::time::{DayClock, TICKS_PER_GAME_MINUTE};
+use crate::world::{TownWorld, WorldState};
 use ob_content::ActionId;
 use std::sync::Arc;
 
@@ -46,7 +46,7 @@ pub fn decay_rate(decay_per_hour: u32, active_permille: u32, walking: bool) -> u
 }
 
 fn pawn_ids(world: &WorldState) -> Vec<EntityId> {
-    world.pawns.iter().map(|(id, _)| id).collect()
+    world.game.pawns.iter().map(|(id, _)| id).collect()
 }
 
 // ---- needs -----------------------------------------------------------------------------------------------
@@ -81,6 +81,7 @@ impl System for NeedsSystem {
         let slot = ctx.flags.slot_of_day;
         let others: Vec<(EntityId, EntityId, Tile)> = ctx
             .world
+            .game
             .pawns
             .iter()
             .map(|(id, p)| (id, p.position.map, p.position.tile))
@@ -94,7 +95,7 @@ impl System for NeedsSystem {
                 id,
             )
             .unwrap_or(1000);
-            let Some(p) = ctx.world.pawns.get_mut(id) else {
+            let Some(p) = ctx.world.game.pawns.get_mut(id) else {
                 continue;
             };
             let mut out = Outcome::default();
@@ -290,7 +291,7 @@ impl System for MoodSystem {
             )
             .and_then(|v| i32::try_from(v).ok())
             .unwrap_or(0);
-            let Some(p) = ctx.world.pawns.get_mut(id) else {
+            let Some(p) = ctx.world.game.pawns.get_mut(id) else {
                 continue;
             };
             // Idle means nothing is planned and nothing is being done.
@@ -332,13 +333,14 @@ pub fn resolve_place(
     kind: PlaceKind,
     day: u64,
 ) -> Option<Tile> {
-    let p = world.pawns.get(pawn)?;
+    let p = world.game.pawns.get(pawn)?;
     match kind {
         PlaceKind::Home => Some(p.home_tile.unwrap_or(p.position.tile)),
         PlaceKind::Workplace => p
             .workplace
             .or_else(|| DevPlanSource::tile(world, pawn, -1, 0)),
         PlaceKind::Gathering => world
+            .game
             .town
             .gathering
             .iter()
@@ -355,7 +357,7 @@ pub fn resolve_place(
 /// tiles within two steps are passable), so a crowd can gather there; failing that, the nearest passable
 /// tile. Ties go to the lower y, then the lower x.
 pub fn plaza(world: &WorldState, map: EntityId) -> Option<Tile> {
-    let m = world.maps.get(map)?;
+    let m = world.game.maps.get(map)?;
     let (cx, cy) = (m.width() / 2, m.height() / 2);
     let reach = m.width().max(m.height());
     let open = |t: Tile| -> usize {
@@ -414,8 +416,8 @@ pub fn occupation_inputs(
     variation: i32,
     def: &crate::gamedata::OccupationDef,
 ) -> PlanInputs {
-    let slot_minutes = world.settings.slot_minutes.get().max(1);
-    let slots = world.settings.slot_minutes.slots_per_day();
+    let slot_minutes = world.game.settings.slot_minutes.get().max(1);
+    let slots = world.game.settings.slot_minutes.slots_per_day();
     let to_slots = |minutes: u32| minutes.div_ceil(slot_minutes).max(1);
     let mut inputs = PlanInputs {
         open_weight: def.open_weight,
@@ -492,7 +494,7 @@ fn leisure_weight(
     pawn: EntityId,
     l: &crate::gamedata::LeisureDef,
 ) -> (u32, String) {
-    let Some(p) = world.pawns.get(pawn) else {
+    let Some(p) = world.game.pawns.get(pawn) else {
         return (l.weight, String::new());
     };
     let mut factor: i64 = 1000;
@@ -548,7 +550,7 @@ impl PlanSource for LifePlanSource {
     }
 
     fn inputs(&self, world: &WorldState, pawn: EntityId, day: u64) -> PlanInputs {
-        let Some(p) = world.pawns.get(pawn) else {
+        let Some(p) = world.game.pawns.get(pawn) else {
             return PlanInputs::default();
         };
         // A resident with an occupation follows its template; a pawn without one (the developer tools'
@@ -561,8 +563,8 @@ impl PlanSource for LifePlanSource {
             Some((occ, def)) => occupation_inputs(world, pawn, day, occ.variation, def),
             None => self.inner.inputs(world, pawn, day),
         };
-        let slot_minutes = world.settings.slot_minutes.get();
-        let slots = world.settings.slot_minutes.slots_per_day();
+        let slot_minutes = world.game.settings.slot_minutes.get();
+        let slots = world.game.settings.slot_minutes.slots_per_day();
         // Planning for today starts from where the clock is; any other day starts at midnight.
         let now_minute = if day == world.clock.day() {
             world.clock.minute_of_day()

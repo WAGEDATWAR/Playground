@@ -17,8 +17,9 @@ use crate::gamedata::{GameData, MeetupParams};
 use crate::id::{EntityId, Kind};
 use crate::map::Tile;
 use crate::pipeline::TickCtx;
-use crate::rng::{Key, Rng, Stream};
-use crate::time::TICKS_PER_DAY;
+use crate::rng::{Key, Rng, Streams};
+use crate::time::{DayClock, TICKS_PER_DAY};
+use crate::world::TownWorld;
 use ob_content::ActionId;
 use std::collections::BTreeSet;
 
@@ -53,13 +54,13 @@ pub fn new_commitment(
     if proposer == invitee {
         return Err("a pawn cannot meet itself".into());
     }
-    let Some(map) = world.pawns.get(proposer).map(|p| p.position.map) else {
+    let Some(map) = world.game.pawns.get(proposer).map(|p| p.position.map) else {
         return Err(format!("no pawn {proposer}"));
     };
-    if !world.pawns.contains(invitee) {
+    if !world.game.pawns.contains(invitee) {
         return Err(format!("no pawn {invitee}"));
     }
-    let slots = world.settings.slot_minutes.slots_per_day();
+    let slots = world.game.settings.slot_minutes.slots_per_day();
     if len == 0 || start.checked_add(len).is_none_or(|end| end > slots) {
         return Err(format!(
             "slots {start}+{len} do not fit in a day of {slots}"
@@ -90,6 +91,7 @@ pub fn new_commitment(
         reason: None,
     };
     world
+        .game
         .commitments
         .insert(id, commitment)
         .map_err(|_| "duplicate commitment id".to_owned())?;
@@ -104,8 +106,8 @@ pub fn run(ctx: &mut TickCtx<'_>, data: &GameData) {
     if ctx.flags.new_day {
         prune(ctx, params);
     }
-    let slots = ctx.world.settings.slot_minutes.slots_per_day();
-    let slot_minutes = ctx.world.settings.slot_minutes.get().max(1);
+    let slots = ctx.world.game.settings.slot_minutes.slots_per_day();
+    let slot_minutes = ctx.world.game.settings.slot_minutes.get().max(1);
     let now = ctx.flags.slot_of_day;
     let first = now.saturating_add(params.lead_slots);
     let last_end = (params.latest_end_minutes / slot_minutes).min(slots);
@@ -117,7 +119,7 @@ pub fn run(ctx: &mut TickCtx<'_>, data: &GameData) {
     // Who is already tied up, and which pairs asked recently (whatever the answer was).
     let mut busy: BTreeSet<EntityId> = BTreeSet::new();
     let mut recent: BTreeSet<(EntityId, EntityId)> = BTreeSet::new();
-    for (_, c) in ctx.world.commitments.iter() {
+    for (_, c) in ctx.world.game.commitments.iter() {
         if !c.state.is_terminal() {
             busy.extend(c.parties());
         }
@@ -125,7 +127,7 @@ pub fn run(ctx: &mut TickCtx<'_>, data: &GameData) {
             recent.insert(pair(c.proposer, c.invitee));
         }
     }
-    let ids: Vec<EntityId> = ctx.world.pawns.iter().map(|(id, _)| id).collect();
+    let ids: Vec<EntityId> = ctx.world.game.pawns.iter().map(|(id, _)| id).collect();
     let mut made = 0u32;
     for pawn in ids {
         if made >= params.max_per_boundary {
@@ -134,7 +136,7 @@ pub fn run(ctx: &mut TickCtx<'_>, data: &GameData) {
         if busy.contains(&pawn) {
             continue;
         }
-        let Some(p) = ctx.world.pawns.get(pawn) else {
+        let Some(p) = ctx.world.game.pawns.get(pawn) else {
             continue;
         };
         if !p.capacities.can_act() || !has_plan_today(ctx, pawn, slots) {
@@ -146,7 +148,7 @@ pub fn run(ctx: &mut TickCtx<'_>, data: &GameData) {
             .clamp(0, 1000);
         let urge = Rng::new(
             ctx.world.seed(),
-            Stream::SocialProposal,
+            Streams::SocialProposal,
             &[Key::Id(pawn), Key::Int(i64::try_from(tick).unwrap_or(0))],
         )
         .range(0, 1000)
@@ -157,6 +159,7 @@ pub fn run(ctx: &mut TickCtx<'_>, data: &GameData) {
         // Friends the resident has not talked to for longest come first; ties go to the lower id.
         let mut friends: Vec<(u64, EntityId)> = ctx
             .world
+            .game
             .relationships
             .of(pawn)
             .filter(|r| r.affinity >= params.min_affinity)
@@ -168,6 +171,7 @@ pub fn run(ctx: &mut TickCtx<'_>, data: &GameData) {
                 || recent.contains(&pair(pawn, other))
                 || !ctx
                     .world
+                    .game
                     .pawns
                     .get(other)
                     .is_some_and(|o| o.capacities.can_act())
@@ -229,6 +233,7 @@ fn pair(a: EntityId, b: EntityId) -> (EntityId, EntityId) {
 
 fn has_plan_today(ctx: &TickCtx<'_>, pawn: EntityId, slots: u32) -> bool {
     ctx.world
+        .game
         .pawns
         .get(pawn)
         .and_then(|p| p.schedule.as_ref())
@@ -244,7 +249,13 @@ fn common_window(
     last_end: u32,
     len: u32,
 ) -> Option<u32> {
-    let sched = |id: EntityId| ctx.world.pawns.get(id).and_then(|p| p.schedule.as_ref());
+    let sched = |id: EntityId| {
+        ctx.world
+            .game
+            .pawns
+            .get(id)
+            .and_then(|p| p.schedule.as_ref())
+    };
     let (sa, sb) = (sched(a)?, sched(b)?);
     let latest_start = last_end.checked_sub(len)?;
     (first..=latest_start).find(|s| sa.is_free_run(*s, len) && sb.is_free_run(*s, len))
@@ -252,12 +263,13 @@ fn common_window(
 
 /// The gathering place that is shortest for the two of them together (ties to the lower y, then x).
 fn meeting_place(ctx: &TickCtx<'_>, a: EntityId, b: EntityId) -> Option<Tile> {
-    let (pa, pb) = (ctx.world.pawns.get(a)?, ctx.world.pawns.get(b)?);
+    let (pa, pb) = (ctx.world.game.pawns.get(a)?, ctx.world.game.pawns.get(b)?);
     if pa.position.map != pb.position.map {
         return None;
     }
     let map = pa.position.map;
     ctx.world
+        .game
         .town
         .gathering
         .iter()
@@ -279,13 +291,14 @@ fn prune(ctx: &mut TickCtx<'_>, params: &MeetupParams) {
     let now = ctx.flags.tick;
     let old: Vec<EntityId> = ctx
         .world
+        .game
         .commitments
         .iter()
         .filter(|(_, c)| c.state.is_terminal() && c.created_tick.saturating_add(keep) <= now)
         .map(|(id, _)| id)
         .collect();
     for id in old {
-        ctx.world.commitments.remove(id);
+        ctx.world.game.commitments.remove(id);
     }
 }
 

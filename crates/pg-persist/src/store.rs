@@ -23,6 +23,7 @@ use pg_core::canon::{json, Canon, ToCanon};
 use pg_core::containment::validate_containment;
 use pg_core::content::ContentSet;
 use pg_core::read::{ReadError, Reader, Root};
+use pg_core::time::DayClock;
 use pg_core::world::WorldState;
 use std::fmt;
 
@@ -82,9 +83,9 @@ impl WorldSummary {
     pub fn of(world: &WorldState) -> WorldSummary {
         let n = |len: usize| u32::try_from(len).unwrap_or(u32::MAX);
         WorldSummary {
-            population: n(world.pawns.len()),
-            maps: n(world.maps.len()),
-            objects: n(world.objects.len()),
+            population: n(world.game.pawns.len()),
+            maps: n(world.game.maps.len()),
+            objects: n(world.game.objects.len()),
             thumbnail: None,
         }
     }

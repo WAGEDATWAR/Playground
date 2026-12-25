@@ -10,6 +10,7 @@ use pg_core::id::EntityId;
 use pg_core::memory::{is_persistent, select_relevant_memories, Context};
 use pg_core::reason::ReasonCode;
 use pg_core::sim::Sim;
+use pg_core::time::DayClock;
 use pg_ui_model::inspector::{
     ConversationRow, MemoryRow, PackComponentRow, PackEffectRow, PairEffectRow, PlanAnswerRow,
     RelationshipRow, ResidentView, Said,
@@ -28,7 +29,7 @@ fn given(full: &str) -> String {
 
 /// The people `id` feels most strongly about, strongest first (ties by pair).
 fn strongest_ties(sim: &Sim, id: EntityId) -> Vec<EntityId> {
-    let mut rels: Vec<_> = sim.world().relationships.of(id).collect();
+    let mut rels: Vec<_> = sim.world().game.relationships.of(id).collect();
     rels.sort_by(|a, b| {
         b.affinity
             .abs()
@@ -84,11 +85,12 @@ pub fn resident_view(sim: &mut Sim, id: EntityId) -> Option<ResidentView> {
         .collect();
     let sim: &Sim = sim;
     let world = sim.world();
-    let p = world.pawns.get(id)?;
+    let p = world.game.pawns.get(id)?;
     let content = sim.content();
     let data = content.map(|c| c.game());
     let name = |who: EntityId| {
         world
+            .game
             .pawns
             .get(who)
             .map_or_else(|| who.to_string(), |o| o.name.clone())
@@ -122,7 +124,7 @@ pub fn resident_view(sim: &mut Sim, id: EntityId) -> Option<ResidentView> {
     .collect();
     let relationships = known
         .iter()
-        .filter_map(|o| world.relationships.get(id, *o))
+        .filter_map(|o| world.game.relationships.get(id, *o))
         .map(|r| RelationshipRow {
             other: r.key.other(id).map_or_else(String::new, name),
             label: r.label.clone(),
@@ -170,7 +172,7 @@ pub fn resident_view(sim: &mut Sim, id: EntityId) -> Option<ResidentView> {
         Some(s) => r.explain_in(s, "en"),
         None => r.explain(),
     };
-    let slot_minutes = world.settings.slot_minutes.get();
+    let slot_minutes = world.game.settings.slot_minutes.get();
     let minute_now =
         u32::try_from(now % pg_core::time::TICKS_PER_DAY / pg_core::time::TICKS_PER_GAME_MINUTE)
             .unwrap_or(0);
@@ -240,6 +242,7 @@ pub fn resident_view(sim: &mut Sim, id: EntityId) -> Option<ResidentView> {
             })
             .collect(),
         plan_answers: world
+            .game
             .commitments
             .iter()
             .map(|(_, c)| c)

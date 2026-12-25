@@ -270,7 +270,7 @@ fn event_handlers_see_every_event_of_their_kind_exactly_once() {
     let c = picky();
     let mut r = town(&c, 8);
     let events = run(&mut r.sim, DAY + 600);
-    let pawns: Vec<EntityId> = r.sim.world().pawns.iter().map(|(id, _)| id).collect();
+    let pawns: Vec<EntityId> = r.sim.world().game.pawns.iter().map(|(id, _)| id).collect();
     assert!(!pawns.is_empty());
     let mut total = 0;
     for p in pawns {
