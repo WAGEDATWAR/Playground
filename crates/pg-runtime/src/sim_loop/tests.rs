@@ -1,9 +1,11 @@
 use super::*;
 use crate::keyframes::{SimFactory, TownFactory};
+use ob_content::{DirPack, Limits};
 use ob_host::{FixedClock, MemLog, MemStorage};
 use ob_runtime::control::{RunEvent, RunState, Speed};
 use ob_runtime::pool::WorkerPool;
 use pg_core::commands::Command;
+use pg_core::content::{load_pack, ContentSet};
 use pg_core::id::Kind;
 use pg_core::map::{MapKind, Tile};
 use pg_core::world::TownWorld;
@@ -26,6 +28,10 @@ fn world() -> WorldState {
 }
 
 fn rig(threads: usize) -> Rig {
+    rig_with(SimFactory::dev(None, threads), world())
+}
+
+fn rig_with(factory: SimFactory, world: WorldState) -> Rig {
     let clock = Arc::new(FixedClock::new());
     let storage = Arc::new(MemStorage::new());
     let focus = Focus::default();
@@ -46,7 +52,7 @@ fn rig(threads: usize) -> Rig {
         ..LoopConfig::new("town", "0.0.1")
     };
     Rig {
-        lp: SimLoop::new(SimFactory::dev(None, threads), world(), services, game, cfg),
+        lp: SimLoop::new(factory, world, services, game, cfg),
         clock,
         storage,
         focus,
@@ -148,4 +154,40 @@ fn a_cut_bundle_is_a_playground_bundle_that_replays() {
     let mut sim = pg_core::replay::build_sim(&b.log, None).unwrap();
     sim.run_ticks(b.log.ticks).unwrap();
     assert_eq!(sim.world().state_hash(), r.lp.sim().world().state_hash());
+}
+
+#[test]
+fn the_journal_follows_a_rewind_at_once() {
+    let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
+    let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap();
+    let content = ContentSet::build(vec![pack], pg_core::components::registry()).unwrap();
+    let factory = SimFactory::with_pipeline(
+        Arc::new(pg_core::pipeline::Pipeline::new),
+        Some(Arc::new(content)),
+        1,
+    );
+    let mut r = rig_with(factory, WorldState::new("Loop Town", "journal-real"));
+    r.lp.control(Control::Command(Command::GenerateTown {
+        w: 48,
+        h: 36,
+        water: 15,
+        residents: 12,
+        tone: "standard".into(),
+    }));
+    r.resume(Speed::Fastest);
+    r.advance(0);
+    r.advance(500);
+    let publisher = r.lp.publisher();
+    let (early, before) = (r.tick(), publisher.latest().journal.len());
+    while publisher.latest().journal.len() == before {
+        assert!(r.tick() < 4 * 14_400, "nothing happened in four days");
+        r.advance(500);
+    }
+    // Still paused after the scrub: the window must not wait for the next tick.
+    r.lp.control(Control::RewindTo(early));
+    r.advance(10);
+    assert_eq!((r.tick(), r.lp.state()), (early, RunState::Paused));
+    let shown = publisher.latest();
+    assert_eq!(*shown.journal, crate::journal::view(r.lp.sim().world()));
+    assert_eq!(shown.journal.len(), before);
 }

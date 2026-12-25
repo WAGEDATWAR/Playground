@@ -55,6 +55,10 @@ pub trait LoopGame: Send + 'static {
         false
     }
 
+    /// Called when a time scrub has put an earlier world in place of the one ticked so far: whatever the game
+    /// remembers about that world is out of date.
+    fn rewound(&mut self) {}
+
     /// Whether something outside the world (what the player looks at) made `shown` out of date.
     fn outdated(&self, _tick: u64, _shown: &Self::View) -> bool {
         false
@@ -643,6 +647,7 @@ impl<L: LoopGame> SimLoop<L> {
         match rewind(&self.factory, &self.ring, &self.log, target) {
             Ok(sim) => {
                 self.sim = sim;
+                self.game.rewound();
                 self.ring.truncate_after(target);
                 let keep = self.log.partition_point(|s| s.tick < target);
                 self.log.truncate(keep);

@@ -106,6 +106,10 @@ impl LoopGame for TownLoop {
         news
     }
 
+    fn rewound(&mut self) {
+        self.journal = None;
+    }
+
     fn outdated(&self, tick: u64, shown: &RenderSnapshot) -> bool {
         self.focused() != shown.resident.as_ref().map(|r| r.id) || !self.bubbles(tick).is_empty()
     }
