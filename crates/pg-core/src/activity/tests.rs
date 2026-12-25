@@ -586,7 +586,7 @@ fn the_same_inputs_produce_the_same_world() {
     run(&mut a, 2 * crate::time::TICKS_PER_DAY);
     run(&mut b, 2 * crate::time::TICKS_PER_DAY);
     assert_eq!(a.world().state_hash(), b.world().state_hash());
-    assert_eq!(a.day_hashes(), b.day_hashes());
+    assert_eq!(a.checkpoints(), b.checkpoints());
 }
 
 #[test]

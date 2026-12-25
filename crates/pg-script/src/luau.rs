@@ -16,6 +16,7 @@ use mlua::chunk::{ChunkMode, Compiler};
 use mlua::{Error, Function, Lua, LuaOptions, RegistryKey, StdLib, Table, Value, VmState};
 use pg_api::{Phase, ANCHORS, CADENCES};
 use pg_core::rng::{Key, Rng, Seed, Stream};
+use pg_core::world::Playground;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -408,7 +409,7 @@ fn parse_system(v: &Val, handler: HandlerId) -> Result<SystemSpec, Error> {
     let cadence_text = field(&items, "cadence")
         .and_then(Val::as_str)
         .ok_or_else(|| rt("a system needs a `cadence` (tick, minute, slot or day)"))?;
-    let cadence = Cadence::parse(cadence_text).ok_or_else(|| {
+    let cadence = Cadence::named::<Playground>(cadence_text).ok_or_else(|| {
         rt(format!(
             "unknown cadence '{cadence_text}'{} (known: {})",
             pg_api::hint(cadence_text, CADENCES),

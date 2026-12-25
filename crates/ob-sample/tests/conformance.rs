@@ -1,10 +1,12 @@
 //! The sample game passes the conformance suite, using only `ob-*` crates.
 
 use ob_conformance::{check, Subject, CHECKS};
+use ob_kernel::canon::ToCanon;
 use ob_kernel::input::SimInput;
 use ob_kernel::pipeline::Pipeline;
+use ob_kernel::replay::ReplayLog;
 use ob_kernel::sim::Sim;
-use ob_sample::{Command, Orchard, OrchardWorld, TICKS_PER_DAY};
+use ob_sample::{Command, Orchard, OrchardWorld, Sky, TICKS_PER_DAY};
 
 fn plant(sort: &str) -> SimInput<Orchard> {
     SimInput::Command {
@@ -23,7 +25,7 @@ fn subject(seed: &str) -> Subject<Orchard> {
             (70, plant("")),
             (500, plant("plum")),
         ],
-        extra: (3 * TICKS_PER_DAY + 7, plant("quince")),
+        extra: (5 * TICKS_PER_DAY + 7, plant("quince")),
         ticks: 20 * TICKS_PER_DAY,
         untouched: &[],
         settle: |_| {},
@@ -35,6 +37,25 @@ fn the_sample_game_conforms() {
     for seed in ["apples", "pears", ""] {
         assert_eq!(check(&subject(seed)), Ok(CHECKS.len()), "seed {seed:?}");
     }
+}
+
+/// Its calendar has nothing in common with Playground's: no minutes or slots, and seasons of different lengths.
+#[test]
+fn the_state_is_recorded_when_a_season_begins() {
+    let mut sim: Sim<Orchard> = Sim::new(OrchardWorld::new("Orchard", "apples"), Pipeline::new());
+    sim.run_ticks(20 * TICKS_PER_DAY).unwrap();
+    let seasons: Vec<_> = sim
+        .checkpoints()
+        .iter()
+        .map(|c| (c.period, c.tick / TICKS_PER_DAY))
+        .collect();
+    assert_eq!(seasons, [(1, 4), (2, 10), (3, 13), (4, 15), (5, 19)]);
+    let log = ReplayLog::record(&sim).to_canon().to_canonical_string();
+    assert!(
+        log.contains(r#""season_hashes":["#) && !log.contains("day"),
+        "{log}"
+    );
+    assert_eq!(Sky::at(4 * TICKS_PER_DAY - 1).season, 0);
 }
 
 /// The sample is a game, not only something that hashes: trees grow, bear fruit, and refuse nonsense.

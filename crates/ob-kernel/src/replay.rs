@@ -1,18 +1,19 @@
 //! Replay logs, deterministic replay, and divergence tools (Blueprint §5.3, §18.3, §20).
 //!
 //! A [`ReplayLog`] records the world's identity (name, seed text, system profile), the content it ran
-//! with, the inputs that were applied, and the per-day state hashes (combined and per table) the original
-//! run produced. [`replay`] rebuilds the world, feeds the inputs back and checks every hash. Logs are
+//! with, the inputs that were applied, and the state hashes (combined and per table) the original run
+//! recorded at each checkpoint of the game's calendar. [`replay`] rebuilds the world, feeds the inputs back and checks every hash. Logs are
 //! integer-only canonical JSON, so they are the same bytes on every platform.
 //!
-//! When two runs disagree, [`diff_logs`] says where (first differing day and tables) from the recorded
+//! When two runs disagree, [`diff_logs`] says where (first differing checkpoint and tables) from the recorded
 //! data alone, and [`bisect`] re-runs both in lockstep to find the first differing *tick*.
 
+use crate::calendar::Calendar;
 use crate::canon::{Canon, CanonError, ToCanon};
 use crate::game::{Game, GameContent};
 use crate::hash::StateHash;
 use crate::input::StampedInput;
-use crate::sim::{DayHash, Sim, SimSnapshot};
+use crate::sim::{Checkpoint, Sim, SimSnapshot};
 use crate::tick::ClockOverflow;
 use crate::world::{differing_rows, World};
 use std::sync::Arc;
@@ -25,9 +26,10 @@ pub struct ContentRefRecord {
     pub hash: String,
 }
 
+/// A [`Checkpoint`], as recorded.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DayHashRecord {
-    pub day: u64,
+pub struct CheckpointRecord {
+    pub period: u64,
     pub tick: u64,
     pub hash: String,
     /// Per-table hashes (hex), in table order.
@@ -53,7 +55,7 @@ pub struct ReplayLog<G: Game> {
     /// How many ticks the original run simulated.
     pub ticks: u64,
     pub inputs: Vec<StampedInput<G>>,
-    pub day_hashes: Vec<DayHashRecord>,
+    pub checkpoints: Vec<CheckpointRecord>,
     pub final_hash: String,
     pub final_tables: Vec<(String, String)>,
     /// Present only in trimmed logs (and bug bundles); the inputs before it are gone.
@@ -78,11 +80,11 @@ impl<G: Game> ReplayLog<G> {
             content: sim.content().map_or_else(Vec::new, |c| c.content_refs()),
             ticks: w.clock.tick(),
             inputs: sim.applied_inputs().to_vec(),
-            day_hashes: sim
-                .day_hashes()
+            checkpoints: sim
+                .checkpoints()
                 .iter()
-                .map(|d| DayHashRecord {
-                    day: d.day,
+                .map(|d| CheckpointRecord {
+                    period: d.period,
                     tick: d.tick,
                     hash: d.hash.to_hex(),
                     tables: table_records(&d.tables),
@@ -100,7 +102,7 @@ impl<G: Game> ReplayLog<G> {
     }
 
     /// Cuts the log at absolute tick `at`: everything before it is replaced by a snapshot, so the result
-    /// replays only the tail but ends at the same hashes. Day hashes at or before `at` are dropped.
+    /// replays only the tail but ends at the same hashes. Checkpoints at or before `at` are dropped.
     pub fn trim(
         &self,
         at: u64,
@@ -122,8 +124,8 @@ impl<G: Game> ReplayLog<G> {
         Ok(ReplayLog {
             ticks: self.ticks - rel,
             inputs: Vec::new(),
-            day_hashes: self
-                .day_hashes
+            checkpoints: self
+                .checkpoints
                 .iter()
                 .filter(|d| d.tick > at)
                 .cloned()
@@ -137,6 +139,16 @@ impl<G: Game> ReplayLog<G> {
             ..self.clone()
         })
     }
+}
+
+/// The game's word for the time between two checkpoints (`day`), which logs are written in.
+fn period_key<G: Game>() -> &'static str {
+    G::Calendar::CHECKPOINT.name()
+}
+
+/// The key of the list of checkpoints in a log (`day_hashes`).
+fn checkpoints_key<G: Game>() -> String {
+    format!("{}_hashes", period_key::<G>())
 }
 
 fn tables_canon(tables: &[(String, String)]) -> Canon {
@@ -182,13 +194,13 @@ impl<G: Game> ToCanon for ReplayLog<G> {
                 Canon::List(self.inputs.iter().map(ToCanon::to_canon).collect()),
             ),
             (
-                "day_hashes",
+                checkpoints_key::<G>().as_str(),
                 Canon::List(
-                    self.day_hashes
+                    self.checkpoints
                         .iter()
                         .map(|d| {
                             Canon::map([
-                                ("day", d.day.to_canon()),
+                                (period_key::<G>(), d.period.to_canon()),
                                 ("tick", d.tick.to_canon()),
                                 ("hash", d.hash.to_canon()),
                                 ("tables", tables_canon(&d.tables)),
@@ -275,14 +287,15 @@ impl<G: Game> ReplayLog<G> {
             .iter()
             .map(StampedInput::from_canon)
             .collect::<Result<Vec<_>, _>>()?;
-        let day_hashes = c
-            .field("day_hashes")?
+        let (period, key) = (period_key::<G>(), checkpoints_key::<G>());
+        let checkpoints = c
+            .field(&key)?
             .as_list()
-            .ok_or_else(|| CanonError::new("day_hashes must be a list"))?
+            .ok_or_else(|| CanonError(format!("{key} must be a list")))?
             .iter()
             .map(|d| {
-                Ok(DayHashRecord {
-                    day: num(d.field("day")?, "day")?,
+                Ok(CheckpointRecord {
+                    period: num(d.field(period)?, period)?,
                     tick: num(d.field("tick")?, "tick")?,
                     hash: text(d.field("hash")?, "hash")?,
                     tables: read_tables(d.field("tables")?, "tables")?,
@@ -296,7 +309,7 @@ impl<G: Game> ReplayLog<G> {
             content,
             ticks: num(c.field("ticks")?, "ticks")?,
             inputs,
-            day_hashes,
+            checkpoints,
             final_hash: text(c.field("final_hash")?, "final_hash")?,
             final_tables: read_tables(c.field("final_tables")?, "final_tables")?,
             start: match c.get("start") {
@@ -321,8 +334,8 @@ impl<G: Game> ReplayLog<G> {
 /// A hash that did not match the log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mismatch {
-    /// `None` for the final hash.
-    pub day: Option<u64>,
+    /// The number of the period whose checkpoint it was; `None` for the final hash.
+    pub period: Option<u64>,
     pub expected: String,
     pub actual: String,
     /// The tables whose hashes differ (when per-table hashes were recorded).
@@ -331,7 +344,7 @@ pub struct Mismatch {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayOutcome {
-    pub day_hashes: Vec<DayHash>,
+    pub checkpoints: Vec<Checkpoint>,
     pub final_hash: StateHash,
     pub mismatches: Vec<Mismatch>,
 }
@@ -468,45 +481,45 @@ pub fn replay<G: Game>(
 
     let final_hash = sim.world().state_hash();
     let mut mismatches = Vec::new();
-    let produced = sim.day_hashes();
-    for (i, expected) in log.day_hashes.iter().enumerate() {
+    let produced = sim.checkpoints();
+    for (i, expected) in log.checkpoints.iter().enumerate() {
         match produced.get(i) {
             Some(d)
-                if d.day == expected.day
+                if d.period == expected.period
                     && d.tick == expected.tick
                     && d.hash.to_hex() == expected.hash => {}
             Some(d) => mismatches.push(Mismatch {
-                day: Some(expected.day),
+                period: Some(expected.period),
                 expected: expected.hash.clone(),
                 actual: d.hash.to_hex(),
                 tables: differing_tables(&expected.tables, &d.tables),
             }),
             None => mismatches.push(Mismatch {
-                day: Some(expected.day),
+                period: Some(expected.period),
                 expected: expected.hash.clone(),
                 actual: "<missing>".into(),
                 tables: Vec::new(),
             }),
         }
     }
-    if produced.len() > log.day_hashes.len() {
+    if produced.len() > log.checkpoints.len() {
         mismatches.push(Mismatch {
-            day: produced.get(log.day_hashes.len()).map(|d| d.day),
-            expected: "<no more day hashes>".into(),
-            actual: "<extra day hash>".into(),
+            period: produced.get(log.checkpoints.len()).map(|d| d.period),
+            expected: format!("<no more {} hashes>", period_key::<G>()),
+            actual: format!("<extra {} hash>", period_key::<G>()),
             tables: Vec::new(),
         });
     }
     if final_hash.to_hex() != log.final_hash {
         mismatches.push(Mismatch {
-            day: None,
+            period: None,
             expected: log.final_hash.clone(),
             actual: final_hash.to_hex(),
             tables: differing_tables(&log.final_tables, &sim.world().table_hashes()),
         });
     }
     Ok(ReplayOutcome {
-        day_hashes: produced.to_vec(),
+        checkpoints: produced.to_vec(),
         final_hash,
         mismatches,
     })
@@ -518,15 +531,15 @@ pub struct LogDiff {
     pub header_differences: Vec<String>,
     /// Index of the first input that differs (or where one list ends early).
     pub first_input_difference: Option<usize>,
-    /// The first recorded day whose hash differs, with the tables that differ.
-    pub first_day_mismatch: Option<DayMismatch>,
+    /// The first checkpoint whose hash differs, with the tables that differ.
+    pub first_checkpoint_mismatch: Option<CheckpointMismatch>,
     /// Tables whose final hashes differ.
     pub final_tables: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DayMismatch {
-    pub day: u64,
+pub struct CheckpointMismatch {
+    pub period: u64,
     pub tick: u64,
     pub tables: Vec<String>,
 }
@@ -535,7 +548,7 @@ impl LogDiff {
     pub fn identical(&self) -> bool {
         self.header_differences.is_empty()
             && self.first_input_difference.is_none()
-            && self.first_day_mismatch.is_none()
+            && self.first_checkpoint_mismatch.is_none()
             && self.final_tables.is_empty()
     }
 }
@@ -579,20 +592,20 @@ pub fn diff_logs<G: Game>(a: &ReplayLog<G>, b: &ReplayLog<G>) -> LogDiff {
     }
     let first_input_difference =
         (0..a.inputs.len().max(b.inputs.len())).find(|&i| a.inputs.get(i) != b.inputs.get(i));
-    let first_day_mismatch = a
-        .day_hashes
+    let first_checkpoint_mismatch = a
+        .checkpoints
         .iter()
-        .zip(&b.day_hashes)
+        .zip(&b.checkpoints)
         .find(|(x, y)| x.hash != y.hash)
-        .map(|(x, y)| DayMismatch {
-            day: x.day,
+        .map(|(x, y)| CheckpointMismatch {
+            period: x.period,
             tick: x.tick,
             tables: tables_that_differ(&x.tables, &y.tables),
         });
     LogDiff {
         header_differences: header,
         first_input_difference,
-        first_day_mismatch,
+        first_checkpoint_mismatch,
         final_tables: tables_that_differ(&a.final_tables, &b.final_tables),
     }
 }
@@ -611,23 +624,23 @@ pub struct BisectResult<G: Game> {
     pub applied_b: Vec<StampedInput<G>>,
 }
 
-/// The tick of the last recorded day before the first one that differs. The start of the logs when their first
-/// day differs already, when no recorded day differs, or when they do not start together.
+/// The tick of the last checkpoint before the first one that differs. The start of the logs when their first
+/// checkpoint differs already, when none differs, or when they do not start together.
 fn last_agreed_tick<G: Game>(a: &ReplayLog<G>, b: &ReplayLog<G>) -> u64 {
     let start = a.start_tick();
     let differs = a
-        .day_hashes
+        .checkpoints
         .iter()
-        .zip(&b.day_hashes)
+        .zip(&b.checkpoints)
         .position(|(x, y)| x.hash != y.hash);
     differs
         .filter(|_| start == b.start_tick())
-        .and_then(|i| a.day_hashes.get(i.checked_sub(1)?))
+        .and_then(|i| a.checkpoints.get(i.checked_sub(1)?))
         .map_or(start, |d| d.tick)
 }
 
 /// Runs both logs tick by tick and reports the first tick at which their per-table hashes differ.
-/// To avoid hashing every tick, both runs fast-forward to the last day where the recorded hashes still
+/// To avoid hashing every tick, both runs fast-forward to the last checkpoint where the recorded hashes still
 /// agreed before comparing.
 pub fn bisect<G: Game>(
     a: &ReplayLog<G>,

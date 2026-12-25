@@ -1158,7 +1158,7 @@ mod tests {
                 let _ = p.add_extension(
                     SystemSlot::Maintenance,
                     Placement::After,
-                    Cadence::Tick,
+                    Cadence::TICK,
                     Box::new(Leaky),
                 );
                 Sim::restore(snapshot, p)

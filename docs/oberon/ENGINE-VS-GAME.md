@@ -93,7 +93,7 @@ About **44,000 lines** (parked crates plus content, canon and host) are already 
 | S2 | Pipeline slots | `Pipeline<G>` in the kernel, `SystemSlot` in `pg-core` | `Slot`/`SlotSet`/`OrderKey` and the runner in the kernel; the game declares its slots and builds their systems | **X2 and X5 done** |
 | S3 | World state | `World<G>` in the kernel, `PlaygroundState` in `pg-core` | Kernel world plus the game's state module (tables, canon, hash, schema); per-table and per-row hashes derived from one list of tables | **X4 done** |
 | S4 | Commands | `KernelCommand` in the kernel, `Command` (`GenerateTown` etc.) in `pg-core` | Kernel commands plus the game's own type, which applies itself (`GameInput`); input-log format preserved | **X5 done** |
-| S5 | Calendar | `TICKS_PER_GAME_MINUTE`, `TimeFlags{minute,slot,new_day}`, `Cadence` | Kernel tick + `Calendar` trait producing boundary flags; cadence counters; Playground supplies the minute/slot/day calendar | X6 (the kernel already takes the flags and cadence from the game) |
+| S5 | Calendar | `Calendar`, `Boundary` and `Cadence` in the kernel, `TimeFlags` (minute, slot, day) in `pg_core::time` | Kernel tick; the game's calendar names its boundaries; a cadence is every N ticks or a named boundary | **X6 done** |
 | S6 | Fractional numbers | integers only | Fixed-point `fx` (from `ce-fx`, 797 lines) in the kernel | X5 |
 | S7 | Space | tile map | `SpatialQuery` / `Navigation` / `Occupancy` traits; tile and continuous implementations as modules | X5 |
 | S8 | Content game tables | `gamedata.rs` in `pg-core`, behind `ob_content::GameTables` | schema machinery and validator in the engine; tables supplied by the game as a type parameter | **X3 done** |
@@ -123,13 +123,13 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 | `reason` | 409 | KERNEL | `ob-kernel::reason` | **X5 done** | the game supplies the sentence table (`Sentences`) |
 | `events` | 684 | KERNEL | `ob-kernel::event` (the event) + `ob-content::events` (the catalog) + `pg_core::events` (Playground's kinds) | **X5 done** | the catalog needs content schemas, so it is not in the kernel (ED-021) |
 | `id` | 360 | SEAM S1 | `ob-kernel::id` | moved in X1, opened in **X2 done** (`KindId`, `KindSet`) | |
-| `pipeline` | 682 | SEAM S2 | `ob-kernel::slot` (order rule, slot registry) and `ob-kernel::pipeline` (runner, `System`) + `pg_core::pipeline` (slots) | **X2 done** (slots); **X5 done** (runner) | systems keep `Cadence` |
+| `pipeline` | 682 | SEAM S2 | `ob-kernel::slot` (order rule, slot registry) and `ob-kernel::pipeline` (runner, `System`) + `pg_core::pipeline` (slots) | **X2 done** (slots); **X5 done** (runner) | cadences are `ob-kernel::calendar` (X6) |
 | `input` | 346 | SEAM S4 | `ob-kernel::input` + `pg_core::input` (settings) | **X5 done** | |
 | `commands` | 717 | SEAM S4 | `ob-kernel::input::KernelCommand` + `pg_core::commands` | **X5 done** | |
 | `world` | 878 | SEAM S3 | `ob-kernel::world` + `pg_core::world` | **X4 done** | |
 | `replay` | 1,118 | SEAM S9 | `ob-kernel::replay`, `ob-kernel::shadow` | **X5 done** | |
 | `sim` | 512 | SEAM | `ob-kernel::sim` | **X5 done** | |
-| `time` | 262 | SEAM S5 | `ob-kernel::tick` + `playground::calendar` | clock **X4 done**; calendar X6 | |
+| `time` | 262 | SEAM S5 | `ob-kernel::tick` (clock) and `ob-kernel::calendar` + `pg_core::time` (Playground's calendar) | **X4 done** (clock); **X6 done** (calendar) | |
 | `dev` | 242 | FIXTURE | stays with each owner; the kernel tests itself on a toy game of its own | **X5 done** | DF-007 |
 
 ### 4.2 Modules (generic version promoted on evidence)
@@ -189,7 +189,7 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 | Item | CE size | Destination | Condition |
 |---|---:|---|---|
 | `ce-fx` fixed point and geometry | 797 | `ob-kernel::fx` | step X5; also gives Playground a way to model fractions |
-| Simulation LOD: tiers, cadence counters, budgets, neutrality golden (`docs/SIMULATION-LOD.md`) | design + `profile.rs` 219 | `ob-kernel` / `ob-runtime` | step X4/X7; Playground benefits at 200+ pawns |
+| Simulation LOD: tiers, cadence counters, budgets, neutrality golden (`docs/SIMULATION-LOD.md`) | design + `profile.rs` 219 | `ob-kernel` / `ob-runtime` | unscheduled (DF-094); Playground benefits at 200+ pawns |
 | `SystemProbe` profiler (derived-only) | in `profile.rs` | `ob-runtime` | X7 |
 | Belief isolation, comms, `timeline`, bisect-friendly records | `belief` 385, `comms` 252, `timeline` 421 | `ob-mind` / `ob-journal` | when Playground adopts them |
 | `spatial` + `nav` + `motion` | 775 + 458 + 509 | `ob-space-continuous` | after the trait split; stays optional |

@@ -3,7 +3,7 @@ use crate::canon::json;
 use crate::input::SimInput;
 use crate::pipeline::Pipeline;
 use crate::shadow::{verify_span, Keyframe, ShadowOutcome};
-use crate::toy::{Ponds, Rain, Stock, DAY};
+use crate::toy::{Ponds, Rain, Stock, TIDE};
 
 type Log = ReplayLog<Ponds>;
 
@@ -19,7 +19,7 @@ fn run(late: i64) -> Sim<Ponds> {
     s.submit(0, SimInput::SettingChange(Rain(1))).unwrap();
     s.submit(2, stock(100)).unwrap();
     s.submit(34, stock(late)).unwrap();
-    s.run_ticks(5 * DAY).unwrap();
+    s.run_ticks(5 * TIDE).unwrap();
     s
 }
 
@@ -32,6 +32,10 @@ fn a_log_names_its_game_and_reads_back() {
     let log = log(7);
     let text = log.to_canon().to_canonical_string();
     assert!(text.contains(r#""format":"ponds-replay""#) && text.contains(r#""version":2"#));
+    assert!(
+        text.contains(r#""high_tide_hashes":[{"hash":"#) && text.contains(r#""high_tide":5,"#),
+        "checkpoints are written in the game's own word: {text}"
+    );
     assert!(!text.contains("start"), "only trimmed logs have a start");
     let back = Log::from_canon(&json::parse(&text).unwrap()).unwrap();
     assert_eq!(back, log);
@@ -78,9 +82,9 @@ fn a_difference_is_found_in_the_log_and_then_to_the_tick() {
     let (a, b) = (log(7), log(8));
     let d = diff_logs(&a, &b);
     assert_eq!(d.first_input_difference, Some(2));
-    let day = d.first_day_mismatch.unwrap();
-    assert_eq!((day.day, day.tables), (4, vec!["fish".to_owned()]));
-    // The search starts at the last day both agree on, also in logs that do not start at tick 0.
+    let first = d.first_checkpoint_mismatch.unwrap();
+    assert_eq!((first.period, first.tables), (4, vec!["fish".to_owned()]));
+    // The search starts at the last checkpoint both agree on, also in logs that do not start at tick 0.
     assert_eq!(last_agreed_tick(&a, &b), 30);
     let trimmed = |l: &Log| l.trim(15, None).unwrap();
     for (a, b) in [(a.clone(), b.clone()), (trimmed(&a), trimmed(&b))] {
@@ -89,9 +93,9 @@ fn a_difference_is_found_in_the_log_and_then_to_the_tick() {
         assert_eq!(r.rows, [("fish".to_owned(), vec!["fish_2".to_owned()])]);
         assert_eq!((r.applied_a.len(), r.applied_b.len()), (1, 1));
     }
-    // Logs that differ from their first day on are searched from the start.
+    // Logs that differ from their first checkpoint on are searched from the start.
     let mut early = a.clone();
-    early.day_hashes[0].hash.clear();
+    early.checkpoints[0].hash.clear();
     assert_eq!(last_agreed_tick(&a, &early), 0);
     assert_eq!(last_agreed_tick(&a, &a), 0);
 }

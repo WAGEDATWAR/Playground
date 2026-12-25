@@ -396,7 +396,7 @@ fn bomb_factory() -> SimFactory {
             let _ = p.add_extension(
                 SystemSlot::Maintenance,
                 Placement::After,
-                Cadence::Tick,
+                Cadence::TICK,
                 Box::new(Bomb),
             );
             p
@@ -532,7 +532,7 @@ fn shadow_verification_catches_a_hidden_dependency_pauses_and_writes_a_bundle() 
             let _ = p.add_extension(
                 SystemSlot::Maintenance,
                 Placement::After,
-                Cadence::Tick,
+                Cadence::TICK,
                 Box::new(Leaky),
             );
             p

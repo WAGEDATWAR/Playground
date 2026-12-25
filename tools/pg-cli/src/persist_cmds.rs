@@ -502,14 +502,14 @@ fn bundle_run(args: &[String]) -> Result<ExitCode, String> {
         bundle.log.world_name,
         bundle.log.start_tick(),
         bundle.log.ticks,
-        bundle.log.day_hashes.len()
+        bundle.log.checkpoints.len()
     );
     let content = content_for_log(&bundle.log, &p)?;
     let outcome = replay(&bundle.log, content).map_err(|e| e.to_string())?;
     for m in &outcome.mismatches {
         println!(
             "  MISMATCH {:?}: expected {} actual {} (tables: {})",
-            m.day,
+            m.period,
             m.expected,
             m.actual,
             m.tables.join(", ")

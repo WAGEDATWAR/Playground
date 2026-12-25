@@ -1,7 +1,6 @@
 //! The simulation clock (Blueprint §6.1): the kernel counts ticks and knows nothing else about time.
 //!
-//! What a tick means (minutes, days, turns) belongs to the game. Playground reads its minutes, slots and days
-//! off this clock in `pg_core::time`; boundary flags become a `Calendar` trait in Oberon step X6.
+//! What ticks add up to belongs to the game, which reads it off this clock in its [`crate::calendar::Calendar`].
 
 use crate::canon::{Canon, ToCanon};
 use std::fmt;

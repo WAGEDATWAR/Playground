@@ -8,7 +8,7 @@ use pg_core::content::ContentSet;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::{Command, SettingChange, SimInput};
 use pg_core::map::Tile;
-use pg_core::pipeline::{Cadence, Pipeline};
+use pg_core::pipeline::Pipeline;
 use pg_core::replay::{bisect, build_sim, diff_logs, replay, ReplayLog};
 use pg_core::sim::{Sim, TownSim};
 use pg_core::time::{flags_for, DayClock, SlotMinutes, TICKS_PER_DAY};
@@ -79,15 +79,6 @@ fn parse_put(text: &str) -> Result<(EntityId, EntityId, String), String> {
             (*container).to_owned(),
         )),
         _ => Err(format!("--put expects child:owner:container, got '{text}'")),
-    }
-}
-
-fn cadence_name(c: Cadence) -> &'static str {
-    match c {
-        Cadence::Tick => "tick",
-        Cadence::Minute => "minute",
-        Cadence::Slot => "slot",
-        Cadence::Day => "day",
     }
 }
 
@@ -414,9 +405,9 @@ pub fn sim_cmd(args: &[String]) -> Result<ExitCode, String> {
                 e.detail.to_canonical_string()
             );
         }
-        if let Some(h) = report.day_hash {
+        if let Some(h) = report.checkpoint {
             let tables = sim
-                .day_hashes()
+                .checkpoints()
                 .last()
                 .map(|d| {
                     d.tables
@@ -590,18 +581,21 @@ pub fn replay_cmd(args: &[String]) -> Result<ExitCode, String> {
         log.seed_text,
         log.ticks,
         log.inputs.len(),
-        log.day_hashes.len(),
+        log.checkpoints.len(),
         log.content.len()
     );
     let content = content_for(&log, &p)?;
     let outcome = replay(&log, content.clone()).map_err(|e| e.to_string())?;
-    for d in &outcome.day_hashes {
-        let bad = outcome.mismatches.iter().find(|m| m.day == Some(d.day));
+    for d in &outcome.checkpoints {
+        let bad = outcome
+            .mismatches
+            .iter()
+            .find(|m| m.period == Some(d.period));
         match bad {
-            None => println!("  day {:>3}  {}  ok", d.day, short(&d.hash)),
+            None => println!("  day {:>3}  {}  ok", d.period, short(&d.hash)),
             Some(m) => println!(
                 "  day {:>3}  {}  MISMATCH (tables: {})",
-                d.day,
+                d.period,
                 short(&d.hash),
                 m.tables.join(", ")
             ),
@@ -610,7 +604,7 @@ pub fn replay_cmd(args: &[String]) -> Result<ExitCode, String> {
     for m in &outcome.mismatches {
         println!(
             "  MISMATCH {:?}: expected {}  actual {}",
-            m.day, m.expected, m.actual
+            m.period, m.expected, m.actual
         );
     }
     let mut ok = outcome.ok();
@@ -693,10 +687,10 @@ fn diff_cmd(p: &Parsed) -> Result<ExitCode, String> {
             ))
         );
     }
-    match &d.first_day_mismatch {
+    match &d.first_checkpoint_mismatch {
         Some(m) => println!(
             "first differing day hash: day {} (tick {}) in table(s): {}",
-            m.day,
+            m.period,
             m.tick,
             m.tables.join(", ")
         ),
@@ -789,13 +783,7 @@ pub fn time_cmd(args: &[String]) -> Result<ExitCode, String> {
 pub fn pipeline_cmd() -> ExitCode {
     println!("{:>2}  {:<24} {:<8} cadence", "#", "system", "kind");
     for (i, (id, kind, cadence)) in dev_pipeline().describe().iter().enumerate() {
-        println!(
-            "{:>2}  {:<24} {:<8} {}",
-            i + 1,
-            id,
-            kind,
-            cadence_name(*cadence)
-        );
+        println!("{:>2}  {:<24} {:<8} {}", i + 1, id, kind, cadence);
     }
     ExitCode::SUCCESS
 }

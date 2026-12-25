@@ -1,4 +1,4 @@
-//! Simulation time (Blueprint §6.1).
+//! Playground's calendar (Blueprint §6.1): what the kernel's ticks add up to in a town.
 //!
 //! The kernel's clock knows only ticks. A game minute is [`TICKS_PER_GAME_MINUTE`] ticks and a game day is
 //! [`TICKS_PER_DAY`] ticks. The runtime decides how fast ticks arrive in real time; nothing here
@@ -8,6 +8,8 @@
 //! advances the clock to `T + 1`, then computes [`TimeFlags`] *for the tick just entered*. So the first
 //! minute boundary is seen when the clock reaches tick 10, and the first day boundary at tick 14,400.
 
+use crate::world::{Playground, WorldState};
+use ob_kernel::calendar::{Boundary, Calendar};
 pub use ob_kernel::tick::{Clock, ClockOverflow};
 use std::fmt;
 
@@ -15,6 +17,13 @@ pub const TICKS_PER_GAME_MINUTE: u64 = 10;
 pub const MINUTES_PER_DAY: u64 = 1_440;
 pub const TICKS_PER_DAY: u64 = TICKS_PER_GAME_MINUTE * MINUTES_PER_DAY;
 pub const DEFAULT_SLOT_MINUTES: u32 = 30;
+
+/// A game minute began.
+pub const MINUTE: Boundary = Boundary::new("minute");
+/// A schedule slot began. How long one is, is a world setting ([`SlotMinutes`]).
+pub const SLOT: Boundary = Boundary::new("slot");
+/// A day began, at midnight.
+pub const DAY: Boundary = Boundary::new("day");
 
 /// A rejected slot length.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -71,7 +80,7 @@ impl Default for SlotMinutes {
     }
 }
 
-/// Playground's calendar, read off the kernel's tick counter.
+/// The date and time of day, read off the kernel's tick counter.
 pub trait DayClock {
     /// Zero-based day index.
     fn day(self) -> u64;
@@ -93,7 +102,8 @@ impl DayClock for Clock {
     }
 }
 
-/// Which boundaries the clock just crossed. `new_day` implies `slot` implies `minute`.
+/// Playground's calendar for one tick: the date, and which boundaries the tick crossed. `new_day` implies `slot`
+/// implies `minute`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct TimeFlags {
     /// The tick just entered.
@@ -104,6 +114,30 @@ pub struct TimeFlags {
     pub minute: bool,
     pub slot: bool,
     pub new_day: bool,
+}
+
+impl Calendar<Playground> for TimeFlags {
+    /// The names are what packs write as a system's `cadence` (`pg_api::CADENCES`).
+    const BOUNDARIES: &'static [Boundary] = &[MINUTE, SLOT, DAY];
+    /// Replay logs hold one state hash a day.
+    const CHECKPOINT: Boundary = DAY;
+
+    fn read(world: &WorldState) -> TimeFlags {
+        flags_for(world.clock.tick(), world.game.settings.slot_minutes)
+    }
+
+    fn crossed(&self, boundary: Boundary) -> bool {
+        match boundary {
+            MINUTE => self.minute,
+            SLOT => self.slot,
+            DAY => self.new_day,
+            _ => false,
+        }
+    }
+
+    fn period(&self) -> u64 {
+        self.day
+    }
 }
 
 /// Flags for having just entered `tick`.
@@ -156,6 +190,35 @@ mod tests {
         assert!(f(14_400).slot && f(14_400).minute);
         assert_eq!(f(14_400).day, 1);
         assert_eq!(f(14_399).day, 0);
+    }
+
+    #[test]
+    fn systems_can_wait_for_each_boundary() {
+        use ob_kernel::calendar::Cadence;
+        let due = |boundary, tick| {
+            Cadence::At(boundary).due::<Playground>(tick, &flags_for(tick, SlotMinutes::DEFAULT))
+        };
+        for (tick, expected) in [
+            (9, [false, false, false]),
+            (10, [true, false, false]),
+            (300, [true, true, false]),
+            (14_400, [true, true, true]),
+        ] {
+            assert_eq!([MINUTE, SLOT, DAY].map(|b| due(b, tick)), expected);
+        }
+    }
+
+    /// Packs write the names, so the API table and the calendar must agree.
+    #[test]
+    fn packs_can_name_every_cadence() {
+        use ob_kernel::calendar::Cadence;
+        let mut ours = vec!["tick"];
+        ours.extend(TimeFlags::BOUNDARIES.iter().map(|b| b.name()));
+        assert_eq!(ours, pg_api::CADENCES);
+        for name in pg_api::CADENCES {
+            let cadence = Cadence::named::<Playground>(name).unwrap();
+            assert_eq!(cadence.to_string(), *name);
+        }
     }
 
     #[test]

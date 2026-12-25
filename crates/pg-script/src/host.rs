@@ -18,8 +18,8 @@
 //! tests check that.
 
 use crate::vm::{
-    ActionEffectSpec, ActionSpec, Cadence as VmCadence, CallResult, ComponentSpec, ConditionSpec,
-    Fuel, HandlerId, ScriptCommand, ScriptVm, SourceChunk, Val, VmConfig, VmError,
+    ActionEffectSpec, ActionSpec, CallResult, ComponentSpec, ConditionSpec, Fuel, HandlerId,
+    ScriptCommand, ScriptVm, SourceChunk, Val, VmConfig, VmError,
 };
 use crate::LuauVm;
 use ob_content::schema::{Field, FieldSchema, ParamSchema};
@@ -1198,7 +1198,7 @@ pub fn install(
         let registry = ActionRegistry::with_extra(actions).map_err(|e| e.to_string())?;
         pipeline.replace_actions(Arc::new(registry));
     }
-    let layout: Vec<(usize, usize, String, VmCadence, Option<String>)> = {
+    let layout: Vec<(usize, usize, String, Cadence, Option<String>)> = {
         let h = lock(host);
         h.packs
             .iter()
@@ -1221,12 +1221,6 @@ pub fn install(
             .as_deref()
             .map_or(Some(SystemSlot::Maintenance), slot_of)
             .ok_or_else(|| format!("system {id}: unknown anchor"))?;
-        let cadence = match cadence {
-            VmCadence::Tick => Cadence::Tick,
-            VmCadence::Minute => Cadence::Minute,
-            VmCadence::Slot => Cadence::Slot,
-            VmCadence::Day => Cadence::Day,
-        };
         pipeline
             .add_extension(
                 slot,
@@ -1245,7 +1239,7 @@ pub fn install(
         .add_extension(
             SystemSlot::Maintenance,
             Placement::After,
-            Cadence::Tick,
+            Cadence::TICK,
             Box::new(Maintenance {
                 host: Arc::clone(host),
             }),

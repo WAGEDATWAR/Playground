@@ -6,7 +6,8 @@
 //! Pure, headless and deterministic: no I/O, no wall clock, no scripting VM, no floating point in
 //! authoritative state.
 //!
-//! Still to come: the calendar (step X6). See `docs/oberon/ROADMAP.md`; `ob-sample` is a small complete game.
+//! The kernel counts ticks; what they mean in time is the game's [`calendar`]. `ob-sample` is a small complete
+//! game.
 #![forbid(unsafe_code)]
 #![deny(clippy::float_arithmetic, clippy::float_cmp)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
@@ -16,6 +17,7 @@
 )]
 
 pub use ob_canon as canon;
+pub mod calendar;
 pub mod event;
 pub mod ext;
 pub mod game;

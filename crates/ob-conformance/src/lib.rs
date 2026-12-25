@@ -23,9 +23,9 @@ pub struct Subject<G: Game> {
     /// The inputs of the run, each with the tick it applies on.
     pub inputs: Vec<(u64, SimInput<G>)>,
     /// One more input that changes the world on its tick. The suite looks for the difference it makes. Its tick
-    /// is after the first day of the run and before the end.
+    /// is after the first checkpoint of the run and before the end.
     pub extra: (u64, SimInput<G>),
-    /// How long the run is: at least two days.
+    /// How long the run is: at least two checkpoints of the game's calendar (Playground: two days).
     pub ticks: u64,
     /// The game's tables this run is known not to change. Every other table has to change, or the run would
     /// prove nothing about it.
@@ -174,9 +174,11 @@ fn same_world<G: Game>(s: &Subject<G>, a: &World<G>, b: &World<G>) -> Result<(),
 fn declaration<G: Game>(s: &Subject<G>) -> Result<(), String> {
     check_declaration::<G>().map_err(text)?;
     let whole = s.finished(false)?;
-    match whole.day_hashes() {
+    match whole.checkpoints() {
         [first, _, ..] if first.tick < s.extra.0 && s.extra.0 < s.ticks => Ok(()),
-        _ => Err("the run needs two days, and the extra input after the first of them".into()),
+        _ => {
+            Err("the run needs two checkpoints, and the extra input after the first of them".into())
+        }
     }
 }
 
@@ -212,8 +214,8 @@ fn same_seed<G: Game>(s: &Subject<G>) -> Result<(), String> {
             return Err(format!("the events of tick {tick} differ"));
         }
     }
-    if a.day_hashes() != b.day_hashes() {
-        return Err("the day hashes differ".into());
+    if a.checkpoints() != b.checkpoints() {
+        return Err("the checkpoints differ".into());
     }
     same_world(s, a.world(), b.world())
 }
@@ -301,7 +303,7 @@ fn bisects<G: Game>(s: &Subject<G>) -> Result<(), String> {
         return Err("comparing the logs does not tell them apart".into());
     }
     // The same search in the tail of both logs, which start after tick 0.
-    let at = a.day_hashes.first().map_or(0, |d| d.tick);
+    let at = a.checkpoints.first().map_or(0, |d| d.tick);
     let tail = |log: &ReplayLog<G>| log.trim(at, s.content.clone()).map_err(text);
     for (what, a, b) in [("whole", &a, &b), ("trimmed", &tail(&a)?, &tail(&b)?)] {
         let found = bisect(a, b, s.content.clone()).map_err(text)?;

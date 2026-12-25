@@ -1,8 +1,8 @@
 use super::*;
 use crate::canon::Canon;
 use crate::hooks::{HookHost, HookPoint};
-use crate::pipeline::{Placement, System, TickCtx};
-use crate::toy::{pond, Pace, PondWorld, Ponds, Rain, Stock, FEED, FISH};
+use crate::pipeline::{Cadence, Placement, System, TickCtx};
+use crate::toy::{pond, PondWorld, Ponds, Rain, Stock, FEED, FISH};
 use proptest::prelude::*;
 
 fn sim(grams: &[i64]) -> Sim<Ponds> {
@@ -39,16 +39,16 @@ fn inputs_apply_on_their_tick_before_the_systems_of_that_step() {
 }
 
 #[test]
-fn the_state_hash_is_recorded_when_the_game_says_a_day_began() {
+fn the_state_hash_is_recorded_at_the_checkpoints_of_the_calendar() {
     let mut s = sim(&[100]);
     s.submit(0, SimInput::SettingChange(Rain(1))).unwrap();
     for tick in 1..=25 {
         let r = s.step().unwrap();
         let expected = (tick % 10 == 0).then(|| s.world().state_hash());
-        assert_eq!(r.day_hash, expected, "tick {tick}");
+        assert_eq!(r.checkpoint, expected, "tick {tick}");
     }
-    let days: Vec<_> = s.day_hashes().iter().map(|d| (d.day, d.tick)).collect();
-    assert_eq!(days, [(1, 10), (2, 20)]);
+    let got: Vec<_> = s.checkpoints().iter().map(|c| (c.period, c.tick)).collect();
+    assert_eq!(got, [(1, 10), (2, 20)]);
 }
 
 struct Flood;
@@ -67,7 +67,7 @@ impl System<Ponds> for Flood {
 #[should_panic(expected = "invalid events: [\"flood at 1\"]")]
 fn a_bad_event_stops_a_debug_build() {
     let mut p = Pipeline::new();
-    p.add_extension(FEED, Placement::After, Pace::Tick, Box::new(Flood))
+    p.add_extension(FEED, Placement::After, Cadence::TICK, Box::new(Flood))
         .unwrap();
     let _ = Sim::new(pond(&[]), p).step();
 }
