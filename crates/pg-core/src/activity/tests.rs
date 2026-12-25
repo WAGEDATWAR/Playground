@@ -829,13 +829,18 @@ struct Regard(i64, std::sync::Arc<std::sync::Mutex<Asked>>);
 impl crate::hooks::PackHost<Playground> for Regard {}
 
 impl crate::hooks::HookHost<crate::world::Playground> for Regard {
-    fn ask(&mut self, _p: &'static pg_api::HookPoint, _w: &WorldState, _s: EntityId) -> Vec<i64> {
+    fn ask(
+        &mut self,
+        _p: &'static crate::hooks::HookPoint,
+        _w: &WorldState,
+        _s: EntityId,
+    ) -> Vec<i64> {
         Vec::new()
     }
 
     fn ask_about(
         &mut self,
-        point: &'static pg_api::HookPoint,
+        point: &'static crate::hooks::HookPoint,
         _w: &WorldState,
         subject: EntityId,
         other: EntityId,
@@ -954,7 +959,7 @@ impl crate::hooks::PackHost<Playground> for Answer {}
 impl crate::hooks::HookHost<crate::world::Playground> for Answer {
     fn ask(
         &mut self,
-        point: &'static pg_api::HookPoint,
+        point: &'static crate::hooks::HookPoint,
         _w: &WorldState,
         _s: EntityId,
     ) -> Vec<i64> {

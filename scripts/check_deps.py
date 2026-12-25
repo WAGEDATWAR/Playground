@@ -19,11 +19,13 @@ ALLOWED = {
     "ob-kernel": {"ob-canon"},
     "ob-conformance": {"ob-kernel"},
     "ob-sample": {"ob-kernel", "ob-conformance"},   # the proof of the boundary: only ob-* crates, ever
-    "ob-content": {"ob-canon", "ob-kernel", "ob-host", "pg-api"},
+    "ob-api": {"ob-kernel"},          # the hook point types a game declares its points with
+    "ob-content": {"ob-canon", "ob-kernel", "ob-host", "ob-api"},
+    "ob-script": {"ob-api", "ob-content", "ob-kernel", "ob-host", "ob-sample"},
     "pg-core": {"ob-canon", "ob-kernel", "ob-content", "ob-host", "pg-api",
                 "ob-conformance"},
-    "pg-api": {"ob-kernel"},          # the hook point types it declares its points with
-    "pg-script": {"pg-core", "pg-api", "ob-content"},
+    "pg-api": {"ob-api"},
+    "pg-script": {"pg-core", "pg-api", "ob-api", "ob-content", "ob-script"},
     "pg-persist": {"pg-core", "ob-content", "ob-host"},
     "ob-ai": {"ob-canon", "ob-kernel", "ob-content", "ob-host"},
     "pg-worldgen": {"pg-core", "ob-content"},
@@ -34,18 +36,16 @@ ALLOWED = {
     "pg-app": {"pg-runtime", "pg-render", "ob-host-os", "pg-ui-model", "ob-host", "pg-core",
               "ob-content", "ob-ai"},
     "pg-cli": {"pg-runtime", "ob-host-os", "pg-core", "ob-content", "pg-persist", "ob-host", "ob-ai",
-               "pg-script", "pg-api"},
+               "pg-script", "pg-api", "ob-api"},
 }
 
 # No Oberon crate may depend on a Playground crate (ED-016). These are the violations still to be undone;
 # the list only ever shrinks and is empty at Oberon X8. An entry that no longer happens must be removed.
-KNOWN_VIOLATIONS = {
-    ("ob-content", "pg-api"),       # hints and API_VERSION; pg-api splits into ob-api in X7
-}
+KNOWN_VIOLATIONS = set()
 
 # External crates that only specific workspace crates may use.
 RESTRICTED = {
-    "mlua": {"pg-script"},          # all Luau access goes through ScriptVm in pg-script
+    "mlua": {"ob-script"},          # all Luau access goes through ScriptVm in ob-script
     "wgpu": {"pg-render", "pg-app"},
     "winit": {"pg-render", "pg-app"},
     "egui": {"pg-app"},
@@ -106,7 +106,7 @@ def main() -> int:
     # (Blueprint §23.4; spike question 2).
     try:
         tree = subprocess.check_output(
-            ["cargo", "tree", "-p", "pg-script", "-e", "features", "-i", "mlua"], text=True)
+            ["cargo", "tree", "-p", "ob-script", "-e", "features", "-i", "mlua"], text=True)
         for bad in ("luau-jit", "luau-vector4"):
             if f'mlua feature "{bad}"' in tree:
                 errors.append(f"mlua feature '{bad}' must not be enabled (determinism)")

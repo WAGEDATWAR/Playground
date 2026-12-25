@@ -4,8 +4,12 @@
 //! is plain Rust data: integers, bounded strings, lists and string-keyed maps. The "integers only into the
 //! core" rule (§23.5) is enforced where Luau values are converted, in one place.
 
+use crate::binding::ScriptBinding;
+use ob_api::{Api, ApiFn};
 /// How often a pack's system runs: the kernel's cadence, on a boundary of the game's calendar.
-pub use pg_core::pipeline::Cadence;
+pub use ob_kernel::calendar::Cadence;
+use ob_kernel::calendar::Calendar;
+use ob_kernel::game::Game;
 use std::fmt;
 
 /// Limits on values crossing the boundary, so a script cannot hand the core an unbounded structure.
@@ -16,7 +20,7 @@ pub const MAX_STRING: usize = 4096;
 pub const MAX_INT: i64 = 1 << 53;
 
 /// A value that crosses the boundary.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Val {
     Nil,
     Bool(bool),
@@ -73,21 +77,62 @@ pub struct SourceChunk {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HandlerId(pub u32);
 
+/// Reads the table a pack passed to one of the game's own functions ([`ScriptBinding::check`]).
+pub type CheckFn = fn(&ApiFn, &Val) -> Result<String, String>;
+
+/// What a VM has to know about the game, as plain data, so that no VM is generic over one.
+#[derive(Clone, Debug)]
+pub struct VmRules {
+    pub api: &'static Api,
+    /// What packs call the kinds of entity they may name.
+    pub kinds: Vec<&'static str>,
+    /// Every cadence a system may ask for, by name.
+    pub cadences: Vec<(&'static str, Cadence)>,
+    /// The built-in systems a pack's system may run after, by name.
+    pub anchors: Vec<&'static str>,
+    pub check: CheckFn,
+}
+
+impl VmRules {
+    pub fn of<B: ScriptBinding>() -> VmRules {
+        let boundaries = <B::Game as Game>::Calendar::BOUNDARIES.iter();
+        let names = std::iter::once("tick").chain(boundaries.map(|b| b.name()));
+        VmRules {
+            api: B::api(),
+            kinds: B::kinds().iter().map(|(name, _)| *name).collect(),
+            cadences: names
+                .filter_map(|n| Some((n, Cadence::named::<B::Game>(n)?)))
+                .collect(),
+            anchors: B::Game::slots().iter().map(|s| s.name()).collect(),
+            check: B::check,
+        }
+    }
+
+    pub fn cadence(&self, name: &str) -> Option<Cadence> {
+        self.cadences
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, c)| *c)
+    }
+}
+
 /// Everything a VM needs to be created.
 #[derive(Clone, Debug)]
 pub struct VmConfig {
+    pub rules: VmRules,
     pub pack_id: String,
-    /// The capabilities the player approved; only the matching parts of `pg` exist.
+    /// The capabilities the player approved; only the matching parts of the API exist.
     pub capabilities: Vec<String>,
-    /// The world seed, for `pg.rand`.
+    /// The world seed, for `eng.rand`.
     pub seed: u64,
     /// The memory cap for the whole VM, in bytes.
     pub memory_bytes: usize,
 }
 
 impl VmConfig {
-    pub fn new(pack_id: &str, capabilities: &[&str], seed: u64) -> VmConfig {
+    pub fn new(rules: VmRules, pack_id: &str, capabilities: &[&str], seed: u64) -> VmConfig {
         VmConfig {
+            rules,
             pack_id: pack_id.to_owned(),
             capabilities: capabilities.iter().map(|c| (*c).to_owned()).collect(),
             seed,
@@ -123,7 +168,7 @@ pub struct ComponentSpec {
 pub struct SystemSpec {
     pub id: String,
     pub cadence: Cadence,
-    /// The built-in system to run after, by name (`NeedsSystem`); `None` means after the last built-in.
+    /// The built-in system to run after, by name; `None` means after the last built-in.
     pub after: Option<String>,
     pub kind: String,
     /// Component names (short, as written) an entity must have.
@@ -138,52 +183,18 @@ pub struct HookSpec {
     pub handler: HandlerId,
 }
 
-/// A need an action restores while it is performed (API 0.2, `pg.actions.register`).
+/// What a pack passed to one of the game's own functions, checked while the script ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RestoreSpec {
-    pub need: String,
-    pub per_hour: i64,
-    pub company: bool,
+pub struct GameSpec {
+    /// The function: `actions` and `register` for `pg.actions.register`.
+    pub module: &'static str,
+    pub name: &'static str,
+    /// What the game calls it in messages (`action 'stretch'`). Unique within a pack.
+    pub label: String,
+    pub value: Val,
 }
 
-/// A declarative precondition, checked by the engine when the task starts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ConditionSpec {
-    NeedAtMost { need: String, value: i64 },
-    NeedAtLeast { need: String, value: i64 },
-    Capacity { id: String, min: i64 },
-    Company { radius: i64 },
-}
-
-/// A declarative effect, applied by the engine when the task finishes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ActionEffectSpec {
-    AddNeed {
-        need: String,
-        delta: i64,
-    },
-    AddMemory {
-        memory_type: String,
-        impact: i64,
-        summary_key: String,
-    },
-}
-
-/// A pack action as registered (API 0.2). Its id is the short name; the registry stores `<pack>.<id>`. Every
-/// pack action has the shape occupations use: walk to the `at` tile (stopping within `within` tiles) and
-/// stay for the reservation.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ActionSpec {
-    pub id: String,
-    pub summary: String,
-    pub within: u32,
-    pub restores: Vec<RestoreSpec>,
-    pub preconditions: Vec<ConditionSpec>,
-    pub effects: Vec<ActionEffectSpec>,
-    pub interruptible: bool,
-}
-
-/// An event handler (`pg.events.on`, API 0.2).
+/// An event handler (`eng.events.on`, API 0.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventHandlerSpec {
     pub kind: String,
@@ -196,8 +207,9 @@ pub struct Registrations {
     pub components: Vec<ComponentSpec>,
     pub systems: Vec<SystemSpec>,
     pub hooks: Vec<HookSpec>,
-    pub actions: Vec<ActionSpec>,
     pub events: Vec<EventHandlerSpec>,
+    /// What was passed to the game's own functions, in call order.
+    pub game: Vec<GameSpec>,
 }
 
 /// A command a script asked for. The host validates every one before the core sees it.

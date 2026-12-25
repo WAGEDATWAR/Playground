@@ -6,4 +6,4 @@ license.workspace = true
 publish = false
 
 [dependencies]
-ob-kernel = { path = "../ob-kernel" }
+ob-api = { path = "../ob-api" }

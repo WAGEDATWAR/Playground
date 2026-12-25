@@ -12,6 +12,7 @@
 use crate::args::{parse, Spec};
 use crate::shared::short;
 use ob_content::{ComponentRegistry, DirPack, Limits};
+use pg_api::API;
 use pg_core::commands::Command;
 use pg_core::content::{load_pack, ContentSet, LoadedPack};
 use pg_core::id::{EntityId, Kind};
@@ -67,7 +68,7 @@ pub fn api_cmd(args: &[String]) -> Result<ExitCode, String> {
     match args.first().map(String::as_str) {
         Some("docs") => docs(&args[1..]),
         Some("version") => {
-            println!("{}.{}", pg_api::API_VERSION.0, pg_api::API_VERSION.1);
+            println!("{}.{}", ob_api::API_VERSION.0, ob_api::API_VERSION.1);
             Ok(ExitCode::SUCCESS)
         }
         Some(other) => Err(format!("unknown api command '{other}' (try docs, version)")),
@@ -78,9 +79,9 @@ pub fn api_cmd(args: &[String]) -> Result<ExitCode, String> {
 fn docs(args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SPEC)?;
     if p.has("luau") {
-        print!("{}", pg_api::render_luau_defs());
+        print!("{}", API.render_luau_defs());
     } else {
-        print!("{}", pg_api::render_docs());
+        print!("{}", API.render_docs());
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -165,7 +166,7 @@ fn pg_paths(line: &str) -> Vec<String> {
 /// Static checks over one script file. `capabilities` are the pack's declared ones.
 pub fn lint_source(file: &str, source: &str, capabilities: &[&str]) -> Vec<Finding> {
     let mut out = Vec::new();
-    let functions = pg_api::function_paths();
+    let functions = API.function_paths();
     let mut modules: Vec<String> = functions
         .iter()
         .filter_map(|p| p.rsplit_once('.').map(|(m, _)| m.to_owned()))
@@ -190,7 +191,7 @@ pub fn lint_source(file: &str, source: &str, capabilities: &[&str]) -> Vec<Findi
             if path == "pg" || path == "eng" {
                 continue;
             }
-            if let Some(f) = pg_api::find_path(&path) {
+            if let Some(f) = API.find_path(&path) {
                 if let Some(c) = f.capability {
                     if !capabilities.contains(&c) {
                         push(
@@ -202,7 +203,7 @@ pub fn lint_source(file: &str, source: &str, capabilities: &[&str]) -> Vec<Findi
             } else if !modules.contains(&path)
                 && !functions.iter().any(|f| f.starts_with(&format!("{path}.")))
             {
-                let hint = pg_api::unknown_path_hint(&path);
+                let hint = API.unknown_path_hint(&path);
                 push(
                     true,
                     format!("{path} is not part of the scripting API{hint}"),
@@ -461,7 +462,7 @@ fn test(args: &[String]) -> Result<ExitCode, String> {
     // registers actions is tested in a small generated town instead.
     let own_actions: Vec<String> =
         ScriptHost::new(&script_inputs(&set), 1, ScriptLimits::default())
-            .actions()
+            .registrations()
             .iter()
             .map(|a| a.id.to_string())
             .filter(|a| a.starts_with(&format!("{pack_id}.")))
@@ -542,7 +543,9 @@ fn test(args: &[String]) -> Result<ExitCode, String> {
 
 /// `pg pack bench`: what scripts cost (spike question 4). Run it with `--release`.
 fn bench(args: &[String]) -> Result<ExitCode, String> {
-    use pg_script::{Fuel, LuauVm, ScriptVm, SourceChunk, Val, VmConfig};
+    use pg_script::{
+        Fuel, LuauVm, PlaygroundScripts, ScriptVm, SourceChunk, Val, VmConfig, VmRules,
+    };
     use std::time::Instant;
     let p = parse(args, &SPEC)?;
     let pawns = p.parse::<u32>("pawns")?.unwrap_or(200);
@@ -619,8 +622,13 @@ fn bench(args: &[String]) -> Result<ExitCode, String> {
         (scripted.as_secs_f64() - base.as_secs_f64()) * 1000.0 / ticks
     );
     // The boundary itself: one handler called per entity, with an entity view as its argument.
-    let mut vm =
-        LuauVm::new(VmConfig::new("bench", &["data", "systems"], 1)).map_err(|e| e.to_string())?;
+    let mut vm = LuauVm::new(VmConfig::new(
+        VmRules::of::<PlaygroundScripts>(),
+        "bench",
+        &["data", "systems"],
+        1,
+    ))
+    .map_err(|e| e.to_string())?;
     vm.load(SourceChunk {
         name: "scripts/main.luau".into(),
         source: "pg.systems.register({ id = 's', cadence = 'minute', query = { kind = 'pawn' }, run = function(ctx, e) local c = e:get('c') ctx.cmd:set_field(e.id, 'c', 'v', c.v + 1) return c.v end })".into(),
