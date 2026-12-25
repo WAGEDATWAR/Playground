@@ -10,3 +10,10 @@ license = "MIT"
 lto = "thin"
 codegen-units = 1
 panic = "unwind"   # required for the tick-level safety net (Blueprint §17, §24)
+# An integer overflow in our own crates panics, and the tick guard catches it, instead of wrapping silently (Blueprint
+# §5.2, D-104). Set here so that every workspace crate has it, new ones included; scripts/check_deps.py checks it.
+overflow-checks = true
+
+# "*" means the crates we depend on, not ours. They keep their authors' release behaviour.
+[profile.release.package."*"]
+overflow-checks = false

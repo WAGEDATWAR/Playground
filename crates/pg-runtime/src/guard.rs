@@ -99,6 +99,13 @@ mod tests {
         assert_eq!(s.message, "static");
     }
 
+    /// In a release build too: `cargo test --release` fails here if the profile turns the checks off (D-104).
+    #[test]
+    fn an_integer_overflow_is_a_panic_the_guard_catches() {
+        let r = guarded(|| std::hint::black_box(i32::MAX) + std::hint::black_box(1)).unwrap_err();
+        assert_eq!(r.message, "attempt to add with overflow");
+    }
+
     #[test]
     fn guards_nest_and_recover_for_later_calls() {
         let outer = guarded(|| {

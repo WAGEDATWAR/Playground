@@ -7,7 +7,7 @@ This is everything you need to build the project, run the full test suite, and t
 1. **Git.** You already have it (Git for Windows).
 2. **Rust.** Install from <https://rustup.rs> (accept the defaults). The repository pins the exact compiler in `rust-toolchain.toml` (currently 1.99.0); the first `cargo` command inside the repo downloads that version automatically.
 3. **Visual Studio Build Tools** with the **"Desktop development with C++"** workload (needed by Rust on Windows for the linker). If `cargo build` later says `link.exe not found`, this is the missing piece.
-4. **Python 3** (any recent version, on your `PATH`). Used only by the small scripts in `scripts/`, such as `check_deps.py` and `check_deferrals.py`.
+4. **Python 3** (3.11 or newer, on your `PATH`). Used only by the small scripts in `scripts/`, such as `check_deps.py` and `check_deferrals.py`.
 5. *Optional:* `cargo install cargo-deny --locked` if you want to run the license and advisory check locally (CI always runs it, but only warns about yanked crates; the local check fails on them).
 
 Open a **new** terminal after installing so the new `PATH` is picked up. Check it worked:
@@ -38,7 +38,7 @@ Go back to the latest work with `git checkout main`.
 cargo test --workspace
 ```
 
-The first run compiles everything (a few minutes); later runs are fast. You should see `test result: ok.` lines and no `FAILED`. At Oberon X3 that is 996 tests. `cargo run -p pg-cli -- check` runs every developer check in one go. To run only one crate or a few tests:
+The first run compiles everything (a few minutes); later runs are fast. You should see `test result: ok.` lines and no `FAILED`. As of 2026-12-25 that is 997 tests. `cargo run -p pg-cli -- check` runs every developer check in one go. To run only one crate or a few tests:
 
 ```bash
 cargo test -p pg-core                  # just the simulation core
@@ -51,7 +51,7 @@ The same checks CI runs:
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-python scripts/check_deps.py           # enforces which crate may depend on which
+python scripts/check_deps.py           # which crate may depend on which; release overflow checks stay on
 python scripts/check_deferrals.py      # docs/DEFERRALS.md and the DEFERRED markers in the code agree
 cargo deny check                       # optional (needs cargo-deny)
 ```

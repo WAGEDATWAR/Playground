@@ -4,6 +4,10 @@ Running list of changes to the project and its documentation, newest first. Star
 
 ## Unreleased
 
+### 2026-12-25
+- Release builds now stop on an integer overflow in our own code instead of silently wrapping to a wrong number (D-104, Blueprint v3.28, DF-086 closed). During a tick the crash guard catches it, as it does any other bug. `scripts/check_deps.py` fails if the setting is turned off; it now needs Python 3.11 or newer. No hash, save or format changed, and no measurable cost.
+- Docs: DF-093 added (separate debug symbols, the other half of DF-086).
+
 ### 2026-12-23
 - Oberon X3 (D-103, Blueprint v3.27): the host, content and AI crates are now Oberon crates (`ob-host`, `ob-host-os`, `ob-content`, `ob-ai`). Playground's game tables (needs, moods, occupations, conversation and the rest) moved from the content crate to `pg-core`, behind a new `GameTables` trait in `ob-content`. `scripts/check_deps.py` now refuses an engine crate that depends on a game crate, with one listed exception until X7. No behaviour, save, format or hash changed.
 - Docs: DF-092 added (Playground names left in the new engine crates, for X7); DF-086 moved to its own pull request before X4.
