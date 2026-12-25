@@ -105,13 +105,13 @@ fn settings() -> Vec<SettingItem> {
 fn boot(worlds: Vec<WorldEntry>, crash: Option<&str>) -> AppModel {
     let mut m = AppModel::new();
     assert!(matches!(m.screen(), Screen::Boot));
-    m.update(UiEvent::Booted(Box::new(BootInfo {
+    m.update(UiEvent::Game(TownEvent::Booted(Box::new(BootInfo {
         worlds,
         settings: settings(),
         ai: providers(),
         crash_bundle: crash.map(str::to_owned),
         settings_warnings: Vec::new(),
-    })));
+    }))));
     m
 }
 
@@ -208,7 +208,7 @@ fn keyboard_only_new_world_flow_creates_a_world() {
     assert!(matches!(opened.first(), Some(AppEffect::ListMods)));
     assert!(matches!(
         opened.get(1),
-        Some(AppEffect::PreviewWorld { .. })
+        Some(AppEffect::Game(TownEffect::PreviewWorld { .. }))
     ));
     assert!(matches!(m.screen(), Screen::NewWorld(_)));
     // Name field, seed field, Random seed, size, water, residents, tone, then the bottom buttons: create, back.
@@ -235,14 +235,14 @@ fn keyboard_only_new_world_flow_creates_a_world() {
     let fx = press(&mut m, Key::Enter);
     assert_eq!(
         fx,
-        vec![AppEffect::CreateWorld {
+        vec![AppEffect::Game(TownEffect::CreateWorld {
             name: "Maple Creek".into(),
             seed: "abc".into(),
             size: MapSize::Medium,
             residents: 19,
             water: 18,
             tone: "standard".into(),
-        }]
+        })]
     );
     m.update(UiEvent::WorldOpened {
         name: "Maple Creek".into(),
@@ -315,7 +315,9 @@ fn saved_worlds_choose_load_export_delete_import() {
         click(&mut m, "saved.confirm_yes"),
         vec![AppEffect::DeleteWorld("a".into())]
     );
-    m.update(UiEvent::WorldsListed(vec![world("b", "Beta", 4, true)]));
+    m.update(UiEvent::Game(TownEvent::WorldsListed(vec![world(
+        "b", "Beta", 4, true,
+    )])));
     assert!(!snap(&m).contains("Alpha"));
     assert!(snap(&m).contains("* Beta"), "the one left is chosen");
     assert_eq!(click(&mut m, "saved.import"), vec![AppEffect::ImportWorld]);
@@ -585,7 +587,7 @@ fn model_and_provider_choices_become_effects() {
 #[test]
 fn in_game_controls_and_the_pause_menu() {
     let mut m = in_world();
-    m.update(UiEvent::Hud(HudInfo {
+    m.update(UiEvent::Game(TownEvent::Hud(HudInfo {
         world_name: "Town".into(),
         tick: 1500,
         day: 0,
@@ -595,7 +597,7 @@ fn in_game_controls_and_the_pause_menu() {
         speed: "3x".into(),
         pawns: 12,
         status: String::new(),
-    }));
+    })));
     let s = snap(&m);
     assert!(
         s.contains("ui.hud.time{day=0,time=02:30}") && s.contains("ui.hud.speed{speed=3x}"),
@@ -631,16 +633,16 @@ fn in_game_controls_and_the_pause_menu() {
     );
     assert!(matches!(m.screen(), Screen::InGame));
     // A world that was already paused stays paused.
-    m.update(UiEvent::Hud(HudInfo {
+    m.update(UiEvent::Game(TownEvent::Hud(HudInfo {
         running: false,
         ..m.hud().clone()
-    }));
+    })));
     assert!(press(&mut m, Key::Escape).is_empty());
     assert!(press(&mut m, Key::Escape).is_empty());
-    m.update(UiEvent::Hud(HudInfo {
+    m.update(UiEvent::Game(TownEvent::Hud(HudInfo {
         running: true,
         ..m.hud().clone()
-    }));
+    })));
     // Options from the pause menu return to the pause menu.
     press(&mut m, Key::Escape);
     click(&mut m, "pause.options");
@@ -691,7 +693,7 @@ fn losing_focus_in_a_world_asks_for_the_pause_flow_and_waits_for_the_player() {
     );
     let mut h = m.hud().clone();
     h.suspended = true;
-    m.update(UiEvent::Hud(h));
+    m.update(UiEvent::Game(TownEvent::Hud(h)));
     let s = snap(&m);
     assert!(
         s.contains("ui.hud.suspended") && s.contains("hud.resume"),
@@ -760,13 +762,15 @@ fn the_overlay_toggles_with_f3_and_its_clicks_become_effects() {
 fn respond(m: &mut AppModel, fx: &[AppEffect]) {
     for e in fx {
         let replies: Vec<UiEvent> = match e {
-            AppEffect::ListWorlds => vec![UiEvent::WorldsListed(vec![
+            AppEffect::ListWorlds => vec![UiEvent::Game(TownEvent::WorldsListed(vec![
                 world("w1", "Town", 3, false),
                 world("w2", "Old", 1, true),
-            ])],
-            AppEffect::LoadWorld(_) | AppEffect::CreateWorld { .. } => vec![UiEvent::WorldOpened {
-                name: "Town".into(),
-            }],
+            ]))],
+            AppEffect::LoadWorld(_) | AppEffect::Game(TownEffect::CreateWorld { .. }) => {
+                vec![UiEvent::WorldOpened {
+                    name: "Town".into(),
+                }]
+            }
             AppEffect::StartLogin(_) => vec![UiEvent::LoginPrompt {
                 code: "C".into(),
                 url: "u".into(),
@@ -952,11 +956,11 @@ fn the_pseudo_text_of_every_screen_is_not_empty() {
 #[test]
 fn the_speeds_live_in_one_drawer_that_the_keyboard_can_open_choose_from_and_close() {
     let mut m = in_world();
-    m.update(UiEvent::Hud(HudInfo {
+    m.update(UiEvent::Game(TownEvent::Hud(HudInfo {
         running: true,
         speed: "3x".into(),
         ..m.hud().clone()
-    }));
+    })));
     let s = snap(&m);
     assert!(
         s.contains("[ui.hud.speed{speed=3x} v] <hud.speed>") && !s.contains("<hud.speed.9x>"),
@@ -1051,10 +1055,10 @@ fn the_in_game_screen_has_a_top_bar_bottom_right_controls_and_a_notice_for_a_ret
         ["hud.pause", "hud.speed", "hud.journal", "hud.menu"]
     );
     assert!(p.dialog.is_empty());
-    m.update(UiEvent::Hud(HudInfo {
+    m.update(UiEvent::Game(TownEvent::Hud(HudInfo {
         suspended: true,
         ..m.hud().clone()
-    }));
+    })));
     let p = m.hud_parts(&show);
     assert_eq!(ids(&p.dialog), ["hud.resume"]);
     // The notice comes first in the focus order, so Enter resumes.
@@ -1215,7 +1219,7 @@ fn the_console_is_not_part_of_the_keyboard_focus_order_of_the_screen() {
 #[test]
 fn the_journal_opens_from_its_button_or_the_j_key_in_a_world_and_closes_again() {
     let mut m = boot(Vec::new(), None);
-    press(&mut m, Key::Journal);
+    press(&mut m, JOURNAL_KEY);
     assert!(!m.journal_visible(), "there is no world yet");
     let mut m = in_world();
     assert!(!m.journal_visible());
@@ -1223,22 +1227,22 @@ fn the_journal_opens_from_its_button_or_the_j_key_in_a_world_and_closes_again() 
     assert!(m.journal_visible());
     click(&mut m, "journal.close");
     assert!(!m.journal_visible());
-    press(&mut m, Key::Journal);
+    press(&mut m, JOURNAL_KEY);
     assert!(m.journal_visible());
-    press(&mut m, Key::Journal);
+    press(&mut m, JOURNAL_KEY);
     assert!(!m.journal_visible());
     // The pause menu is not the journal's place: the key does nothing there.
     click(&mut m, "hud.menu");
-    press(&mut m, Key::Journal);
+    press(&mut m, JOURNAL_KEY);
     assert!(!m.journal_visible());
     // A new world starts with it closed.
     press(&mut m, Key::Escape);
-    press(&mut m, Key::Journal);
+    press(&mut m, JOURNAL_KEY);
     assert!(m.journal_visible());
-    m.update(UiEvent::Hud(HudInfo {
+    m.update(UiEvent::Game(TownEvent::Hud(HudInfo {
         world_name: "Other".into(),
         ..HudInfo::default()
-    }));
+    })));
     assert!(m.journal_visible(), "the same world carries on");
 }
 
@@ -1507,20 +1511,23 @@ fn new_world_shows_a_sample_town_that_follows_the_settings_and_lists_its_packs()
         m.update(UiEvent::Choose("new.tone".into(), "cozy".into())),
     ] {
         assert!(
-            matches!(fx.as_slice(), [AppEffect::PreviewWorld { .. }]),
+            matches!(
+                fx.as_slice(),
+                [AppEffect::Game(TownEffect::PreviewWorld { .. })]
+            ),
             "{fx:?}"
         );
     }
     let last = m.update(UiEvent::Slide("new.water".into(), 12));
     assert_eq!(
         last,
-        vec![AppEffect::PreviewWorld {
+        vec![AppEffect::Game(TownEffect::PreviewWorld {
             seed: "maple".into(),
             size: MapSize::Medium,
             residents: 9,
             water: 12,
             tone: "cozy".into(),
-        }]
+        })]
     );
     assert!(snap(&m).contains("ui.new.preview_busy"));
     // The name does not change the town, so it asks for nothing.
@@ -1530,7 +1537,9 @@ fn new_world_shows_a_sample_town_that_follows_the_settings_and_lists_its_packs()
     // Random seed asks the app for one; the answer fills the field and makes a new sample.
     assert_eq!(click(&mut m, "new.randomize"), vec![AppEffect::RandomSeed]);
     let fx = m.update(UiEvent::SeedSuggested("1a2b3c4d".into()));
-    assert!(matches!(fx.as_slice(), [AppEffect::PreviewWorld { seed, .. }] if seed == "1a2b3c4d"));
+    assert!(
+        matches!(fx.as_slice(), [AppEffect::Game(TownEffect::PreviewWorld { seed, .. })] if seed == "1a2b3c4d")
+    );
     // The pack list shows what is loaded; Manage packs opens the Mods screen.
     let base = crate::types::PackRow {
         base: true,

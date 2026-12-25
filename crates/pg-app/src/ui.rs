@@ -9,7 +9,7 @@ use crate::theme;
 use egui::{Align, Color32, Id, Key as EKey, Layout, Modifiers, RichText, Stroke};
 use ob_host::console::Severity;
 use pg_ui_model::layout::{self, DrawerLayout};
-use pg_ui_model::types::{Key, UiEvent};
+use pg_ui_model::types::{Key, UiEvent, JOURNAL_KEY};
 use pg_ui_model::widget::{
     BadgeTone, Border, BorderStyle, BorderTone, Corners, DrawerItem, Tree, Widget, FILL,
 };
@@ -921,7 +921,7 @@ pub fn collect_keys(ctx: &egui::Context) -> Vec<Key> {
         // The backtick opens the console; while a text field has focus it types a backtick instead.
         take(EKey::Backtick, Modifiers::NONE, Key::Console, false);
         // J opens the town journal (not while typing in a field).
-        take(EKey::J, Modifiers::NONE, Key::Journal, false);
+        take(EKey::J, Modifiers::NONE, JOURNAL_KEY, false);
         take(EKey::ArrowUp, Modifiers::NONE, Key::Up, false);
         take(EKey::ArrowDown, Modifiers::NONE, Key::Down, false);
         take(EKey::ArrowLeft, Modifiers::NONE, Key::Left, false);

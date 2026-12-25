@@ -49,7 +49,8 @@ pub struct ScriptRow {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct OverlayData {
     pub tick: u64,
-    pub day: u64,
+    /// The game's date, as arguments for the string `ui.overlay.time` (which also has `tick` and `state`).
+    pub date: Vec<(&'static str, String)>,
     pub hash: String,
     pub state: String,
     pub systems: Vec<SystemRow>,
@@ -142,7 +143,7 @@ impl Overlay {
         }
     }
 
-    pub fn click(&mut self, id: &str) -> Vec<AppEffect> {
+    pub fn click<E>(&mut self, id: &str) -> Vec<AppEffect<E>> {
         if let Some(tab) = id.strip_prefix("overlay.tab.") {
             if let Some(t) = Tab::ALL.into_iter().find(|t| t.id() == tab) {
                 self.tab = t;
@@ -204,14 +205,10 @@ impl Overlay {
         )];
         match self.tab {
             Tab::Time => {
-                w.push(Widget::Label(t(
-                    "ui.overlay.time",
-                    &[
-                        ("tick", &d.tick.to_string()),
-                        ("day", &d.day.to_string()),
-                        ("state", &d.state),
-                    ],
-                )));
+                let tick = d.tick.to_string();
+                let mut args = vec![("tick", tick.as_str()), ("state", d.state.as_str())];
+                args.extend(d.date.iter().map(|(name, v)| (*name, v.as_str())));
+                w.push(Widget::Label(t("ui.overlay.time", &args)));
                 w.push(Widget::Label(t("ui.overlay.hash", &[("hash", &d.hash)])));
                 if !d.shadow.is_empty() {
                     w.push(Widget::Label(t(
@@ -333,7 +330,7 @@ mod tests {
         assert_eq!(o.filtered_events().len(), 40);
         o.text("overlay.filter", "zzz".into());
         assert!(o.filtered_events().is_empty());
-        o.click("overlay.filter_clear");
+        o.click::<()>("overlay.filter_clear");
         assert_eq!(o.filter(), "");
     }
 
@@ -343,17 +340,17 @@ mod tests {
         o.toggle();
         assert!(o.visible());
         for t in Tab::ALL {
-            o.click(&format!("overlay.tab.{}", t.id()));
+            o.click::<()>(&format!("overlay.tab.{}", t.id()));
             assert_eq!(o.tab(), t);
             assert!(!o.tree(&plain).widgets.is_empty());
         }
         assert_eq!(
             o.click("overlay.scrub.1800"),
-            vec![AppEffect::Rewind { tick: 1800 }]
+            vec![AppEffect::<()>::Rewind { tick: 1800 }]
         );
-        assert!(o.click("overlay.scrub.abc").is_empty());
-        assert_eq!(o.click("overlay.bundle"), vec![AppEffect::CutBundle]);
-        o.click("overlay.close");
+        assert!(o.click::<()>("overlay.scrub.abc").is_empty());
+        assert_eq!(o.click("overlay.bundle"), vec![AppEffect::<()>::CutBundle]);
+        o.click::<()>("overlay.close");
         assert!(!o.visible());
     }
 
@@ -370,7 +367,7 @@ mod tests {
             }],
             ..OverlayData::default()
         });
-        o.click("overlay.tab.scripts");
+        o.click::<()>("overlay.tab.scripts");
         let s = o.tree(&plain).snapshot(None);
         assert!(s.contains("ui.overlay.script"), "{s}");
     }

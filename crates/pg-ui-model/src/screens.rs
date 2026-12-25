@@ -880,14 +880,14 @@ fn new_create(m: &mut AppModel) -> Vec<AppEffect> {
         return Vec::new();
     }
     f.error = None;
-    vec![AppEffect::CreateWorld {
+    vec![AppEffect::Game(TownEffect::CreateWorld {
         name: f.name.trim().to_owned(),
         seed: f.seed.trim().to_owned(),
         size: f.size,
         residents: u32::try_from(f.residents).unwrap_or(0),
         water: u32::try_from(f.water).unwrap_or(0),
         tone: f.tone.clone(),
-    }]
+    })]
 }
 
 fn saved_activate(m: &mut AppModel, id: &str) -> Vec<AppEffect> {

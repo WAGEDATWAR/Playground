@@ -157,7 +157,7 @@ impl ConsoleModel {
         }
     }
 
-    pub fn click(&mut self, id: &str) -> Vec<AppEffect> {
+    pub fn click<E>(&mut self, id: &str) -> Vec<AppEffect<E>> {
         match id {
             "console.clear" => {
                 self.entries.clear();
@@ -364,7 +364,7 @@ mod tests {
         assert_eq!(c.lines().len(), 1);
         c.text("console.filter", "nothing like this".into());
         assert!(c.lines().is_empty());
-        assert!(c.click("console.filter_clear").is_empty());
+        assert!(c.click::<()>("console.filter_clear").is_empty());
         assert_eq!(c.lines().len(), 4, "debug on, info off");
         // Unknown ids change nothing.
         c.toggle_type("console.type.loud", false);
@@ -417,7 +417,10 @@ mod tests {
         );
         c.append(vec![entry(9, Severity::Info, "x")]);
         assert_eq!(c.last_seq(), 9);
-        assert_eq!(c.click("console.clear"), vec![AppEffect::ClearConsole]);
+        assert_eq!(
+            c.click::<()>("console.clear"),
+            vec![AppEffect::<()>::ClearConsole]
+        );
         assert!(c.lines().is_empty());
         assert_eq!(c.last_seq(), 9, "what was cleared is not fetched again");
     }
@@ -448,12 +451,12 @@ mod tests {
         .to_owned();
         assert_eq!(c.visible_text(), want);
         assert_eq!(
-            c.click("console.copy"),
-            vec![AppEffect::CopyText(want.clone())]
+            c.click::<()>("console.copy"),
+            vec![AppEffect::<()>::CopyText(want.clone())]
         );
         assert_eq!(
-            c.click("console.save"),
-            vec![AppEffect::SaveConsoleLog(want)]
+            c.click::<()>("console.save"),
+            vec![AppEffect::<()>::SaveConsoleLog(want)]
         );
     }
 
@@ -463,19 +466,19 @@ mod tests {
         c.set_enabled(Severity::Debug, true);
         c.set_enabled(Severity::Info, false);
         c.text("console.filter", "save".into());
-        c.click("console.preset.save");
-        c.click("console.preset.save");
+        c.click::<()>("console.preset.save");
+        c.click::<()>("console.preset.save");
         assert_eq!(c.presets().len(), 1, "the same filter is not saved twice");
         assert_eq!(c.presets()[0].label(), "DWEF \"save\"");
         c.reset_filters();
         assert!(!c.is_enabled(Severity::Debug) && c.filter().is_empty());
         assert_eq!(c.presets().len(), 1, "presets last the session");
-        c.click("console.preset.0");
+        c.click::<()>("console.preset.0");
         assert!(c.is_enabled(Severity::Debug) && !c.is_enabled(Severity::Info));
         assert_eq!(c.filter(), "save");
         for i in 0..8 {
             c.text("console.filter", format!("f{i}"));
-            c.click("console.preset.save");
+            c.click::<()>("console.preset.save");
         }
         assert_eq!(c.presets().len(), MAX_PRESETS);
         assert_eq!(c.presets().last().unwrap().filter, "f7");
@@ -484,8 +487,8 @@ mod tests {
             snap.contains("<console.preset.4>") && snap.contains("<console.preset.clear>"),
             "{snap}"
         );
-        c.click("console.preset.99");
-        c.click("console.preset.clear");
+        c.click::<()>("console.preset.99");
+        c.click::<()>("console.preset.clear");
         assert!(c.presets().is_empty());
     }
 }

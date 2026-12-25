@@ -180,7 +180,7 @@ impl App {
             "journal" => {
                 start_world(self);
                 click(self, "hud.speed.27x");
-                self.dispatch(UiEvent::Key(pg_ui_model::Key::Journal));
+                self.dispatch(UiEvent::Key(pg_ui_model::types::JOURNAL_KEY));
             }
             "inspector" => {
                 start_world(self);

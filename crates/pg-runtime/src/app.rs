@@ -280,13 +280,13 @@ impl AppController {
         self.values = values;
         self.sync_console();
         let warnings: Vec<String> = report.issues().iter().map(|i| i.message.clone()).collect();
-        UiEvent::Booted(Box::new(BootInfo {
+        UiEvent::Game(TownEvent::Booted(Box::new(BootInfo {
             worlds: self.list_worlds(),
             settings: self.setting_items(),
             ai: self.ai_state(),
             crash_bundle: self.pending_crash_bundle(),
             settings_warnings: warnings,
-        }))
+        })))
     }
 
     fn pending_crash_bundle(&self) -> Option<String> {
@@ -685,14 +685,16 @@ impl AppController {
 
     fn perform_inner(&mut self, effect: AppEffect) -> Vec<UiEvent> {
         match effect {
-            AppEffect::ListWorlds => vec![UiEvent::WorldsListed(self.list_worlds())],
-            AppEffect::PreviewWorld {
+            AppEffect::ListWorlds => {
+                vec![UiEvent::Game(TownEvent::WorldsListed(self.list_worlds()))]
+            }
+            AppEffect::Game(TownEffect::PreviewWorld {
                 seed,
                 size,
                 residents,
                 water,
                 tone,
-            } => {
+            }) => {
                 self.start_preview(seed, size, residents, water, tone);
                 Vec::new()
             }
@@ -706,14 +708,14 @@ impl AppController {
                 }
                 vec![UiEvent::SeedSuggested(format!("{:08x}", h >> 32))]
             }
-            AppEffect::CreateWorld {
+            AppEffect::Game(TownEffect::CreateWorld {
                 name,
                 seed,
                 size,
                 residents,
                 water,
                 tone,
-            } => match self.create_world(&name, &seed, size, residents, water, &tone) {
+            }) => match self.create_world(&name, &seed, size, residents, water, &tone) {
                 Ok((id, world)) => vec![self.open(&id, world)],
                 Err(e) => vec![UiEvent::Failed(e)],
             },
@@ -726,7 +728,7 @@ impl AppController {
                 Err(e) => vec![UiEvent::Failed(e)],
             },
             AppEffect::DeleteWorld(id) => match self.store().delete_world(&id) {
-                Ok(_) => vec![UiEvent::WorldsListed(self.list_worlds())],
+                Ok(_) => vec![UiEvent::Game(TownEvent::WorldsListed(self.list_worlds()))],
                 Err(e) => vec![UiEvent::Failed(format!(
                     "The world could not be deleted: {e}"
                 ))],
@@ -1409,7 +1411,7 @@ impl AppController {
                 }
             };
             let mut out = self.import_bytes(&label, &bytes, None);
-            out.push(UiEvent::WorldsListed(self.list_worlds()));
+            out.push(UiEvent::Game(TownEvent::WorldsListed(self.list_worlds())));
             return out;
         }
         let files: Vec<String> = self
@@ -1438,7 +1440,7 @@ impl AppController {
             };
             out.extend(self.import_bytes(&file, &bytes, Some(&file)));
         }
-        out.push(UiEvent::WorldsListed(self.list_worlds()));
+        out.push(UiEvent::Game(TownEvent::WorldsListed(self.list_worlds())));
         out
     }
 
@@ -1567,7 +1569,7 @@ impl AppController {
         if let Some(h) = self.hud() {
             if self.last_hud.as_ref() != Some(&h) {
                 self.last_hud = Some(h.clone());
-                out.push(UiEvent::Hud(h));
+                out.push(UiEvent::Game(TownEvent::Hud(h)));
             }
         }
         out
@@ -1613,7 +1615,7 @@ impl AppController {
         let mut d = OverlayData::default();
         if let Some(s) = self.snapshot() {
             d.tick = s.tick;
-            d.day = s.day;
+            d.date = vec![("day", s.day.to_string())];
             d.hash = if s.keyframe_hash.is_empty() {
                 s.day_hash.clone()
             } else {

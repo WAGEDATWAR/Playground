@@ -8,3 +8,4 @@ publish = false
 [dependencies]
 pg-core = { path = "../../crates/pg-core" }
 ob-host = { version = "0.0.1", path = "../ob-host" }
+ob-ui-model = { path = "../ob-ui-model" }
