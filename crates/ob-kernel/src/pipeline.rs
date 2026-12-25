@@ -2,9 +2,10 @@
 //!
 //! A game declares its slots ([`Game::slots`]) and puts one built-in system in each ([`Game::system`]). They
 //! run in slot order. Extension systems (from content packs) attach `Before` or `After` a slot and run in a
-//! total, deterministic order: `(slot, placement, registration sequence, id)`. Each system has a cadence; the
-//! pipeline runs it only when the game says that cadence is due on the tick ([`Game::due`]).
+//! total, deterministic order: `(slot, placement, registration sequence, id)`. Each system has a
+//! [`Cadence`]; the pipeline runs it only on the ticks it is due.
 
+pub use crate::calendar::Cadence;
 use crate::canon::Canon;
 use crate::event::Event;
 use crate::game::Game;
@@ -21,26 +22,27 @@ use std::fmt;
 pub struct TickReport<G: Game> {
     /// The tick just entered.
     pub tick: u64,
-    pub flags: G::Flags,
+    /// What the game's calendar says about it.
+    pub flags: G::Calendar,
     pub inputs_applied: u32,
     pub changed: BTreeSet<EntityId>,
     pub events: Vec<Event>,
-    /// Set on the tick a day boundary was crossed.
-    pub day_hash: Option<StateHash>,
+    /// The state hash, on a tick that crossed the calendar's checkpoint.
+    pub checkpoint: Option<StateHash>,
     /// System ids in the order they ran; filled only when tracing is on.
     pub ran: Vec<String>,
 }
 
 impl<G: Game> TickReport<G> {
     /// An empty report for having just entered `tick`.
-    pub fn new(tick: u64, flags: G::Flags) -> TickReport<G> {
+    pub fn new(tick: u64, flags: G::Calendar) -> TickReport<G> {
         TickReport {
             tick,
             flags,
             inputs_applied: 0,
             changed: BTreeSet::new(),
             events: Vec::new(),
-            day_hash: None,
+            checkpoint: None,
             ran: Vec::new(),
         }
     }
@@ -52,7 +54,7 @@ pub type Hooks<G> = Option<Box<dyn PackHost<G>>>;
 /// What a system sees and can report while running.
 pub struct TickCtx<'a, G: Game> {
     pub world: &'a mut World<G>,
-    pub flags: &'a G::Flags,
+    pub flags: &'a G::Calendar,
     /// The game's derived helpers. Nothing in them is saved or hashed, and nothing in them may change a result.
     pub services: &'a mut G::Services,
     /// Answers hook questions from packs; `None` when no scripts are loaded.
@@ -134,6 +136,8 @@ pub enum RegisterError {
     DuplicateId(String),
     /// The game has no such slot.
     UnknownSlot(&'static str),
+    /// The game's calendar has no such boundary, so the system would never run.
+    UnknownBoundary(&'static str),
 }
 
 impl fmt::Display for RegisterError {
@@ -143,6 +147,9 @@ impl fmt::Display for RegisterError {
                 write!(f, "a system with id '{id}' is already registered")
             }
             RegisterError::UnknownSlot(name) => write!(f, "there is no slot '{name}'"),
+            RegisterError::UnknownBoundary(name) => {
+                write!(f, "the calendar has no boundary '{name}'")
+            }
         }
     }
 }
@@ -154,7 +161,7 @@ struct Entry<G: Game> {
     /// `None` for the built-in slot system itself.
     placement: Option<Placement>,
     seq: u64,
-    cadence: G::Cadence,
+    cadence: Cadence,
     system: Box<dyn System<G>>,
 }
 
@@ -190,7 +197,7 @@ impl<G: Game> Pipeline<G> {
     /// gets exactly one.
     pub fn assemble(
         registries: G::Registries,
-        mut system: impl FnMut(Slot, &G::Registries) -> (G::Cadence, Box<dyn System<G>>),
+        mut system: impl FnMut(Slot, &G::Registries) -> (Cadence, Box<dyn System<G>>),
     ) -> Pipeline<G> {
         let entries = G::slots()
             .iter()
@@ -256,12 +263,15 @@ impl<G: Game> Pipeline<G> {
         &mut self,
         slot: impl Into<Slot>,
         placement: Placement,
-        cadence: G::Cadence,
+        cadence: Cadence,
         system: Box<dyn System<G>>,
     ) -> Result<(), RegisterError> {
         let slot = slot.into();
         if !G::slots().contains(slot) {
             return Err(RegisterError::UnknownSlot(slot.name()));
+        }
+        if let Some(boundary) = cadence.unknown_boundary::<G>() {
+            return Err(RegisterError::UnknownBoundary(boundary.name()));
         }
         if self.entries.iter().any(|e| e.system.id() == system.id()) {
             return Err(RegisterError::DuplicateId(system.id().to_owned()));
@@ -306,7 +316,7 @@ impl<G: Game> Pipeline<G> {
     }
 
     /// `(system id, placement label, cadence)` in execution order, for the dev tools.
-    pub fn describe(&self) -> Vec<(String, &'static str, G::Cadence)> {
+    pub fn describe(&self) -> Vec<(String, &'static str, Cadence)> {
         self.order
             .iter()
             .filter_map(|&i| self.entries.get(i))
@@ -336,12 +346,12 @@ impl<G: Game> Pipeline<G> {
         hooks: &mut Hooks<G>,
         trace: bool,
     ) {
-        let flags = report.flags;
+        let (tick, flags) = (report.tick, report.flags);
         for &i in &self.order {
             let Some(entry) = self.entries.get_mut(i) else {
                 continue;
             };
-            if !G::due(entry.cadence, &flags) {
+            if !entry.cadence.due::<G>(tick, &flags) {
                 continue;
             }
             if trace {

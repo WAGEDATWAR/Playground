@@ -9,13 +9,13 @@ use crate::activity::{
 use crate::map::MoveCosts;
 use crate::movement::MovementSystem;
 use crate::path::{BatchExecutor, PathCache, SerialExecutor};
-use crate::time::TimeFlags;
+use crate::time::{DAY, MINUTE, SLOT};
 use crate::world::Playground;
 use std::sync::{Arc, OnceLock};
 
 pub use ob_kernel::event::Event;
 pub use ob_kernel::pipeline::{
-    EventSystem, Idle, Placement, RegisterError, Slot, SlotSet, System, SystemProbe,
+    Cadence, EventSystem, Idle, Placement, RegisterError, Slot, SlotSet, System, SystemProbe,
 };
 
 pub type Pipeline = ob_kernel::pipeline::Pipeline<Playground>;
@@ -100,9 +100,9 @@ impl SystemSlot {
     /// Relationship) are driven from the day boundary and by events until those exist.
     pub const fn cadence(self) -> Cadence {
         match self {
-            SystemSlot::Needs | SystemSlot::Mood => Cadence::Minute,
-            SystemSlot::DayPlanner | SystemSlot::Memory => Cadence::Day,
-            SystemSlot::Commitment | SystemSlot::ReservationActivator => Cadence::Slot,
+            SystemSlot::Needs | SystemSlot::Mood => Cadence::At(MINUTE),
+            SystemSlot::DayPlanner | SystemSlot::Memory => Cadence::At(DAY),
+            SystemSlot::Commitment | SystemSlot::ReservationActivator => Cadence::At(SLOT),
             // The built-in EventSystem delivers each tick's events (API 0.2, D-096); S8's preset and rolled
             // events will run inside it on their own boundaries.
             SystemSlot::Event
@@ -111,7 +111,7 @@ impl SystemSlot {
             | SystemSlot::Activity
             | SystemSlot::Conversation
             | SystemSlot::Relationship
-            | SystemSlot::Maintenance => Cadence::Tick,
+            | SystemSlot::Maintenance => Cadence::TICK,
         }
     }
 }
@@ -119,26 +119,6 @@ impl SystemSlot {
 impl From<SystemSlot> for Slot {
     fn from(s: SystemSlot) -> Slot {
         s.slot()
-    }
-}
-
-/// How often a system runs.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Cadence {
-    Tick,
-    Minute,
-    Slot,
-    Day,
-}
-
-impl Cadence {
-    pub const fn due(self, flags: &TimeFlags) -> bool {
-        match self {
-            Cadence::Tick => true,
-            Cadence::Minute => flags.minute,
-            Cadence::Slot => flags.slot,
-            Cadence::Day => flags.new_day,
-        }
     }
 }
 
@@ -207,7 +187,7 @@ pub(crate) fn system_for(
     match SystemSlot::from_name(slot.name()) {
         Some(s) => (s.cadence(), builtin_system(s, plans, &registries.actions)),
         // Not reachable: the kernel only asks about the slots of `SystemSlot::slot_set`.
-        None => (Cadence::Tick, Box::new(Idle(slot.name()))),
+        None => (Cadence::TICK, Box::new(Idle(slot.name()))),
     }
 }
 
@@ -405,28 +385,28 @@ mod tests {
         p.add_extension(
             SystemSlot::Needs,
             Placement::Before,
-            Cadence::Tick,
+            Cadence::TICK,
             Box::new(Emitter("early", "x.ping")),
         )
         .unwrap();
         p.add_extension(
             SystemSlot::Event,
             Placement::Before,
-            Cadence::Tick,
+            Cadence::TICK,
             Box::new(Emitter("late_but_before", "x.ping")),
         )
         .unwrap();
         p.add_extension(
             SystemSlot::Event,
             Placement::After,
-            Cadence::Tick,
+            Cadence::TICK,
             Box::new(Emitter("after", "x.ping")),
         )
         .unwrap();
         p.add_extension(
             SystemSlot::Needs,
             Placement::After,
-            Cadence::Tick,
+            Cadence::TICK,
             Box::new(Emitter("other_kind", "x.pong")),
         )
         .unwrap();
@@ -466,7 +446,7 @@ mod tests {
         p.add_extension(
             SystemSlot::Needs,
             Placement::Before,
-            Cadence::Tick,
+            Cadence::TICK,
             Box::new(Emitter("early", "x.ping")),
         )
         .unwrap();
@@ -560,14 +540,14 @@ mod tests {
         p.add_extension(
             SystemSlot::Needs,
             Placement::After,
-            Cadence::Minute,
+            Cadence::At(MINUTE),
             rec("pack.after_needs", &log),
         )
         .unwrap();
         p.add_extension(
             SystemSlot::Needs,
             Placement::Before,
-            Cadence::Minute,
+            Cadence::At(MINUTE),
             rec("pack.before_needs", &log),
         )
         .unwrap();
@@ -591,7 +571,7 @@ mod tests {
             p.add_extension(
                 SystemSlot::Mood,
                 Placement::After,
-                Cadence::Tick,
+                Cadence::TICK,
                 rec(id, &log),
             )
             .unwrap();
@@ -615,7 +595,7 @@ mod tests {
         p.add_extension(
             SystemSlot::Needs,
             Placement::After,
-            Cadence::Tick,
+            Cadence::TICK,
             rec("pack.x", &log),
         )
         .unwrap();
@@ -623,7 +603,7 @@ mod tests {
             .add_extension(
                 SystemSlot::Mood,
                 Placement::After,
-                Cadence::Tick,
+                Cadence::TICK,
                 rec("pack.x", &log),
             )
             .unwrap_err();
@@ -632,7 +612,7 @@ mod tests {
             .add_extension(
                 SystemSlot::Mood,
                 Placement::After,
-                Cadence::Tick,
+                Cadence::TICK,
                 rec("NeedsSystem", &log),
             )
             .unwrap_err();

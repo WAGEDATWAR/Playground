@@ -80,7 +80,7 @@ impl Seed {
     }
 }
 
-/// A stable per-draw-site key (pawn id, day index, …).
+/// A stable per-draw-site key (an entity id, the number of a round, …).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Key<'a> {
     Int(i64),

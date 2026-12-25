@@ -139,7 +139,7 @@ If you change something and a replay no longer matches, `pg replay --diff a.json
 | `crates/ob-host`, `crates/ob-host-os` | Storage, secrets, network and clock, and their desktop versions (Oberon) |
 | `crates/ob-ai` | AI providers and the client (Oberon) |
 | `crates/ob-canon` | Canonical values and the strict JSON parser (Oberon) |
-| `crates/ob-kernel` | The world, the tick, commands, replay, hashing, ids, tables, RNG, numerics, reader, test vectors (Oberon kernel; D-092) |
+| `crates/ob-kernel` | The world, the tick, calendars, commands, replay, hashing, ids, tables, RNG, numerics, reader, test vectors (Oberon kernel; D-092) |
 | `crates/ob-sample` | A small game that uses only the engine: `cargo run -p ob-sample -- <seed>` (Oberon) |
 | `crates/ob-conformance` | The checks every game on the engine must pass, as a library for tests (Oberon) |
 | `crates/pg-script`, `crates/pg-api` | The Luau script host and the script API it offers |

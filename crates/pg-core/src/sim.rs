@@ -5,7 +5,7 @@ use crate::dev;
 use crate::path::BatchExecutor;
 use crate::pipeline::Pipeline;
 use crate::world::{Playground, WorldState};
-pub use ob_kernel::sim::DayHash;
+pub use ob_kernel::sim::Checkpoint;
 
 pub type Sim = ob_kernel::sim::Sim<Playground>;
 pub type SimSnapshot = ob_kernel::sim::SimSnapshot<Playground>;
@@ -67,7 +67,7 @@ mod tests {
         for s in [&mut a, &mut b, &mut c] {
             run_days(s, 3);
         }
-        assert_eq!(a.day_hashes(), b.day_hashes());
+        assert_eq!(a.checkpoints(), b.checkpoints());
         assert_eq!(a.world().state_hash(), b.world().state_hash());
         assert_ne!(a.world().state_hash(), c.world().state_hash());
     }
@@ -76,10 +76,10 @@ mod tests {
     fn one_hash_per_day_boundary_at_the_right_ticks() {
         let mut s = sim("alpha");
         run_days(&mut s, 3);
-        let days: Vec<_> = s.day_hashes().iter().map(|d| (d.day, d.tick)).collect();
+        let days: Vec<_> = s.checkpoints().iter().map(|d| (d.period, d.tick)).collect();
         assert_eq!(days, vec![(1, 14_400), (2, 28_800), (3, 43_200)]);
         // Consecutive days differ because the probe walks.
-        assert_ne!(s.day_hashes()[0].hash, s.day_hashes()[1].hash);
+        assert_ne!(s.checkpoints()[0].hash, s.checkpoints()[1].hash);
     }
 
     #[test]
@@ -177,7 +177,7 @@ mod tests {
         let mut s = sim("alpha");
         s.run_ticks(TICKS_PER_DAY - 1).unwrap();
         let report = s.step().unwrap();
-        assert_eq!(report.day_hash, Some(s.world().state_hash()));
+        assert_eq!(report.checkpoint, Some(s.world().state_hash()));
     }
 
     #[test]

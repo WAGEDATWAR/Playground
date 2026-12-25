@@ -3,9 +3,10 @@
 //!
 //! It is here for two reasons. It proves the kernel boundary: if this crate ever needs something from a `pg-*`
 //! crate, the boundary is wrong. And it is the shortest answer to "what does a game have to write?": one kind,
-//! two tables, two systems, one command and the [`Game`] declaration at the end of this file.
+//! two tables, two systems, one command, a calendar and the [`Game`] declaration at the end of this file.
 #![forbid(unsafe_code)]
 
+use ob_kernel::calendar::{Boundary, Cadence, Calendar};
 use ob_kernel::canon::{Canon, CanonError, ToCanon};
 use ob_kernel::event::Event;
 use ob_kernel::game::{Game, StateModule, StateTable};
@@ -17,10 +18,14 @@ use ob_kernel::rng::{Key, Rng, Stream, StreamId, StreamSet};
 use ob_kernel::slot::{Slot, SlotSet};
 use ob_kernel::table::Table;
 use ob_kernel::world::{read_table, RestoreError, World};
+use std::num::NonZeroU64;
 use std::sync::OnceLock;
 
 /// An orchard day. Nothing in the kernel knows about it.
 pub const TICKS_PER_DAY: u64 = 60;
+/// How many days each season lasts: spring, summer, autumn, winter. They differ on purpose, so a season is
+/// something only the calendar can work out.
+pub const SEASON_DAYS: [u64; 4] = [4, 6, 3, 2];
 /// How tall a tree has to be to bear fruit.
 const FULL_GROWN: i64 = 400;
 
@@ -171,7 +176,7 @@ impl System<Orchard> for Weather {
     }
 }
 
-/// Every tick each tree drinks and grows; a grown tree turns water into fruit instead.
+/// Four times a day each tree drinks and grows; a grown tree turns water into fruit instead.
 struct Growth;
 
 impl System<Orchard> for Growth {
@@ -188,7 +193,7 @@ impl System<Orchard> for Growth {
             };
             state.water -= 1;
             if tree.height < FULL_GROWN {
-                tree.height += 10;
+                tree.height += 20;
             } else {
                 tree.fruit = tree.fruit.saturating_add(1);
             }
@@ -203,17 +208,62 @@ impl System<Orchard> for Growth {
 
 // ---- the declaration ------------------------------------------------------------------------------------
 
-/// Which day it is, and whether it has just begun.
+pub const DAWN: Boundary = Boundary::new("dawn");
+pub const SEASON: Boundary = Boundary::new("season");
+/// A quarter of a day. Nothing needs a name for it, so it is a number of ticks and not a boundary.
+const DRINK: NonZeroU64 = NonZeroU64::new(TICKS_PER_DAY / 4).expect("not zero");
+
+/// What the sky shows: the day, the season (counted from the first spring), and what has just begun.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Sky {
     pub day: u64,
+    pub season: u64,
     pub dawn: bool,
+    pub new_season: bool,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Pace {
-    Always,
-    AtDawn,
+impl Sky {
+    /// The sky on this tick.
+    pub fn at(tick: u64) -> Sky {
+        let day = tick / TICKS_PER_DAY;
+        let dawn = tick.is_multiple_of(TICKS_PER_DAY);
+        let year: u64 = SEASON_DAYS.iter().sum();
+        let (mut season, mut day_of_season) = (day / year * 4, day % year);
+        for days in SEASON_DAYS {
+            if day_of_season < days {
+                break;
+            }
+            day_of_season -= days;
+            season += 1;
+        }
+        Sky {
+            day,
+            season,
+            dawn,
+            new_season: dawn && day_of_season == 0,
+        }
+    }
+}
+
+impl Calendar<Orchard> for Sky {
+    const BOUNDARIES: &'static [Boundary] = &[DAWN, SEASON];
+    const CHECKPOINT: Boundary = SEASON;
+
+    fn read(world: &OrchardWorld) -> Sky {
+        Sky::at(world.clock.tick())
+    }
+
+    fn crossed(&self, boundary: Boundary) -> bool {
+        match boundary {
+            DAWN => self.dawn,
+            SEASON => self.new_season,
+            _ => false,
+        }
+    }
+
+    fn period(&self) -> u64 {
+        self.season
+    }
 }
 
 impl Game for Orchard {
@@ -223,8 +273,7 @@ impl Game for Orchard {
     type Content = ();
     type Services = ();
     type Registries = ();
-    type Flags = Sky;
-    type Cadence = Pace;
+    type Calendar = Sky;
 
     const SCHEMA_VERSION: u32 = 1;
     const HASH_DOMAIN: &'static str = "orchard-rows-v1";
@@ -247,27 +296,11 @@ impl Game for Orchard {
         SET.get_or_init(|| SlotSet::new([WEATHER, GROWTH]).expect("two different slots"))
     }
 
-    fn system(slot: Slot, _: &()) -> (Pace, Box<dyn System<Orchard>>) {
+    fn system(slot: Slot, _: &()) -> (Cadence, Box<dyn System<Orchard>>) {
         match slot {
-            WEATHER => (Pace::AtDawn, Box::new(Weather)),
-            GROWTH => (Pace::Always, Box::new(Growth)),
-            other => (Pace::Always, Box::new(Idle(other.name()))),
+            WEATHER => (Cadence::At(DAWN), Box::new(Weather)),
+            GROWTH => (Cadence::Every(DRINK), Box::new(Growth)),
+            other => (Cadence::TICK, Box::new(Idle(other.name()))),
         }
-    }
-
-    fn flags(world: &OrchardWorld) -> Sky {
-        let tick = world.clock.tick();
-        Sky {
-            day: tick / TICKS_PER_DAY,
-            dawn: tick.is_multiple_of(TICKS_PER_DAY),
-        }
-    }
-
-    fn due(cadence: Pace, sky: &Sky) -> bool {
-        cadence == Pace::Always || sky.dawn
-    }
-
-    fn day_begun(sky: &Sky) -> Option<u64> {
-        sky.dawn.then_some(sky.day)
     }
 }

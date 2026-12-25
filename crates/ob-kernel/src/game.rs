@@ -1,4 +1,5 @@
-//! What a game tells the kernel about itself (Oberon steps X4 and X5, D-105, D-106, ED-020, ED-021).
+//! What a game tells the kernel about itself (Oberon steps X4 to X6, D-105 to D-107, ED-020 to
+//! ED-022).
 //!
 //! A game implements [`Game`] once, on a marker type, and [`StateModule`] on the struct that holds its tables.
 //! Everything the kernel does is then written once for every game: what it does with a world (canonical form,
@@ -6,9 +7,9 @@
 //! ([`crate::input`]) and replay ([`crate::replay`]). The generics are static: a game pays nothing at run time
 //! for the kernel not knowing its types.
 //!
-//! What a tick means in time ([`Game::Flags`], [`Game::Cadence`] and the functions on them) becomes a
-//! `Calendar` trait in X6.
+//! What a tick means in time is the game's [`Calendar`].
 
+use crate::calendar::{Cadence, Calendar, RESERVED_NAMES};
 use crate::canon::{Canon, ToCanon};
 use crate::event::Event;
 use crate::hooks::HookPoint;
@@ -47,11 +48,8 @@ pub trait Game: Copy + fmt::Debug + Eq + 'static {
     /// action registry); `()` when there is nothing.
     type Registries: Default + Send;
 
-    /// What the game says about the tick just entered: which boundaries it crossed.
-    type Flags: Copy + fmt::Debug + PartialEq + Eq + Send;
-
-    /// How often a system runs.
-    type Cadence: Copy + fmt::Debug + PartialEq + Eq + Send;
+    /// What ticks add up to: the boundaries systems can wait for, and when the state hash is recorded.
+    type Calendar: Calendar<Self>;
 
     /// The version of the saved shape of the whole world, the kernel's fields included. Bump it, with a
     /// migration, whenever that shape changes.
@@ -81,7 +79,7 @@ pub trait Game: Copy + fmt::Debug + Eq + 'static {
 
     /// The built-in system of `slot`, and how often it runs. [`crate::pipeline::Idle`] for a slot that is only
     /// an anchor.
-    fn system(slot: Slot, registries: &Self::Registries) -> (Self::Cadence, Box<dyn System<Self>>);
+    fn system(slot: Slot, registries: &Self::Registries) -> (Cadence, Box<dyn System<Self>>);
 
     /// The pipeline of the runs recorded under this profile name, or `None` if there is no such profile.
     fn pipeline(profile: &str) -> Option<Pipeline<Self>> {
@@ -90,16 +88,6 @@ pub trait Game: Copy + fmt::Debug + Eq + 'static {
 
     /// Adapts a pipeline to loaded content. Called once, before the first tick.
     fn install_content(_pipeline: &mut Pipeline<Self>, _content: &Arc<Self::Content>) {}
-
-    /// The flags of the tick `world`'s clock has just entered.
-    fn flags(world: &World<Self>) -> Self::Flags;
-
-    /// Whether a system with this cadence runs on a tick with these flags.
-    fn due(cadence: Self::Cadence, flags: &Self::Flags) -> bool;
-
-    /// The number of the day that began on this tick, if one did. The state hash is recorded then, so a day
-    /// is the grain at which a replay is checked.
-    fn day_begun(flags: &Self::Flags) -> Option<u64>;
 
     /// Called for every event a system emits, as it is emitted (Playground writes its town journal here).
     fn on_event(_world: &mut World<Self>, _event: &Event) {}
@@ -195,6 +183,11 @@ pub enum DeclarationError {
     NoSlots,
     /// Replay logs could not be told apart from another game's, or not be replayed.
     BadReplay(&'static str),
+    /// A boundary without a name, or with one that means something else already.
+    BadBoundary(&'static str),
+    DuplicateBoundary(&'static str),
+    /// The checkpoint, or the cadence of a built-in system, is not a boundary of the game's calendar.
+    UnknownBoundary(&'static str),
 }
 
 impl fmt::Display for DeclarationError {
@@ -208,14 +201,22 @@ impl fmt::Display for DeclarationError {
             }
             DeclarationError::NoSlots => f.write_str("the game has no slots"),
             DeclarationError::BadReplay(why) => write!(f, "replay logs: {why}"),
+            DeclarationError::BadBoundary(b) => write!(f, "a boundary cannot be named '{b}'"),
+            DeclarationError::DuplicateBoundary(b) => {
+                write!(f, "boundary '{b}' is declared twice")
+            }
+            DeclarationError::UnknownBoundary(b) => {
+                write!(f, "the calendar has no boundary '{b}'")
+            }
         }
     }
 }
 
 impl std::error::Error for DeclarationError {}
 
-/// Checks what the type system cannot: that the table names of `G` are usable, that a tick has slots, and that a
-/// recorded run can be replayed. Every game calls this from a test. (Kinds, streams and slots are checked when
+/// Checks what the type system cannot: that the table names of `G` are usable, that a tick has slots, that a
+/// recorded run can be replayed, and that no built-in system waits for a boundary the calendar does not have.
+/// Every game calls this from a test. (Kinds, streams and slots are checked when
 /// their sets are built.)
 pub fn check_declaration<G: Game>() -> Result<(), DeclarationError> {
     if G::HASH_DOMAIN.is_empty() {
@@ -232,6 +233,7 @@ pub fn check_declaration<G: Game>() -> Result<(), DeclarationError> {
             "the recorded profile has no pipeline",
         ));
     }
+    check_calendar::<G>()?;
     let mut seen = BTreeSet::new();
     for (name, _) in G::State::default().tables() {
         if name.is_empty() {
@@ -245,4 +247,25 @@ pub fn check_declaration<G: Game>() -> Result<(), DeclarationError> {
         }
     }
     Ok(())
+}
+
+fn check_calendar<G: Game>() -> Result<(), DeclarationError> {
+    let mut names = BTreeSet::new();
+    for name in G::Calendar::BOUNDARIES.iter().map(|b| b.name()) {
+        if name.is_empty() || RESERVED_NAMES.contains(&name) {
+            return Err(DeclarationError::BadBoundary(name));
+        }
+        if !names.insert(name) {
+            return Err(DeclarationError::DuplicateBoundary(name));
+        }
+    }
+    let registries = G::Registries::default();
+    let built_in = G::slots().iter().map(|slot| G::system(slot, &registries).0);
+    let unknown = std::iter::once(Cadence::At(G::Calendar::CHECKPOINT))
+        .chain(built_in)
+        .find_map(Cadence::unknown_boundary::<G>);
+    match unknown {
+        Some(b) => Err(DeclarationError::UnknownBoundary(b.name())),
+        None => Ok(()),
+    }
 }

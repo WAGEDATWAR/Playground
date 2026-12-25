@@ -2,6 +2,7 @@
 //! read as an example.) It shares nothing with
 //! Playground, so whatever compiles against it needs no Playground type.
 
+use crate::calendar::{Boundary, Cadence, Calendar};
 use crate::canon::{Canon, CanonError, ToCanon};
 use crate::event::Event;
 use crate::game::{Game, StateModule, StateTable};
@@ -135,8 +136,10 @@ impl GameInput<Ponds> for Rain {
 pub const FEED: Slot = Slot::new(1, "Feed");
 pub const TELL: Slot = Slot::new(2, "Tell");
 pub const REST: Slot = Slot::new(3, "Rest");
-/// A pond day.
-pub const DAY: u64 = 10;
+/// The only thing a pond knows about time: the tide comes in.
+pub const HIGH_TIDE: Boundary = Boundary::new("high_tide");
+/// Ticks from one high tide to the next.
+pub const TIDE: u64 = 10;
 
 /// Every fish gains as many grams as it rains.
 struct Feed;
@@ -155,10 +158,25 @@ impl System<Ponds> for Feed {
     }
 }
 
+/// The calendar: the tick.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Pace {
-    Tick,
-    Dawn,
+pub struct Tide(pub u64);
+
+impl Calendar<Ponds> for Tide {
+    const BOUNDARIES: &'static [Boundary] = &[HIGH_TIDE];
+    const CHECKPOINT: Boundary = HIGH_TIDE;
+
+    fn read(world: &PondWorld) -> Tide {
+        Tide(world.clock.tick())
+    }
+
+    fn crossed(&self, boundary: Boundary) -> bool {
+        boundary == HIGH_TIDE && self.0.is_multiple_of(TIDE)
+    }
+
+    fn period(&self) -> u64 {
+        self.0 / TIDE
+    }
 }
 
 impl Game for Ponds {
@@ -168,9 +186,7 @@ impl Game for Ponds {
     type Content = ();
     type Services = ();
     type Registries = ();
-    /// The tick.
-    type Flags = u64;
-    type Cadence = Pace;
+    type Calendar = Tide;
     const SCHEMA_VERSION: u32 = 7;
     const HASH_DOMAIN: &'static str = "ponds-v1";
     const REPLAY_FORMAT: &'static str = "ponds-replay";
@@ -192,24 +208,12 @@ impl Game for Ponds {
         SET.get_or_init(|| SlotSet::new([FEED, TELL, REST]).unwrap())
     }
 
-    fn system(slot: Slot, _: &()) -> (Pace, Box<dyn System<Ponds>>) {
+    fn system(slot: Slot, _: &()) -> (Cadence, Box<dyn System<Ponds>>) {
         match slot {
-            FEED => (Pace::Tick, Box::new(Feed)),
-            TELL => (Pace::Tick, Box::new(EventSystem(TELL.name()))),
-            other => (Pace::Dawn, Box::new(Idle(other.name()))),
+            FEED => (Cadence::TICK, Box::new(Feed)),
+            TELL => (Cadence::TICK, Box::new(EventSystem(TELL.name()))),
+            other => (Cadence::At(HIGH_TIDE), Box::new(Idle(other.name()))),
         }
-    }
-
-    fn flags(world: &PondWorld) -> u64 {
-        world.clock.tick()
-    }
-
-    fn due(cadence: Pace, tick: &u64) -> bool {
-        cadence == Pace::Tick || tick.is_multiple_of(DAY)
-    }
-
-    fn day_begun(tick: &u64) -> Option<u64> {
-        tick.is_multiple_of(DAY).then_some(tick / DAY)
     }
 
     /// Counts splashes in a stream counter, which is as good a place as any.

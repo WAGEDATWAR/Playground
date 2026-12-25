@@ -1,4 +1,5 @@
 use super::*;
+use crate::calendar::{Boundary, Cadence, Calendar};
 use crate::ext::{apply_set_field, ComponentDef, ExtError, ExtSchemas, FieldDef};
 use crate::game::{check_declaration, DeclarationError};
 use crate::hash::hash_canon;
@@ -167,9 +168,37 @@ fn pack_components_go_only_on_entities_the_game_allows() {
     assert_eq!(w.row_hashes("ext").unwrap().len(), 1);
 }
 
-/// `Ponds` with other table names.
-macro_rules! game_with_tables {
-    ($game:ident, $state:ident, $domain:literal, [$($name:literal),*]) => {
+/// A calendar with these boundaries, of which `$checkpoint` is the checkpoint.
+macro_rules! calendar {
+    ($name:ident, $checkpoint:literal, [$($boundary:literal),*]) => {
+        #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+        struct $name;
+        impl<G: Game> Calendar<G> for $name {
+            const BOUNDARIES: &'static [Boundary] = &[$(Boundary::new($boundary)),*];
+            const CHECKPOINT: Boundary = Boundary::new($checkpoint);
+            fn read(_: &World<G>) -> $name {
+                $name
+            }
+            fn crossed(&self, _: Boundary) -> bool {
+                false
+            }
+            fn period(&self) -> u64 {
+                0
+            }
+        }
+    };
+}
+
+calendar!(Calm, "dawn", ["dawn"]);
+calendar!(NoName, "", ["dawn", ""]);
+calendar!(Reserved, "tick", ["dawn", "tick"]);
+calendar!(TwoDawns, "dawn", ["dawn", "dusk", "dawn"]);
+calendar!(NoSuchCheckpoint, "dusk", ["dawn"]);
+calendar!(NoDawn, "dusk", ["dusk"]);
+
+/// `Ponds` with other table names and another calendar. Its systems run at dawn.
+macro_rules! game_with {
+    ($game:ident, $state:ident, $calendar:ident, $domain:literal, [$($name:literal),*]) => {
         #[derive(Copy, Clone, Debug, PartialEq, Eq)]
         struct $game;
         #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -189,8 +218,7 @@ macro_rules! game_with_tables {
             type Content = ();
             type Services = ();
             type Registries = ();
-            type Flags = ();
-            type Cadence = ();
+            type Calendar = $calendar;
             const REPLAY_FORMAT: &'static str = "none";
             const REPLAY_VERSION: u32 = 1;
             const PROFILE: &'static str = "none";
@@ -205,24 +233,22 @@ macro_rules! game_with_tables {
             fn slots() -> &'static SlotSet {
                 Ponds::slots()
             }
-            fn system(slot: Slot, _: &()) -> ((), Box<dyn System<$game>>) {
-                ((), Box::new(Idle(slot.name())))
-            }
-            fn flags(_: &World<$game>) {}
-            fn due(_: (), _: &()) -> bool {
-                true
-            }
-            fn day_begun(_: &()) -> Option<u64> {
-                None
+            fn system(slot: Slot, _: &()) -> (Cadence, Box<dyn System<$game>>) {
+                (Cadence::At(Boundary::new("dawn")), Box::new(Idle(slot.name())))
             }
         }
     };
 }
 
-game_with_tables!(Twice, TwiceState, "t", ["a", "b", "a"]);
-game_with_tables!(Shadow, ShadowState, "s", ["clock"]);
-game_with_tables!(Blank, BlankState, "b", [""]);
-game_with_tables!(NoDomain, NoDomainState, "", ["a"]);
+game_with!(Twice, TwiceState, Calm, "t", ["a", "b", "a"]);
+game_with!(Shadow, ShadowState, Calm, "s", ["clock"]);
+game_with!(Blank, BlankState, Calm, "b", [""]);
+game_with!(NoDomain, NoDomainState, Calm, "", ["a"]);
+game_with!(Unnamed, UnnamedState, NoName, "u", ["a"]);
+game_with!(Taken, TakenState, Reserved, "r", ["a"]);
+game_with!(Double, DoubleState, TwoDawns, "d", ["a"]);
+game_with!(Unchecked, UncheckedState, NoSuchCheckpoint, "c", ["a"]);
+game_with!(NeverRuns, NeverRunsState, NoDawn, "n", ["a"]);
 
 #[test]
 fn a_declaration_that_would_lose_data_is_refused() {
@@ -242,6 +268,27 @@ fn a_declaration_that_would_lose_data_is_refused() {
     assert_eq!(
         check_declaration::<NoDomain>(),
         Err(DeclarationError::BlankHashDomain)
+    );
+}
+
+#[test]
+fn a_calendar_that_would_stop_systems_or_logs_from_working_is_refused() {
+    use DeclarationError::{BadBoundary, DuplicateBoundary, UnknownBoundary};
+    assert_eq!(check_declaration::<Unnamed>(), Err(BadBoundary("")));
+    assert_eq!(check_declaration::<Taken>(), Err(BadBoundary("tick")));
+    assert_eq!(
+        check_declaration::<Double>(),
+        Err(DuplicateBoundary("dawn"))
+    );
+    assert_eq!(
+        check_declaration::<Unchecked>(),
+        Err(UnknownBoundary("dusk")),
+        "the checkpoint"
+    );
+    assert_eq!(
+        check_declaration::<NeverRuns>(),
+        Err(UnknownBoundary("dawn")),
+        "a built-in system"
     );
 }
 

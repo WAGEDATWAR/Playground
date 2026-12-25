@@ -1,6 +1,7 @@
 use super::*;
+use crate::calendar::Boundary;
 use crate::hooks::{HookHost, HookPoint};
-use crate::toy::{pond, Pace, PondWorld, Ponds, DAY, FEED, REST, TELL};
+use crate::toy::{pond, PondWorld, Ponds, Tide, FEED, HIGH_TIDE, REST, TELL, TIDE};
 use std::sync::{Arc, Mutex};
 
 type Log = Arc<Mutex<Vec<String>>>;
@@ -39,12 +40,12 @@ impl PackHost<Ponds> for Listener {
     }
 }
 
-fn add(p: &mut Pipeline<Ponds>, slot: Slot, at: Placement, pace: Pace, s: Emitter) {
+fn add(p: &mut Pipeline<Ponds>, slot: Slot, at: Placement, pace: Cadence, s: Emitter) {
     p.add_extension(slot, at, pace, Box::new(s)).unwrap();
 }
 
 fn run(p: &mut Pipeline<Ponds>, tick: u64, hooks: &mut Hooks<Ponds>) -> TickReport<Ponds> {
-    let mut report = TickReport::new(tick, tick);
+    let mut report = TickReport::new(tick, Tide(tick));
     p.run(&mut pond(&[]), &mut report, &mut (), hooks, true);
     report
 }
@@ -53,20 +54,26 @@ fn run(p: &mut Pipeline<Ponds>, tick: u64, hooks: &mut Hooks<Ponds>) -> TickRepo
 fn slots_run_in_order_with_extensions_around_them_when_they_are_due() {
     let mut p: Pipeline<Ponds> = Pipeline::new();
     use Placement::{After, Before};
-    add(&mut p, REST, After, Pace::Tick, Emitter("k.z", "a"));
-    add(&mut p, FEED, After, Pace::Tick, Emitter("k.late", "a"));
-    add(&mut p, FEED, After, Pace::Tick, Emitter("k.early", "a"));
-    add(&mut p, FEED, Before, Pace::Dawn, Emitter("k.dawn", "a"));
+    add(&mut p, REST, After, Cadence::TICK, Emitter("k.z", "a"));
+    add(&mut p, FEED, After, Cadence::TICK, Emitter("k.late", "a"));
+    add(&mut p, FEED, After, Cadence::TICK, Emitter("k.early", "a"));
+    add(
+        &mut p,
+        FEED,
+        Before,
+        Cadence::At(HIGH_TIDE),
+        Emitter("k.tide", "a"),
+    );
     // After one slot in registration order, not by name.
-    let all = ["k.dawn", "Feed", "k.late", "k.early", "Tell", "Rest", "k.z"];
+    let all = ["k.tide", "Feed", "k.late", "k.early", "Tell", "Rest", "k.z"];
     assert_eq!(p.order(), all);
-    assert_eq!(run(&mut p, DAY, &mut None).ran, all);
-    let ordinary = run(&mut p, DAY + 1, &mut None);
+    assert_eq!(run(&mut p, TIDE, &mut None).ran, all);
+    let ordinary = run(&mut p, TIDE + 1, &mut None);
     assert_eq!(ordinary.ran, ["Feed", "k.late", "k.early", "Tell", "k.z"]);
     assert_eq!(ordinary.events.len(), 3);
     assert_eq!(
         p.describe().first().unwrap(),
-        &("k.dawn".to_owned(), "before", Pace::Dawn)
+        &("k.tide".to_owned(), "before", Cadence::At(HIGH_TIDE))
     );
 
     assert!(p.remove_extension("k.late"));
@@ -75,18 +82,18 @@ fn slots_run_in_order_with_extensions_around_them_when_they_are_due() {
     p.set_builtin(FEED, Box::new(Emitter("Feed2", "a")));
     assert_eq!(
         p.order(),
-        ["k.dawn", "Feed2", "k.early", "Tell", "Rest", "k.z"]
+        ["k.tide", "Feed2", "k.early", "Tell", "Rest", "k.z"]
     );
 }
 
 #[test]
-fn an_extension_needs_its_own_id_and_a_slot_of_this_game() {
+fn an_extension_needs_its_own_id_and_a_slot_and_boundary_of_this_game() {
     let mut p: Pipeline<Ponds> = Pipeline::new();
     let mut try_add = |slot: Slot, id| {
         p.add_extension(
             slot,
             Placement::After,
-            Pace::Tick,
+            Cadence::TICK,
             Box::new(Emitter(id, "a")),
         )
     };
@@ -98,16 +105,45 @@ fn an_extension_needs_its_own_id_and_a_slot_of_this_game() {
         try_add(Slot::new(9, "MovementSystem"), "k.y"),
         Err(RegisterError::UnknownSlot("MovementSystem"))
     );
+    let dawn = Cadence::At(Boundary::new("dawn"));
+    let late = Box::new(Emitter("k.z", "a"));
+    let r = p.add_extension(FEED, Placement::After, dawn, late);
+    assert_eq!(r, Err(RegisterError::UnknownBoundary("dawn")));
+    assert_eq!(p.order(), ["Feed", "k.x", "Tell", "Rest"]);
 }
 
 #[test]
 fn packs_hear_the_events_from_before_the_event_system_and_only_those() {
     let mut p: Pipeline<Ponds> = Pipeline::new();
     use Placement::{After, Before};
-    add(&mut p, FEED, Before, Pace::Tick, Emitter("one", "splash"));
-    add(&mut p, FEED, After, Pace::Tick, Emitter("other", "ripple"));
-    add(&mut p, TELL, Before, Pace::Tick, Emitter("two", "splash"));
-    add(&mut p, TELL, After, Pace::Tick, Emitter("three", "splash"));
+    add(
+        &mut p,
+        FEED,
+        Before,
+        Cadence::TICK,
+        Emitter("one", "splash"),
+    );
+    add(
+        &mut p,
+        FEED,
+        After,
+        Cadence::TICK,
+        Emitter("other", "ripple"),
+    );
+    add(
+        &mut p,
+        TELL,
+        Before,
+        Cadence::TICK,
+        Emitter("two", "splash"),
+    );
+    add(
+        &mut p,
+        TELL,
+        After,
+        Cadence::TICK,
+        Emitter("three", "splash"),
+    );
     let log = Log::default();
     let mut hooks: Hooks<Ponds> = Some(Box::new(Listener(Arc::clone(&log))));
     let first = run(&mut p, 7, &mut hooks);
@@ -125,12 +161,12 @@ fn packs_hear_the_events_from_before_the_event_system_and_only_those() {
 fn the_game_sees_every_event_a_system_emits() {
     let mut p: Pipeline<Ponds> = Pipeline::new();
     let at = Placement::After;
-    add(&mut p, FEED, at, Pace::Tick, Emitter("one", "splash"));
-    add(&mut p, REST, at, Pace::Tick, Emitter("two", "splash"));
+    add(&mut p, FEED, at, Cadence::TICK, Emitter("one", "splash"));
+    add(&mut p, REST, at, Cadence::TICK, Emitter("two", "splash"));
     let mut w = pond(&[]);
     p.run(
         &mut w,
-        &mut TickReport::new(1, 1),
+        &mut TickReport::new(1, Tide(1)),
         &mut (),
         &mut None,
         false,

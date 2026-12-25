@@ -3,8 +3,8 @@
 
 use crate::world::Playground;
 pub use ob_kernel::replay::{
-    bisect, build_sim, diff_logs, replay, ContentRefRecord, DayHashRecord, DayMismatch, LogDiff,
-    Mismatch, ReplayError, ReplayOutcome,
+    bisect, build_sim, diff_logs, replay, CheckpointMismatch, CheckpointRecord, ContentRefRecord,
+    LogDiff, Mismatch, ReplayError, ReplayOutcome,
 };
 
 pub type ReplayLog = ob_kernel::replay::ReplayLog<Playground>;
@@ -82,10 +82,10 @@ mod tests {
     #[test]
     fn a_recorded_run_replays_identically() {
         let log = recorded(3);
-        assert_eq!(log.day_hashes.len(), 3);
+        assert_eq!(log.checkpoints.len(), 3);
         assert_eq!(log.inputs.len(), 3);
         assert!(
-            log.day_hashes.iter().all(|d| d.tables.len() == 14),
+            log.checkpoints.iter().all(|d| d.tables.len() == 14),
             "per-table hashes are recorded"
         );
         let out = replay(&log, None).unwrap();
@@ -110,23 +110,23 @@ mod tests {
         }
         let out = replay(&log, None).unwrap();
         assert!(!out.ok());
-        let day1 = out.mismatches.iter().find(|m| m.day == Some(1)).unwrap();
+        let day1 = out.mismatches.iter().find(|m| m.period == Some(1)).unwrap();
         assert_eq!(
             day1.tables,
             vec!["probe".to_owned()],
             "only the probe table changed"
         );
         assert!(
-            out.mismatches.iter().any(|m| m.day.is_none()),
+            out.mismatches.iter().any(|m| m.period.is_none()),
             "final hash must mismatch too"
         );
 
         let mut log = recorded(3);
-        if let Some(d) = log.day_hashes.get_mut(1) {
+        if let Some(d) = log.checkpoints.get_mut(1) {
             d.hash = "00".repeat(32);
         }
         let out = replay(&log, None).unwrap();
-        let days: Vec<_> = out.mismatches.iter().map(|m| m.day).collect();
+        let days: Vec<_> = out.mismatches.iter().map(|m| m.period).collect();
         assert_eq!(days, vec![Some(2)], "only the corrupted day is reported");
     }
 
@@ -261,8 +261,8 @@ mod tests {
         let d = diff_logs(&a, &b);
         assert!(!d.identical());
         assert_eq!(d.first_input_difference, Some(0));
-        let m = d.first_day_mismatch.unwrap();
-        assert_eq!((m.day, m.tick), (1, TICKS_PER_DAY));
+        let m = d.first_checkpoint_mismatch.unwrap();
+        assert_eq!((m.period, m.tick), (1, TICKS_PER_DAY));
         assert_eq!(m.tables, vec!["probe".to_owned()]);
         assert_eq!(d.final_tables, vec!["probe".to_owned()]);
         assert!(d.header_differences.is_empty());
@@ -359,7 +359,7 @@ mod tests {
                 trimmed.inputs.is_empty(),
                 "everything still pending moved into the snapshot"
             );
-            assert!(trimmed.day_hashes.iter().all(|d| d.tick > at));
+            assert!(trimmed.checkpoints.iter().all(|d| d.tick > at));
             let out = replay(&trimmed, None).unwrap();
             assert!(out.ok(), "trim at {at}: {:?}", out.mismatches);
             assert_eq!(out.final_hash.to_hex(), log.final_hash);

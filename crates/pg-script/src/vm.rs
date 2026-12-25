@@ -4,6 +4,8 @@
 //! is plain Rust data: integers, bounded strings, lists and string-keyed maps. The "integers only into the
 //! core" rule (§23.5) is enforced where Luau values are converted, in one place.
 
+/// How often a pack's system runs: the kernel's cadence, on a boundary of the game's calendar.
+pub use pg_core::pipeline::Cadence;
 use std::fmt;
 
 /// Limits on values crossing the boundary, so a script cannot hand the core an unbounded structure.
@@ -115,26 +117,6 @@ pub struct ComponentSpec {
     /// Sorted by field name.
     pub fields: Vec<FieldSpec>,
     pub version: u32,
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Cadence {
-    Tick,
-    Minute,
-    Slot,
-    Day,
-}
-
-impl Cadence {
-    pub fn parse(s: &str) -> Option<Cadence> {
-        match s {
-            "tick" => Some(Cadence::Tick),
-            "minute" => Some(Cadence::Minute),
-            "slot" => Some(Cadence::Slot),
-            "day" => Some(Cadence::Day),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

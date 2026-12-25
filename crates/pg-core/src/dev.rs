@@ -153,7 +153,7 @@ pub fn install(pipeline: &mut Pipeline) {
     let _ = pipeline.add_extension(
         SystemSlot::DayPlanner,
         Placement::Before,
-        Cadence::Day,
+        Cadence::At(crate::time::DAY),
         Box::new(DevDaySystem),
     );
 }

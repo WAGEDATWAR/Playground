@@ -468,7 +468,7 @@ impl ScriptVm for Sleepy {
         Ok(Registrations {
             systems: vec![SystemSpec {
                 id: "spin".into(),
-                cadence: Cadence::Minute,
+                cadence: Cadence::At(pg_core::time::MINUTE),
                 after: None,
                 kind: "pawn".into(),
                 with: Vec::new(),

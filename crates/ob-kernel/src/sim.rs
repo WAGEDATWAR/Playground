@@ -1,15 +1,16 @@
 //! The simulation driver: one `step()` is one tick (Blueprint §6.2).
 //!
 //! 1. Apply the inputs stamped with the current tick, in `(kind, actor, seq)` order.
-//! 2. Advance the clock and ask the game for the time-boundary flags of the tick entered.
+//! 2. Advance the clock and ask the game's calendar about the tick entered.
 //! 3. Run the pipeline's due systems in their fixed order.
-//! 4. On a day boundary, record the state hash.
+//! 4. At a checkpoint of the calendar, record the state hash.
 //! 5. Return a [`TickReport`].
 //!
 //! `Sim` owns no clock and no randomness source; the runtime decides when to call `step()`. It also owns
 //! the derived services the game's systems use, the installed script host and, optionally, the loaded content
 //! that commands may need.
 
+use crate::calendar::Calendar;
 use crate::event::Event;
 use crate::game::Game;
 use crate::hash::{combine_table_hashes, StateHash};
@@ -21,12 +22,12 @@ use crate::tick::ClockOverflow;
 use crate::world::World;
 use std::sync::Arc;
 
-/// The hash recorded when a day boundary was crossed.
+/// The state hash recorded on a tick that crossed the calendar's checkpoint ([`Calendar::CHECKPOINT`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DayHash {
-    /// Index of the day that just began.
-    pub day: u64,
-    /// The tick the boundary was crossed on.
+pub struct Checkpoint {
+    /// The number of the period that just began ([`Calendar::period`]).
+    pub period: u64,
+    /// The tick it began on.
     pub tick: u64,
     /// The combined state hash.
     pub hash: StateHash,
@@ -47,7 +48,7 @@ pub struct Sim<G: Game> {
     pipeline: Pipeline<G>,
     queue: InputQueue<G>,
     applied: Vec<StampedInput<G>>,
-    day_hashes: Vec<DayHash>,
+    checkpoints: Vec<Checkpoint>,
     trace: bool,
     services: G::Services,
     hooks: Hooks<G>,
@@ -61,7 +62,7 @@ impl<G: Game> Sim<G> {
             pipeline,
             queue: InputQueue::new(),
             applied: Vec::new(),
-            day_hashes: Vec::new(),
+            checkpoints: Vec::new(),
             trace: false,
             services: G::Services::default(),
             hooks: None,
@@ -161,8 +162,8 @@ impl<G: Game> Sim<G> {
         &self.applied
     }
 
-    pub fn day_hashes(&self) -> &[DayHash] {
-        &self.day_hashes
+    pub fn checkpoints(&self) -> &[Checkpoint] {
+        &self.checkpoints
     }
 
     /// Queues `input` to apply when the clock is at `tick`.
@@ -212,10 +213,10 @@ impl<G: Game> Sim<G> {
         let inputs_applied = u32::try_from(due.len()).unwrap_or(u32::MAX);
         self.applied.extend(due);
 
-        // 2. Advance the clock; flags describe the tick just entered.
+        // 2. Advance the clock; the calendar describes the tick just entered.
         self.world.clock.advance()?;
         let tick = self.world.clock.tick();
-        let flags = G::flags(&self.world);
+        let flags = G::Calendar::read(&self.world);
 
         // 3. Systems.
         let mut report = TickReport::new(tick, flags);
@@ -236,13 +237,13 @@ impl<G: Game> Sim<G> {
             debug_assert!(problems.is_empty(), "invalid events: {problems:?}");
         }
 
-        // 4. Day boundary: record the state hash.
-        if let Some(day) = G::day_begun(&flags) {
+        // 4. Checkpoint: record the state hash.
+        if flags.crossed(G::Calendar::CHECKPOINT) {
             let tables = self.world.table_hashes();
             let hash = combine_table_hashes(tables.iter().map(|(name, h)| (*name, *h)));
-            report.day_hash = Some(hash);
-            self.day_hashes.push(DayHash {
-                day,
+            report.checkpoint = Some(hash);
+            self.checkpoints.push(Checkpoint {
+                period: flags.period(),
                 tick,
                 hash,
                 tables,

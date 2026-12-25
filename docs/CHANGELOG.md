@@ -5,6 +5,10 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-25
+- Oberon X6 (D-107, Blueprint v3.31): the engine no longer knows about minutes, schedule slots or days. It counts ticks, and a game supplies a calendar with named boundaries; a system runs every so many ticks or on one of those boundaries. Playground's calendar is unchanged and lives in `pg-core`. No behaviour, save, log format or hash changed, and no measurable cost.
+- `ob-sample` now has days and seasons of different lengths, and its trees drink four times a day.
+- A system that waits for a boundary the game does not have is refused when it is registered, instead of silently never running.
+- Docs: DF-094 added (budgets and detail levels for systems).
 - Oberon X5 (D-106, Blueprint v3.30): the tick, commands and replay now belong to the engine. `ob-kernel` runs the systems, the input queue, replay (with diff and bisect) and the shadow check for any game; Playground declares its commands, system slots, services, event kinds and sentences. The event catalog moved to `ob-content`. No behaviour, save, log format or hash changed, and no measurable cost. DF-076 closed.
 - New crate `ob-sample`: a small orchard game that uses only engine crates (`cargo run -p ob-sample -- <seed>`). New crate `ob-conformance`: nine checks on determinism, saves and replay that both games pass.
 - Fixed: `pg replay --bisect` on two trimmed logs could report a later tick than the one where they first differ.

@@ -23,7 +23,7 @@ use crate::replay::{PROFILE_DEV, REPLAY_FORMAT, REPLAY_VERSION};
 use crate::rng::{StreamSet, Streams};
 use crate::social::{Household, Relationship, Relationships};
 use crate::table::Table;
-use crate::time::{flags_for, SlotMinutes, TimeFlags};
+use crate::time::{SlotMinutes, TimeFlags};
 use crate::town::Town;
 pub use ob_kernel::game::{Game, StateModule, StateTable};
 use ob_kernel::world::read_table;
@@ -163,7 +163,7 @@ impl From<OccupancyError> for WorldError {
     }
 }
 
-/// Playground, as the kernel sees it (Oberon steps X4 and X5, D-105, D-106).
+/// Playground, as the kernel sees it (Oberon steps X4 to X6, D-105 to D-107).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Playground;
 
@@ -174,8 +174,7 @@ impl Game for Playground {
     type Content = ContentSet;
     type Services = Services;
     type Registries = Registries;
-    type Flags = TimeFlags;
-    type Cadence = Cadence;
+    type Calendar = TimeFlags;
     const SCHEMA_VERSION: u32 = SCHEMA_VERSION;
     const HASH_DOMAIN: &'static str = "pg-rows-v1";
     const REPLAY_FORMAT: &'static str = REPLAY_FORMAT;
@@ -214,18 +213,6 @@ impl Game for Playground {
             crate::life::install(pipeline, Arc::new(content.game().clone()));
             pipeline.remove_extension("dev.day");
         }
-    }
-
-    fn flags(world: &WorldState) -> TimeFlags {
-        flags_for(world.clock.tick(), world.game.settings.slot_minutes)
-    }
-
-    fn due(cadence: Cadence, flags: &TimeFlags) -> bool {
-        cadence.due(flags)
-    }
-
-    fn day_begun(flags: &TimeFlags) -> Option<u64> {
-        flags.new_day.then_some(flags.day)
     }
 
     fn on_event(world: &mut WorldState, event: &Event) {

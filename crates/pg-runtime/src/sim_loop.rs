@@ -340,7 +340,7 @@ impl SimLoop {
         let stepped = guarded(|| self.sim.step());
         match stepped {
             Ok(Ok(report)) => {
-                if let Some(h) = report.day_hash {
+                if let Some(h) = report.checkpoint {
                     self.day_hash = h.short();
                 }
                 self.to_console(&report.events);
@@ -491,7 +491,7 @@ impl SimLoop {
             content: self.cfg.content_refs.clone(),
             ticks: until.saturating_sub(from.tick),
             inputs,
-            day_hashes: Vec::new(),
+            checkpoints: Vec::new(),
             final_hash: String::new(),
             final_tables: Vec::new(),
             start: Some(StartState {

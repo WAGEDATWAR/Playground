@@ -2,6 +2,7 @@
 //! real one goes wrong.
 
 use ob_conformance::{check, Subject, CHECKS};
+use ob_kernel::calendar::{Boundary, Cadence, Calendar};
 use ob_kernel::canon::{Canon, CanonError, ToCanon};
 use ob_kernel::event::Event;
 use ob_kernel::game::{Game, StateModule, StateTable};
@@ -70,6 +71,27 @@ impl<G: Game<State = Count>, F: FnMut(&mut Count) + Send> System<G> for Tally<F>
     }
 }
 
+/// Every twenty ticks a round ends.
+const ROUND: Boundary = Boundary::new("round");
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+struct Rounds(u64);
+
+impl<G: Game> Calendar<G> for Rounds {
+    const BOUNDARIES: &'static [Boundary] = &[ROUND];
+    const CHECKPOINT: Boundary = ROUND;
+
+    fn read(world: &World<G>) -> Rounds {
+        Rounds(world.clock.tick())
+    }
+    fn crossed(&self, boundary: Boundary) -> bool {
+        boundary == ROUND && self.0.is_multiple_of(20)
+    }
+    fn period(&self) -> u64 {
+        self.0 / 20
+    }
+}
+
 macro_rules! game {
     ($name:ident, $tally:expr) => {
         #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -82,8 +104,7 @@ macro_rules! game {
             type Content = ();
             type Services = ();
             type Registries = ();
-            type Flags = u64;
-            type Cadence = ();
+            type Calendar = Rounds;
             const SCHEMA_VERSION: u32 = 1;
             const HASH_DOMAIN: &'static str = "count-v1";
             const REPLAY_FORMAT: &'static str = "count-replay";
@@ -102,17 +123,8 @@ macro_rules! game {
                 static SET: OnceLock<SlotSet> = OnceLock::new();
                 SET.get_or_init(|| SlotSet::new([SLOT]).unwrap())
             }
-            fn system(_: Slot, _: &()) -> ((), Box<dyn System<$name>>) {
-                ((), Box::new(Tally($tally)))
-            }
-            fn flags(world: &World<$name>) -> u64 {
-                world.clock.tick()
-            }
-            fn due(_: (), _: &u64) -> bool {
-                true
-            }
-            fn day_begun(tick: &u64) -> Option<u64> {
-                tick.is_multiple_of(20).then_some(tick / 20)
+            fn system(_: Slot, _: &()) -> (Cadence, Box<dyn System<$name>>) {
+                (Cadence::TICK, Box::new(Tally($tally)))
             }
         }
     };

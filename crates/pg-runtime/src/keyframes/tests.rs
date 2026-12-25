@@ -229,7 +229,7 @@ fn shadow_verification_catches_hidden_nondeterminism_and_names_the_table() {
             let _ = p.add_extension(
                 SystemSlot::Maintenance,
                 Placement::After,
-                Cadence::Tick,
+                Cadence::TICK,
                 Box::new(Leaky),
             );
             p
