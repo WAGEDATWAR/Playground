@@ -33,9 +33,10 @@ pub fn stamp(world: &WorldState) -> (usize, Option<u64>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+    use ob_content::{ComponentRegistry, DirPack, Limits};
     use pg_core::canon::ToCanon;
     use pg_core::commands::Command;
+    use pg_core::content::{load_pack, ContentSet};
     use pg_core::input::SimInput;
     use pg_core::pipeline::Pipeline;
     use pg_core::sim::Sim;

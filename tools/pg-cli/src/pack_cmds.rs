@@ -11,8 +11,9 @@
 
 use crate::args::{parse, Spec};
 use crate::shared::short;
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits, LoadedPack};
+use ob_content::{ComponentRegistry, DirPack, Limits};
 use pg_core::commands::Command;
+use pg_core::content::{load_pack, ContentSet, LoadedPack};
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::time::TICKS_PER_DAY;
@@ -44,8 +45,8 @@ pub fn pack_cmd(args: &[String]) -> Result<ExitCode, String> {
 
 pub fn schema_cmd(args: &[String]) -> Result<ExitCode, String> {
     let canon = match args.first().map(String::as_str) {
-        None | Some("manifest") => pg_content::jsonschema::manifest_schema(),
-        Some("templates") => pg_content::jsonschema::template_schema(&ComponentRegistry::builtin()),
+        None | Some("manifest") => ob_content::jsonschema::manifest_schema(),
+        Some("templates") => ob_content::jsonschema::template_schema(&ComponentRegistry::builtin()),
         Some(other) => {
             return Err(format!(
                 "unknown schema '{other}' (try manifest or templates)"

@@ -9,10 +9,10 @@
 //!   pair does not lose all sense of its history.
 //! * [`select_relevant_memories`] picks the memories that matter for a situation and says why.
 
+use crate::gamedata::MemoryParams;
 use crate::id::EntityId;
 use crate::social::Memory;
 use crate::world::WorldState;
-use pg_content::gamedata::MemoryParams;
 
 /// Why a memory left a pawn's mind.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

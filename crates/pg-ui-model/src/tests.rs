@@ -4,7 +4,7 @@
 use crate::app::{AppModel, LoginUi, Screen};
 use crate::types::*;
 use crate::widget::Widget;
-use pg_host::Secret;
+use ob_host::Secret;
 
 /// A translator that shows keys and arguments, so snapshots read the same in every language.
 fn show(key: &str, args: &[(&str, &str)]) -> String {
@@ -1094,7 +1094,7 @@ fn developer_mode_gates_the_overlay_and_turning_it_off_closes_it() {
 
 // ---- the developer console (milestone 1.3a) -------------------------------------------------------------
 
-use pg_host::console::{Entry, Severity};
+use ob_host::console::{Entry, Severity};
 
 fn log_entry(seq: u64, severity: Severity, text: &str) -> Entry {
     Entry {

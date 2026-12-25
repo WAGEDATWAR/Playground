@@ -262,7 +262,7 @@ fn every_event_a_rich_run_emits_is_declared_and_valid() {
 
 // ---- the developer console (milestone 1.3a) -------------------------------------------------------------
 
-use pg_host::console::Severity;
+use ob_host::console::Severity;
 
 #[test]
 fn every_builtin_event_kind_has_a_listed_console_severity_and_nothing_extra_is_listed() {

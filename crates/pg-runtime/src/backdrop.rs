@@ -6,8 +6,8 @@
 
 use crate::control::RunState;
 use crate::snapshot::RenderSnapshot;
-use pg_content::ContentSet;
 use pg_core::commands::Command;
+use pg_core::content::ContentSet;
 use pg_core::input::SimInput;
 use pg_core::pipeline::Pipeline;
 use pg_core::sim::Sim;
@@ -47,7 +47,8 @@ pub fn build(content: &Arc<ContentSet>) -> Option<RenderSnapshot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_content::{load_pack, ComponentRegistry, DirPack, Limits};
+    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use pg_core::content::load_pack;
 
     #[test]
     fn the_backdrop_is_a_populated_town_and_the_same_every_time() {

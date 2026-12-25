@@ -1,8 +1,9 @@
 //! Script packs under the runtime's determinism machinery: keyframes, rewind and shadow verification
 //! rebuild every VM from scratch, so they are the strongest check that scripts keep no hidden state.
 
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+use ob_content::{ComponentRegistry, DirPack, Limits};
 use pg_core::commands::Command;
+use pg_core::content::{load_pack, ContentSet};
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::{SimInput, StampedInput};
 use pg_core::sim::Sim;

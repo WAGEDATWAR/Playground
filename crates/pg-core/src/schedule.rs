@@ -14,7 +14,7 @@ use crate::id::EntityId;
 use crate::read::{ReadError, Reader};
 use crate::reason::ReasonCode;
 use crate::rng::{Key, Rng, Seed, Stream};
-use pg_content::ActionId;
+use ob_content::ActionId;
 use std::collections::BTreeMap;
 
 /// Reservation priority: a lower number is stronger and never yields to a higher number.

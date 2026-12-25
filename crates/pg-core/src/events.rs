@@ -8,9 +8,9 @@
 
 use crate::canon::Canon;
 use crate::pipeline::Event;
-use pg_content::schema::{Field, FieldSchema, ParamSchema};
-use pg_content::ValidationReport;
-use pg_host::console::Severity;
+use ob_content::schema::{Field, FieldSchema, ParamSchema};
+use ob_content::ValidationReport;
+use ob_host::console::Severity;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -657,7 +657,7 @@ impl EventCatalog {
             format!(
                 "event kind '{}' is not in the catalog{}",
                 e.kind,
-                pg_content::hints::hint(&e.kind, self.defs.keys().map(String::as_str))
+                ob_content::hints::hint(&e.kind, self.defs.keys().map(String::as_str))
             )
         })?;
         let mut report = ValidationReport::new();

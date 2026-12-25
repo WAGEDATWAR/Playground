@@ -14,13 +14,13 @@
 
 use crate::action::ActionDef;
 use crate::canon::{Canon, ToCanon};
+use crate::gamedata::GameData;
 use crate::id::{EntityId, Kind};
 use crate::memory;
 use crate::pipeline::TickCtx;
 use crate::reason::ReasonCode;
 use crate::social::Memory;
 use crate::world::WorldState;
-use pg_content::gamedata::GameData;
 
 /// The most preconditions or effects one action may declare.
 pub const MAX_PER_ACTION: usize = 8;
@@ -181,7 +181,7 @@ impl Precondition {
 /// condition, for the inspector and the event stream.
 fn refused(action: &ActionDef, why: impl Into<String>) -> ReasonCode {
     match &action.origin {
-        pg_content::Origin::Pack(pack) => ReasonCode::builtin(
+        ob_content::Origin::Pack(pack) => ReasonCode::builtin(
             "pack_precondition_failed",
             [
                 ("action", Canon::str(action.id.as_str())),

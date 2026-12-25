@@ -2012,10 +2012,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-ai"
+version = "0.0.1"
+dependencies = [
+ "ob-canon",
+ "ob-content",
+ "ob-host",
+ "ob-kernel",
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
 name = "ob-canon"
 version = "0.0.1"
 dependencies = [
  "proptest",
+]
+
+[[package]]
+name = "ob-content"
+version = "0.0.1"
+dependencies = [
+ "blake3",
+ "ob-canon",
+ "pg-api",
+]
+
+[[package]]
+name = "ob-host"
+version = "0.0.1"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
+name = "ob-host-os"
+version = "0.0.1"
+dependencies = [
+ "keyring",
+ "ob-host",
+ "rfd",
+ "ureq",
 ]
 
 [[package]]
@@ -2429,17 +2467,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
-name = "pg-ai"
-version = "0.0.1"
-dependencies = [
- "pg-content",
- "pg-core",
- "pg-host",
- "proptest",
- "serde_json",
-]
-
-[[package]]
 name = "pg-api"
 version = "0.0.1"
 
@@ -2450,11 +2477,11 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
- "pg-ai",
- "pg-content",
+ "ob-ai",
+ "ob-content",
+ "ob-host",
+ "ob-host-os",
  "pg-core",
- "pg-host",
- "pg-host-os",
  "pg-render",
  "pg-runtime",
  "pg-ui-model",
@@ -2466,12 +2493,12 @@ dependencies = [
 name = "pg-cli"
 version = "0.0.1"
 dependencies = [
- "pg-ai",
+ "ob-ai",
+ "ob-content",
+ "ob-host",
+ "ob-host-os",
  "pg-api",
- "pg-content",
  "pg-core",
- "pg-host",
- "pg-host-os",
  "pg-persist",
  "pg-runtime",
  "pg-script",
@@ -2479,41 +2506,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "pg-content"
-version = "0.0.1"
-dependencies = [
- "blake3",
- "ob-canon",
- "pg-api",
-]
-
-[[package]]
 name = "pg-core"
 version = "0.0.1"
 dependencies = [
  "ob-canon",
+ "ob-content",
+ "ob-host",
  "ob-kernel",
  "pg-api",
- "pg-content",
- "pg-host",
  "proptest",
-]
-
-[[package]]
-name = "pg-host"
-version = "0.0.1"
-dependencies = [
- "proptest",
-]
-
-[[package]]
-name = "pg-host-os"
-version = "0.0.1"
-dependencies = [
- "keyring",
- "pg-host",
- "rfd",
- "ureq",
 ]
 
 [[package]]
@@ -2521,9 +2522,9 @@ name = "pg-persist"
 version = "0.0.1"
 dependencies = [
  "blake3",
- "pg-content",
+ "ob-content",
+ "ob-host",
  "pg-core",
- "pg-host",
  "proptest",
  "ruzstd",
  "zip",
@@ -2541,10 +2542,10 @@ dependencies = [
 name = "pg-runtime"
 version = "0.0.1"
 dependencies = [
- "pg-ai",
- "pg-content",
+ "ob-ai",
+ "ob-content",
+ "ob-host",
  "pg-core",
- "pg-host",
  "pg-persist",
  "pg-script",
  "pg-ui-model",
@@ -2558,8 +2559,8 @@ name = "pg-script"
 version = "0.0.1"
 dependencies = [
  "mlua",
+ "ob-content",
  "pg-api",
- "pg-content",
  "pg-core",
 ]
 
@@ -2567,15 +2568,15 @@ dependencies = [
 name = "pg-ui-model"
 version = "0.0.1"
 dependencies = [
+ "ob-host",
  "pg-core",
- "pg-host",
 ]
 
 [[package]]
 name = "pg-worldgen"
 version = "0.0.1"
 dependencies = [
- "pg-content",
+ "ob-content",
  "pg-core",
 ]
 

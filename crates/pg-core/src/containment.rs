@@ -13,11 +13,12 @@
 //! [`DeletePolicy::Evict`] moves them to the owner's place, [`DeletePolicy::Forbid`] refuses. Every
 //! mutation is all-or-nothing.
 
+use crate::content::ContentSet;
 use crate::id::{EntityId, IdsExhausted, Kind};
 use crate::map::Tile;
 use crate::object::{ContainerState, Location, ObjectInstance, Parent};
 use crate::world::WorldState;
-use pg_content::{ContentSet, ResolvedTemplate, TemplateId, ValidationReport};
+use ob_content::{ResolvedTemplate, TemplateId, ValidationReport};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -678,8 +679,9 @@ pub fn validate_containment(world: &WorldState, content: &ContentSet) -> Validat
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::load_pack;
     use crate::map::MapKind;
-    use pg_content::{load_pack, ComponentRegistry, Limits, MemoryPack};
+    use ob_content::{ComponentRegistry, Limits, MemoryPack};
     use proptest::prelude::*;
 
     fn content() -> ContentSet {

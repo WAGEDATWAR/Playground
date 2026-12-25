@@ -1,7 +1,7 @@
 use super::*;
 use crate::canon::ToCanon;
-use pg_content::gamedata::{parse_files, KNOWN_FILES};
-use pg_content::report::ValidationReport;
+use crate::gamedata::{parse_files, KNOWN_FILES};
+use ob_content::report::ValidationReport;
 
 fn data() -> GameData {
     let root = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
@@ -289,9 +289,10 @@ fn a_generated_world_saves_loads_and_keeps_its_hash_and_defects_are_caught() {
 #[test]
 fn the_command_generates_through_the_input_log_and_a_second_one_is_refused() {
     use crate::commands::Command;
+    use crate::content::{load_pack, ContentSet};
     use crate::input::SimInput;
     use crate::sim::Sim;
-    use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+    use ob_content::{ComponentRegistry, DirPack, Limits};
     let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
     let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap();
     let content =

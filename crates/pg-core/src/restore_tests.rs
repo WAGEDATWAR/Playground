@@ -2,12 +2,13 @@
 
 use crate::canon::{json, Canon, ToCanon};
 use crate::commands::Command;
+use crate::content::{load_pack, ContentSet};
 use crate::id::{EntityId, Kind};
 use crate::input::SimInput;
 use crate::map::Tile;
 use crate::sim::Sim;
 use crate::world::{RestoreError, WorldState, SCHEMA_VERSION};
-use pg_content::{load_pack, ComponentRegistry, ContentSet, Limits, MemoryPack};
+use ob_content::{ComponentRegistry, Limits, MemoryPack};
 use proptest::prelude::*;
 use std::sync::Arc;
 

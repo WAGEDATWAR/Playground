@@ -12,6 +12,7 @@
 
 use crate::canon::{Canon, ToCanon};
 use crate::commands;
+use crate::content::ContentSet;
 use crate::dev;
 use crate::hash::{combine_table_hashes, StateHash};
 use crate::input::{InputQueue, SettingChange, SimInput, StampedInput, SubmitError};
@@ -19,7 +20,6 @@ use crate::path::BatchExecutor;
 use crate::pipeline::{Event, Pipeline, Services, TickReport};
 use crate::time::{flags_for, ClockOverflow, SlotMinutes};
 use crate::world::WorldState;
-use pg_content::ContentSet;
 use std::sync::Arc;
 
 /// The hash recorded when a day boundary was crossed.

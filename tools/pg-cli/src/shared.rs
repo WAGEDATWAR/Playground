@@ -1,6 +1,7 @@
 //! Helpers shared by the `pg` subcommands.
 
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+use ob_content::{ComponentRegistry, DirPack, Limits};
+use pg_core::content::{load_pack, ContentSet};
 use std::sync::Arc;
 
 /// The shipped base content, relative to the repository root.

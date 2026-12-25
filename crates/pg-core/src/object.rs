@@ -1,6 +1,6 @@
 //! Object instances and containment state (Blueprint §4.4).
 //!
-//! An object is made from a template (`pg-content`), lives either on a map tile or inside another
+//! An object is made from a template (`ob-content`), lives either on a map tile or inside another
 //! object's container, and owns the container slots its template defines. The logic that keeps these
 //! consistent is in [`crate::containment`].
 
@@ -8,7 +8,7 @@ use crate::canon::{Canon, ToCanon};
 use crate::id::EntityId;
 use crate::map::Tile;
 use crate::read::{ReadError, Reader};
-use pg_content::TemplateId;
+use ob_content::TemplateId;
 use std::collections::BTreeMap;
 
 /// The container an object sits in.

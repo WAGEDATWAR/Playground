@@ -1,18 +1,18 @@
 //! The device settings registry and file (suggestion S-025, Blueprint §13.1).
 //!
 //! `device_registry()` declares every device-scope setting the app knows: the runtime's own (autosave,
-//! focus-loss pause), the UI's (scale, window mode, vsync, language) and the AI settings from `pg-ai`.
+//! focus-loss pause), the UI's (scale, window mode, vsync, language) and the AI settings from `ob-ai`.
 //! [`DeviceFile`] reads and writes `settings/device.json` through it: bad entries keep their defaults and
 //! are reported, and sections the registry does not know (written by a newer build) are preserved on save.
 
-use pg_ai::settings::register_ai_settings;
-use pg_content::schema::Field;
-use pg_content::settings::{Scope, SettingsRegistry, SettingsValues};
-use pg_content::ValidationReport;
+use ob_ai::settings::register_ai_settings;
+use ob_content::schema::Field;
+use ob_content::settings::{Scope, SettingsRegistry, SettingsValues};
+use ob_content::ValidationReport;
+use ob_host::Storage;
 use pg_core::canon::{json, Canon};
-use pg_host::Storage;
 
-pub const DEVICE_FILE: &str = pg_ai::settings::DEVICE_FILE;
+pub const DEVICE_FILE: &str = ob_ai::settings::DEVICE_FILE;
 
 /// Every device setting the app knows.
 pub fn device_registry() -> SettingsRegistry {
@@ -105,7 +105,7 @@ impl<'a> DeviceFile<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_host::MemStorage;
+    use ob_host::MemStorage;
 
     #[test]
     fn the_registry_has_every_setting_with_valid_defaults() {

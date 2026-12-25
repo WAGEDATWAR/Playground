@@ -2,8 +2,9 @@
 //! services (milestone 0.10). Create, play, save, quit, relaunch and continue; settings; keys; the Player2
 //! sign-in; export and import; damaged and crashed worlds; and the string-table coverage of every screen.
 
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
-use pg_host::{FixedClock, MemLog, MemSecretStore, MemStorage, ScriptedNet, SecretStore, Storage};
+use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_host::{FixedClock, MemLog, MemSecretStore, MemStorage, ScriptedNet, SecretStore, Storage};
+use pg_core::content::{load_pack, ContentSet};
 use pg_runtime::app::{AppController, AppServices};
 use pg_ui_model::types::*;
 use pg_ui_model::{AppModel, Key, Screen, Widget};
@@ -71,7 +72,7 @@ impl Machine {
     fn launch_with_dialogs(
         &self,
         content: &Arc<ContentSet>,
-        dialogs: Arc<pg_host::ScriptedDialogs>,
+        dialogs: Arc<ob_host::ScriptedDialogs>,
     ) -> Driver {
         let mut svc = self.services();
         svc.dialogs = Some(dialogs);
@@ -440,7 +441,7 @@ fn cancelling_the_sign_in_stops_polling_and_a_failure_is_explained() {
         } else {
             r#"{"error":"authorization_pending"}"#
         };
-        Ok(pg_host::HttpResponse { status: if req.url.ends_with("/new") { 200 } else { 400 }, headers: vec![], body: body.to_owned() })
+        Ok(ob_host::HttpResponse { status: if req.url.ends_with("/new") { 200 } else { 400 }, headers: vec![], body: body.to_owned() })
     }));
     let mut d = m.launch(&c);
     d.click("main.options");
@@ -460,7 +461,7 @@ fn cancelling_the_sign_in_stops_polling_and_a_failure_is_explained() {
     assert!(m.secrets.get("playground.ai.player2").unwrap().is_none());
     // Offline: the player is told, and can try again.
     m.net
-        .set_handler(Box::new(|_| Err(pg_host::NetError::Offline)));
+        .set_handler(Box::new(|_| Err(ob_host::NetError::Offline)));
     d.click("ai.signin");
     d.settle(|d| d.text().contains("Sign-in failed"));
     assert!(d.text().contains("ai.signin"));
@@ -807,7 +808,7 @@ fn the_new_world_controls_shape_the_generated_town() {
 
 #[test]
 fn the_console_collects_what_the_app_and_the_simulation_report_at_their_severities() {
-    use pg_host::Severity;
+    use ob_host::Severity;
     let m = Machine::new();
     let c = content(&[]);
     let mut d = m.launch(&c);
@@ -887,7 +888,7 @@ fn the_console_never_holds_a_pasted_key() {
 fn export_and_import_use_the_system_dialogs_when_there_are_some_and_cancelling_does_nothing() {
     let m = Machine::new();
     let c = content(&[]);
-    let dialogs = Arc::new(pg_host::ScriptedDialogs::new());
+    let dialogs = Arc::new(ob_host::ScriptedDialogs::new());
     let mut d = m.launch_with_dialogs(&c, Arc::clone(&dialogs));
     d.click("main.new");
     d.type_into("new.name", "Dialog Town");
@@ -943,7 +944,7 @@ fn the_mods_screen_installs_enables_approves_and_removes_a_pack() {
     std::fs::create_dir_all(&data).unwrap();
     let m = Machine::new();
     let c = content(&[]);
-    let dialogs = Arc::new(pg_host::ScriptedDialogs::new());
+    let dialogs = Arc::new(ob_host::ScriptedDialogs::new());
     let mut svc = m.services();
     svc.dialogs = Some(dialogs.clone());
     svc.data_dir = Some(data.clone());
@@ -1039,7 +1040,7 @@ fn enabling_a_pack_turns_on_what_it_needs_and_installing_again_updates_it_in_pla
     std::fs::create_dir_all(&data).unwrap();
     let m = Machine::new();
     let c = content(&[]);
-    let dialogs = Arc::new(pg_host::ScriptedDialogs::new());
+    let dialogs = Arc::new(ob_host::ScriptedDialogs::new());
     let mut svc = m.services();
     svc.dialogs = Some(dialogs.clone());
     svc.data_dir = Some(data.clone());

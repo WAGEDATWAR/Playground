@@ -38,12 +38,12 @@ Go back to the latest work with `git checkout main`.
 cargo test --workspace
 ```
 
-The first run compiles everything (a few minutes); later runs are fast. You should see `test result: ok.` lines and no `FAILED`. At milestone 2.7 that is 984 tests. `cargo run -p pg-cli -- check` runs every developer check in one go. To run only one crate or a few tests:
+The first run compiles everything (a few minutes); later runs are fast. You should see `test result: ok.` lines and no `FAILED`. At Oberon X3 that is 996 tests. `cargo run -p pg-cli -- check` runs every developer check in one go. To run only one crate or a few tests:
 
 ```bash
 cargo test -p pg-core                  # just the simulation core
 cargo test -p pg-core movement         # only tests with "movement" in their name
-cargo test -p pg-content --test base_pack
+cargo test -p pg-core --test base_pack
 ```
 
 The same checks CI runs:
@@ -135,7 +135,9 @@ If you change something and a replay no longer matches, `pg replay --diff a.json
 | Path | What |
 | --- | --- |
 | `crates/pg-core` | The deterministic simulation core |
-| `crates/pg-content` | Templates, components, content packs |
+| `crates/ob-content` | Templates, components, content packs, settings and strings (Oberon) |
+| `crates/ob-host`, `crates/ob-host-os` | Storage, secrets, network and clock, and their desktop versions (Oberon) |
+| `crates/ob-ai` | AI providers and the client (Oberon) |
 | `crates/ob-canon` | Canonical values and the strict JSON parser (Oberon) |
 | `crates/ob-kernel` | Hashing, ids, tables, RNG, numerics, reader, test vectors (Oberon kernel; D-092) |
 | `crates/pg-script`, `crates/pg-api` | The Luau script host and the script API it offers |

@@ -9,6 +9,7 @@
 //! data alone, and [`bisect`] re-runs both in lockstep to find the first differing *tick*.
 
 use crate::canon::{Canon, CanonError, ToCanon};
+use crate::content::ContentSet;
 use crate::dev;
 use crate::hash::StateHash;
 use crate::input::StampedInput;
@@ -16,7 +17,6 @@ use crate::pipeline::Pipeline;
 use crate::sim::{DayHash, Sim, SimSnapshot};
 use crate::time::ClockOverflow;
 use crate::world::WorldState;
-use pg_content::ContentSet;
 use std::sync::Arc;
 
 pub const REPLAY_FORMAT: &str = "playground-replay";
@@ -699,11 +699,12 @@ pub fn bisect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::load_pack;
     use crate::id::{EntityId, Kind};
     use crate::input::{Command, SettingChange, SimInput};
     use crate::map::Tile;
     use crate::time::TICKS_PER_DAY;
-    use pg_content::{load_pack, ComponentRegistry, Limits, MemoryPack};
+    use ob_content::{ComponentRegistry, Limits, MemoryPack};
 
     fn cmd(c: Command) -> SimInput {
         SimInput::Command {

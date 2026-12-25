@@ -6,20 +6,20 @@
 //! decompressed form, is searched for the key. The one place the key legitimately appears is the
 //! authorization header of a request to an allow-listed provider host.
 
-use pg_ai::client::{AiClient, ClientConfig};
-use pg_ai::provider::{allowed_hosts, AiTask, Provider};
-use pg_ai::selfcheck::{NEEDLE, SENTINEL_KEY};
-use pg_ai::settings::{AiSettings, DeviceSettings, KeyManager};
+use ob_ai::client::{AiClient, ClientConfig};
+use ob_ai::provider::{allowed_hosts, AiTask, Provider};
+use ob_ai::selfcheck::{NEEDLE, SENTINEL_KEY};
+use ob_ai::settings::{AiSettings, DeviceSettings, KeyManager};
+use ob_host::{
+    AllowListNet, CancelToken, FixedClock, Level, LogSink, MemLog, MemSecretStore, MemStorage,
+    NetError, RedactingLog, ScriptedNet, Secret, Storage,
+};
 use pg_core::commands::Command;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::replay::ReplayLog;
 use pg_core::sim::Sim;
 use pg_core::world::WorldState;
-use pg_host::{
-    AllowListNet, CancelToken, FixedClock, Level, LogSink, MemLog, MemSecretStore, MemStorage,
-    NetError, RedactingLog, ScriptedNet, Secret, Storage,
-};
 use pg_persist::codec::{self, Container};
 use pg_persist::crash::{write_report, CrashInfo};
 use pg_persist::export::export_world;
@@ -208,7 +208,7 @@ fn the_sentinel_key_appears_nowhere_it_must_not() {
     let reqs = net.inner().requests();
     assert!(!reqs.is_empty());
     for r in &reqs {
-        assert!(pg_host::https_host(&r.url).is_some_and(|h| allowed_hosts().contains(&h.as_str())));
+        assert!(ob_host::https_host(&r.url).is_some_and(|h| allowed_hosts().contains(&h.as_str())));
         assert!(r.headers.iter().filter(|(_, v)| v.contains(NEEDLE)).count() == 1);
         assert!(!r.body.as_deref().unwrap_or("").contains(NEEDLE) && !r.url.contains(NEEDLE));
     }

@@ -8,8 +8,8 @@
 //!   bug report is one small file instead of a description.
 
 use crate::codec::{self, CodecError, Container};
-use pg_content::ContentSet;
 use pg_core::canon::{json, Canon, ToCanon};
+use pg_core::content::ContentSet;
 use pg_core::replay::{ReplayError, ReplayLog};
 use std::fmt;
 use std::sync::Arc;

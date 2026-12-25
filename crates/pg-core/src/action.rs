@@ -17,8 +17,8 @@ use crate::effects::{Effect, Precondition, MAX_PER_ACTION};
 use crate::map::Tile;
 use crate::pawn::Step;
 use crate::reason::ReasonCode;
-use pg_content::schema::{Field, FieldSchema, ParamSchema};
-use pg_content::{ActionId, Origin, ValidationReport};
+use ob_content::schema::{Field, FieldSchema, ParamSchema};
+use ob_content::{ActionId, Origin, ValidationReport};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -457,7 +457,7 @@ fn id(s: &str) -> ActionId {
 mod tests {
     use super::*;
     use crate::canon::ToCanon;
-    use pg_content::PackId;
+    use ob_content::PackId;
 
     fn tile(x: i32, y: i32) -> Canon {
         Tile::new(x, y).to_canon()

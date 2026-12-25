@@ -1,13 +1,14 @@
 use super::*;
 use crate::action::ActionRegistry;
 use crate::commands::Command;
+use crate::content::{load_pack, ContentSet};
 use crate::id::Kind;
 use crate::input::SimInput;
 use crate::map::MapKind;
 use crate::pawn::{Route, Step, Task};
 use crate::sim::Sim;
 use crate::social::Memory;
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+use ob_content::{ComponentRegistry, DirPack, Limits};
 
 fn content() -> Arc<ContentSet> {
     let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
@@ -101,7 +102,7 @@ fn set_need(sim: &mut Sim, id: EntityId, need: &str, v: i32) {
 fn performing(action: &str) -> Task {
     Task {
         reservation: 1,
-        action: pg_content::ActionId::new(action).unwrap(),
+        action: ob_content::ActionId::new(action).unwrap(),
         steps: vec![Step::PerformUntil(u64::MAX)],
         current: 0,
         moving: false,
@@ -667,12 +668,10 @@ fn a_pawn_without_an_occupation_falls_back_and_an_unknown_pawn_gets_nothing() {
     assert!(none.duties.is_empty() && none.urgent.is_empty());
 }
 
-fn gathering_leisure(
-    def: &pg_content::gamedata::OccupationDef,
-) -> pg_content::gamedata::LeisureDef {
+fn gathering_leisure(def: &crate::gamedata::OccupationDef) -> crate::gamedata::LeisureDef {
     def.leisure
         .iter()
-        .find(|l| l.place == pg_content::gamedata::PlaceKind::Gathering)
+        .find(|l| l.place == crate::gamedata::PlaceKind::Gathering)
         .cloned()
         .expect("every base occupation has a gathering option")
 }

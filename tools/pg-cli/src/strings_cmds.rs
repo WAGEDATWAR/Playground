@@ -1,7 +1,7 @@
 //! `pg strings`: inspect and lint the string tables (suggestion S-026).
 
 use crate::shared::{load_content, DEFAULT_CONTENT_DIR};
-use pg_content::strings::{pseudo, StringLint};
+use ob_content::strings::{pseudo, StringLint};
 use pg_core::reason::ReasonCode;
 use std::collections::BTreeSet;
 use std::process::ExitCode;

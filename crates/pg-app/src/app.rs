@@ -7,11 +7,12 @@ use crate::ui::{
     centered_column, collect_keys, draw_inline, draw_tree, draw_widgets, Drawn, FocusTracker,
 };
 use egui::{Color32, Frame};
-use pg_ai::login::CLIENT_ID;
-use pg_ai::provider::allowed_hosts;
-use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
-use pg_host::{AllowListNet, RedactingLog, SecretStore, StderrLog};
-use pg_host_os::{FsStorage, KeyringSecretStore, SystemClock, UreqNet};
+use ob_ai::login::CLIENT_ID;
+use ob_ai::provider::allowed_hosts;
+use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_host::{AllowListNet, RedactingLog, SecretStore, StderrLog};
+use ob_host_os::{FsStorage, KeyringSecretStore, SystemClock, UreqNet};
+use pg_core::content::{load_pack, ContentSet};
 use pg_runtime::app::{AppController, AppServices};
 use pg_ui_model::types::UiEvent;
 use pg_ui_model::{AppEffect, AppModel, Screen};
@@ -51,7 +52,7 @@ pub fn real_services(data_dir: &Path) -> Result<AppServices, String> {
         data_dir: Some(data_dir.to_path_buf()),
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         client_id: std::env::var("PG_PLAYER2_CLIENT_ID").unwrap_or_else(|_| CLIENT_ID.to_owned()),
-        dialogs: Some(Arc::new(pg_host_os::NativeDialogs::new("Playground world"))),
+        dialogs: Some(Arc::new(ob_host_os::NativeDialogs::new("Playground world"))),
     })
 }
 

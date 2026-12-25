@@ -7,13 +7,13 @@
 //! machine. [`apply_population`] puts a plan into a world.
 
 use crate::action::ActionRegistry;
+use crate::gamedata::{GameData, MemoryParams, RelationshipParams};
 use crate::id::{EntityId, Kind};
 use crate::map::Tile;
 use crate::rng::{Key, Rng, Seed, Stream};
 use crate::social::{Household, Memory, Occupation, PairKey, Relationship};
 use crate::world::{WorldError, WorldState};
-use pg_content::gamedata::{GameData, MemoryParams, RelationshipParams};
-use pg_content::{ActionId, ValidationReport};
+use ob_content::{ActionId, ValidationReport};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -220,7 +220,7 @@ pub fn check_occupations(data: &GameData, actions: &ActionRegistry) -> Validatio
                     path,
                     format!(
                         "'{activity}' is not a registered action{}",
-                        pg_content::hints::hint(activity, actions.iter().map(|a| a.id.as_str()))
+                        ob_content::hints::hint(activity, actions.iter().map(|a| a.id.as_str()))
                     ),
                 ),
                 Some(def) if !def.ai_proposable && def.id.as_str() == "meet_at" => report.warn(
@@ -516,10 +516,10 @@ pub fn apply_population(
 mod tests {
     use super::*;
     use crate::canon::ToCanon;
+    use crate::gamedata::{parse_files, KNOWN_FILES};
     use crate::map::MapKind;
     use ob_canon::json;
-    use pg_content::gamedata::{parse_files, KNOWN_FILES};
-    use pg_content::report::ValidationReport;
+    use ob_content::report::ValidationReport;
 
     fn data() -> GameData {
         let root = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));

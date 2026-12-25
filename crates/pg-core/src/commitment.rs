@@ -16,7 +16,7 @@ use crate::id::EntityId;
 use crate::read::{ReadError, Reader};
 use crate::reason::ReasonCode;
 use crate::schedule::CommitmentReq;
-use pg_content::ActionId;
+use ob_content::ActionId;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum CommitState {

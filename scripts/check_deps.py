@@ -2,7 +2,8 @@
 """Enforce the workspace dependency rule (Architecture Blueprint v2.0 §1, §2, §23.15).
 
 Fails if a workspace crate depends on a workspace crate outside its allowed set, if anything
-depends on pg-app, or if a forbidden external crate appears in a crate that must not use it.
+depends on pg-app, if an Oberon crate (ob-*) depends on a Playground crate (pg-*), or if a forbidden
+external crate appears in a crate that must not use it.
 Run from the repository root:  python scripts/check_deps.py
 """
 import json
@@ -10,25 +11,31 @@ import subprocess
 import sys
 
 ALLOWED = {
-    "pg-host": set(),
-    "pg-host-os": {"pg-host"},
+    "ob-host": set(),
+    "ob-host-os": {"ob-host"},
     "ob-canon": set(),
     "ob-kernel": {"ob-canon"},
-    "pg-content": {"ob-canon", "pg-api"},
-    "pg-core": {"ob-canon", "ob-kernel", "pg-content", "pg-host", "pg-api"},
+    "ob-content": {"ob-canon", "pg-api"},
+    "pg-core": {"ob-canon", "ob-kernel", "ob-content", "ob-host", "pg-api"},
     "pg-api": set(),
-    "pg-script": {"pg-core", "pg-api", "pg-content"},
-    "pg-persist": {"pg-core", "pg-content", "pg-host"},
-    "pg-ai": {"pg-core", "pg-content", "pg-host"},
-    "pg-worldgen": {"pg-core", "pg-content"},
-    "pg-ui-model": {"pg-core", "pg-host"},
-    "pg-runtime": {"pg-core", "pg-content", "pg-script", "pg-persist", "pg-ai",
-                   "pg-worldgen", "pg-ui-model", "pg-host"},
+    "pg-script": {"pg-core", "pg-api", "ob-content"},
+    "pg-persist": {"pg-core", "ob-content", "ob-host"},
+    "ob-ai": {"ob-canon", "ob-kernel", "ob-content", "ob-host"},
+    "pg-worldgen": {"pg-core", "ob-content"},
+    "pg-ui-model": {"pg-core", "ob-host"},
+    "pg-runtime": {"pg-core", "ob-content", "pg-script", "pg-persist", "ob-ai",
+                   "pg-worldgen", "pg-ui-model", "ob-host"},
     "pg-render": {"pg-ui-model"},
-    "pg-app": {"pg-runtime", "pg-render", "pg-host-os", "pg-ui-model", "pg-host", "pg-core",
-              "pg-content", "pg-ai"},
-    "pg-cli": {"pg-runtime", "pg-host-os", "pg-core", "pg-content", "pg-persist", "pg-host", "pg-ai",
+    "pg-app": {"pg-runtime", "pg-render", "ob-host-os", "pg-ui-model", "ob-host", "pg-core",
+              "ob-content", "ob-ai"},
+    "pg-cli": {"pg-runtime", "ob-host-os", "pg-core", "ob-content", "pg-persist", "ob-host", "ob-ai",
                "pg-script", "pg-api"},
+}
+
+# No Oberon crate may depend on a Playground crate (ED-016). These are the violations still to be undone;
+# the list only ever shrinks and is empty at Oberon X8. An entry that no longer happens must be removed.
+KNOWN_VIOLATIONS = {
+    ("ob-content", "pg-api"),       # hints and API_VERSION; pg-api splits into ob-api in X7
 }
 
 # External crates that only specific workspace crates may use.
@@ -37,7 +44,7 @@ RESTRICTED = {
     "wgpu": {"pg-render", "pg-app"},
     "winit": {"pg-render", "pg-app"},
     "egui": {"pg-app"},
-    "rfd": {"pg-host-os"},          # native file dialogs live behind the Dialogs trait
+    "rfd": {"ob-host-os"},          # native file dialogs live behind the Dialogs trait
     "rand": {"pg-cli"},             # never in the deterministic core or runtime logic
 }
 
@@ -47,6 +54,7 @@ def main() -> int:
         ["cargo", "metadata", "--format-version", "1", "--no-deps"], text=True))
     names = {p["name"] for p in meta["packages"]}
     errors = []
+    violations = set()
 
     for pkg in meta["packages"]:
         name = pkg["name"]
@@ -56,12 +64,19 @@ def main() -> int:
         for dep in pkg["dependencies"]:
             dname = dep["name"]
             if dname in names:
+                if name.startswith("ob-") and dname.startswith("pg-"):
+                    violations.add((name, dname))
                 if dname == "pg-app":
                     errors.append(f"{name}: nothing may depend on pg-app")
                 elif dname not in ALLOWED[name]:
                     errors.append(f"{name}: forbidden workspace dependency on {dname}")
             elif dname in RESTRICTED and name not in RESTRICTED[dname]:
                 errors.append(f"{name}: external crate '{dname}' is restricted to {sorted(RESTRICTED[dname])}")
+
+    for name, dname in sorted(violations - KNOWN_VIOLATIONS):
+        errors.append(f"{name}: an Oberon crate may not depend on a Playground crate ({dname})")
+    for name, dname in sorted(KNOWN_VIOLATIONS - violations):
+        errors.append(f"{name} no longer depends on {dname}: remove it from KNOWN_VIOLATIONS")
 
     for name in ALLOWED:
         if name not in names:
@@ -83,7 +98,7 @@ def main() -> int:
         for e in errors:
             print("  - " + e)
         return 1
-    print(f"dependency rule OK ({len(names)} crates)")
+    print(f"dependency rule OK ({len(names)} crates, {len(violations)} Oberon exception(s) left)")
     return 0
 
 

@@ -8,7 +8,7 @@
 //!   thread count, a freshly built pipeline) and compares the result with the recorded one: a mismatch
 //!   means the simulation depended on something other than its inputs.
 
-use pg_content::ContentSet;
+use pg_core::content::ContentSet;
 use pg_core::hash::StateHash;
 use pg_core::input::StampedInput;
 use pg_core::pipeline::Pipeline;

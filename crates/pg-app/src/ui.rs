@@ -7,7 +7,7 @@
 
 use crate::theme;
 use egui::{Align, Color32, Id, Key as EKey, Layout, Modifiers, RichText, Stroke};
-use pg_host::console::Severity;
+use ob_host::console::Severity;
 use pg_ui_model::layout::{self, DrawerLayout};
 use pg_ui_model::types::{Key, UiEvent};
 use pg_ui_model::widget::{

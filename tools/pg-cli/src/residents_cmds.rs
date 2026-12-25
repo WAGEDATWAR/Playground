@@ -244,7 +244,7 @@ recent conversations, as remembered:"
                     pg_core::conversation::Spoken::Written(t) => t.clone(),
                     pg_core::conversation::Spoken::Key { key, memory } => {
                         let phrase = memory.as_ref().map_or_else(String::new, |m| {
-                            text(&pg_content::gamedata::memory_phrase_key(m), &[])
+                            text(&pg_core::gamedata::memory_phrase_key(m), &[])
                         });
                         text(
                             key,

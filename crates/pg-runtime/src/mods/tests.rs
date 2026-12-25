@@ -1,5 +1,5 @@
 use super::*;
-use pg_host::MemStorage;
+use ob_host::MemStorage;
 
 fn root(p: &str) -> PathBuf {
     PathBuf::from(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR")))

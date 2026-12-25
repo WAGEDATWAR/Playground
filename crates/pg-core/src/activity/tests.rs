@@ -5,7 +5,7 @@ use crate::map::MapKind;
 use crate::pipeline::{Event, Pipeline};
 use crate::schedule::{Chore, DutyTemplate, PlanInputs};
 use crate::sim::Sim;
-use pg_content::ActionId;
+use ob_content::ActionId;
 
 const SLOT: u64 = 300; // ticks per 30-minute slot
 
@@ -617,7 +617,8 @@ fn no_plan_source_means_open_days_and_no_tasks() {
 // ---- what kept and broken plans leave behind (2.1) -------------------------------------------------
 
 fn outcome_data() -> Arc<GameData> {
-    use pg_content::{load_pack, ComponentRegistry, ContentSet, DirPack, Limits};
+    use crate::content::{load_pack, ContentSet};
+    use ob_content::{ComponentRegistry, DirPack, Limits};
     let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
     let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap_or_else(|r| panic!("{r}"));
     let set = ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap();
@@ -654,7 +655,7 @@ fn outcome_world() -> (Sim, EntityId, Vec<EntityId>) {
     (Sim::new(w, outcome_pipeline()), map, ids)
 }
 
-fn commitment_params() -> pg_content::gamedata::CommitmentOutcomes {
+fn commitment_params() -> crate::gamedata::CommitmentOutcomes {
     outcome_data()
         .relationships
         .as_ref()

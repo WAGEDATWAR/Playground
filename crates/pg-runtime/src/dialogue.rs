@@ -12,16 +12,16 @@
 //! client, a requests-per-minute cap, a response cache and the circuit breaker.
 
 use crate::pool::{JobHandle, WorkerPool};
-use pg_ai::client::{AiClient, AiStatus};
-use pg_ai::dialogue::{build_task, parse_lines, ContentRules, DialogueRequest};
-use pg_ai::settings::AiSettings;
+use ob_ai::client::{AiClient, AiStatus};
+use ob_ai::dialogue::{build_task, parse_lines, ContentRules, DialogueRequest};
+use ob_ai::settings::AiSettings;
+use ob_host::CancelToken;
 use pg_core::conversation::dialogue as fallback_dialogue;
 use pg_core::id::EntityId;
 use pg_core::memory::{select_relevant_memories, Context};
 use pg_core::pipeline::Event;
 use pg_core::sim::Sim;
 use pg_core::time::TICKS_PER_GAME_MINUTE;
-use pg_host::CancelToken;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
@@ -388,7 +388,7 @@ pub fn describe(
                 (given(&pb.name), given(&pa.name))
             };
             let phrase = l.memory.as_ref().map_or_else(String::new, |m| {
-                strings.text("en", &pg_content::gamedata::memory_phrase_key(m), &[])
+                strings.text("en", &pg_core::gamedata::memory_phrase_key(m), &[])
             });
             (
                 l.speaker,
@@ -411,7 +411,7 @@ pub fn describe(
             with: Some(b),
             topic: Some(&talk.topic),
         },
-        pg_ai::dialogue::MAX_MEMORIES,
+        ob_ai::dialogue::MAX_MEMORIES,
     )
     .into_iter()
     .map(|r| memory_text(r.memory, &pb.name, strings))
@@ -442,8 +442,8 @@ fn given(full: &str) -> &str {
 }
 
 fn game_label(
-    data: &pg_content::gamedata::GameData,
-    strings: &pg_content::strings::Strings,
+    data: &pg_core::gamedata::GameData,
+    strings: &ob_content::strings::Strings,
     label_id: &str,
 ) -> String {
     data.relationships
@@ -458,7 +458,7 @@ fn game_label(
 fn memory_text(
     m: &pg_core::social::Memory,
     other_name: &str,
-    strings: &pg_content::strings::Strings,
+    strings: &ob_content::strings::Strings,
 ) -> String {
     match &m.summary_key {
         Some(k) => strings.text("en", k, &[("other", other_name)]),

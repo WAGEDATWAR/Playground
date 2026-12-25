@@ -10,7 +10,7 @@ use crate::console::ConsoleModel;
 use crate::overlay::{Overlay, OverlayData};
 use crate::types::*;
 use crate::widget::{Tree, Widget};
-use pg_host::Secret;
+use ob_host::Secret;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -265,7 +265,7 @@ impl AppModel {
     }
 
     /// New console entries from the app (the shell asks for those after [`ConsoleModel::last_seq`]).
-    pub fn append_console(&mut self, entries: Vec<pg_host::console::Entry>) {
+    pub fn append_console(&mut self, entries: Vec<ob_host::console::Entry>) {
         self.console.append(entries);
     }
 

@@ -1,6 +1,6 @@
 # Playground on Oberon: split plan and roadmap
 
-**Status:** accepted (D-095; merged 2026-12-09). X3 starts after the Stage 2 gate (2.8). No step from X3 on is built yet.
+**Status:** accepted (D-095; merged 2026-12-09). X3 is built (D-103, 2026-12-23). Next: X4.
 **Builds on:** D-092 (Oberon exists), D-093 (X1), D-094 (X2), `docs/oberon/ENGINE-VS-GAME.md` (the register), `docs/proposals/engine-extraction.md` (the reasoning), Blueprint §2.1 (the binding layering and extraction invariants).
 **Scope:** Playground and Oberon only. Combat Engine is out of scope for this project (see §6).
 
@@ -18,7 +18,7 @@
 
 ## 2. What the code says today
 
-Line counts are `src/` totals at `8b1e161`.
+Line counts are `src/` totals at `8b1e161`, before X3; crate names are those of that commit.
 
 | Crate | Lines | Depends on | Reading |
 |---|---:|---|---|
@@ -130,7 +130,7 @@ Every step: one pull request into `main`; a Blueprint bump with §2 and §2.1 re
 
 | Step | Work | Size | Done when |
 |---|---|---|---|
-| **X3 Clean services and the content split** | Rename the already-clean crates: `pg-host` to `ob-host`, `pg-host-os` to `ob-host-os`. Split `pg-content` (S8): schema machinery, packs, manifest, validator, settings, strings, diff, reports become `ob-content`; `gamedata.rs` (Playground's tables) moves to the game side (into `pg-core` for now). Point `pg-ai` at `ob-kernel` so it no longer needs `pg-core`, then rename it `ob-ai`. Add the "no `ob-*` on `pg-*`" rule to `check_deps.py` with the shrinking allowlist. | S | Four more `ob-*` crates; `pg-core` no longer reaches into content internals; content hash unchanged |
+| **X3 Clean services and the content split** ✅ (D-103) | Rename the already-clean crates: `pg-host` to `ob-host`, `pg-host-os` to `ob-host-os`. Split `pg-content` (S8): schema machinery, packs, manifest, validator, settings, strings, diff, reports become `ob-content`; `gamedata.rs` (Playground's tables) moves to the game side (into `pg-core` for now). Point `pg-ai` at `ob-kernel` so it no longer needs `pg-core`, then rename it `ob-ai`. Add the "no `ob-*` on `pg-*`" rule to `check_deps.py` with the shrinking allowlist. | S | Four more `ob-*` crates; `pg-core` no longer reaches into content internals; content hash unchanged |
 | **X4 Kernel world and state modules (S3)** | `Game` and `StateModule` traits; `KernelWorld` (schema, meta, clock, id counters, rng counters, ext); Playground's 14 tables become `pg-core`'s `State`; `table_hashes()`/`row_hashes()` assembled from the kernel plus the game; the hash domain becomes `G::HASH_DOMAIN` (closes DF-075); RNG streams registered per game (closes DF-074); `hooks` and `ext` machinery move to `ob-kernel` (part of DF-076). Save canonical form unchanged, `SCHEMA_VERSION` unchanged. | L | `WorldState` is a type alias for `World<Playground>`; every pin identical; save fixtures load unchanged |
 | **X5 Generic tick, commands and replay (S2 runner, S4, S9)** | `System<G>`, `TickCtx<G>`, the `Pipeline` runner, `Sim<G>`, the input queue and `ReplayLog` (with diff, bisect and shadow verification) move to `ob-kernel`, generic over `G`. `Command` splits into kernel commands and `pg-core`'s `PgCommand` (`GenerateTown`, `RecordDialogue`, the `Dev*` set). `events` and `reason` machinery move; Playground's event kinds and sentence table are registered (closes DF-076). `pipeline::Services` becomes `G::Services`. **New:** `ob-sample` (a headless toy game: one kind, two tables, two systems, one command) and `ob-conformance` (same seed same hash, split run equals whole run, snapshot and restore equal, save round trip, replay and bisect, run for both games). | L | The golden replay, scenarios and digests identical; `ob-sample` passes `ob-conformance` using only `ob-*` crates. **Checkpoint for you:** the kernel boundary is proven |
 | **X6 Calendar and cadence (S5)** | The kernel counts ticks; a `Calendar` trait produces boundary flags; Playground's minute, slot and day calendar (`TICKS_PER_GAME_MINUTE = 10`, slot minutes from settings) moves to `pg-core`; cadence (`Tick`, `Minute`, `Slot`, `Day`) becomes "every N ticks or on a named calendar boundary". `ob-sample` uses a different calendar to prove it. | M | No minute, slot or day in `ob-kernel`; pins identical |

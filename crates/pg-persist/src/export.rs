@@ -13,9 +13,10 @@
 use crate::compat::{self, refs_from_reader, refs_to_canon, CompatReport, ContentRefRecord};
 use crate::migrate::{MigrateError, Migrations};
 use crate::store::{valid_world_id, SaveError, SaveReport, SlotStore};
-use pg_content::{ContentSet, ValidationReport};
+use ob_content::ValidationReport;
 use pg_core::canon::{json, Canon, ToCanon};
 use pg_core::containment::validate_containment;
+use pg_core::content::ContentSet;
 use pg_core::read::{ReadError, Root};
 use pg_core::world::WorldState;
 use std::fmt;
