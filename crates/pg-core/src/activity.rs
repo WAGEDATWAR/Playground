@@ -22,9 +22,10 @@ use crate::map::Tile;
 use crate::pawn::{Intent, Replan, Step, Task};
 use crate::pipeline::{System, TickCtx};
 use crate::reason::ReasonCode;
+use crate::reason::{Explain, SENTENCES};
 use crate::schedule::{plan_day_from, replan_from, reserve_commitment, DaySchedule, PlanInputs};
 use crate::time::TICKS_PER_DAY;
-use crate::world::{TownWorld, WorldState};
+use crate::world::{Playground, TownWorld, WorldState};
 use std::sync::Arc;
 
 /// Supplies the planner's inputs for a pawn's day. Pure: it reads the world and decides nothing random
@@ -89,8 +90,7 @@ impl DayPlannerSystem {
 /// Lets packs scale the pawn's appetite for planned leisure against leaving time open
 /// (`schedule.leisure_weight`).
 fn apply_leisure_hook(ctx: &mut TickCtx<'_>, pawn: EntityId, inputs: &mut PlanInputs) {
-    let (Some(point), Some(host)) = (crate::hooks::leisure_weight(), ctx.services.hooks.as_mut())
-    else {
+    let (Some(point), Some(host)) = (crate::hooks::leisure_weight(), ctx.hooks.as_mut()) else {
         return;
     };
     let answers = host.ask(point, &*ctx.world, pawn);
@@ -140,7 +140,7 @@ fn plan_pawn(ctx: &mut TickCtx<'_>, source: &dyn PlanSource, pawn: EntityId, fro
     ctx.mark_changed(pawn);
 }
 
-impl System for DayPlannerSystem {
+impl System<Playground> for DayPlannerSystem {
     fn id(&self) -> &str {
         "DayPlanner"
     }
@@ -209,7 +209,7 @@ impl ReservationActivatorSystem {
     }
 }
 
-impl System for ReservationActivatorSystem {
+impl System<Playground> for ReservationActivatorSystem {
     fn id(&self) -> &str {
         "ReservationActivator"
     }
@@ -302,7 +302,7 @@ impl TaskPlannerSystem {
     }
 }
 
-impl System for TaskPlannerSystem {
+impl System<Playground> for TaskPlannerSystem {
     fn id(&self) -> &str {
         "TaskPlanner"
     }
@@ -384,7 +384,7 @@ impl ActivitySystem {
     }
 }
 
-impl System for ActivitySystem {
+impl System<Playground> for ActivitySystem {
     fn id(&self) -> &str {
         "ActivitySystem"
     }
@@ -459,7 +459,7 @@ fn advance(
                     let code = p
                         .move_failure
                         .as_deref()
-                        .and_then(|f| ReasonCode::known_codes().find(|k| *k == f))
+                        .and_then(|f| SENTENCES.codes().find(|k| *k == f))
                         .unwrap_or("unreachable_or_too_far");
                     fail_task(ctx, pawn, ReasonCode::simple(code), true);
                     return;
@@ -596,7 +596,7 @@ impl CommitmentSystem {
     }
 }
 
-impl System for CommitmentSystem {
+impl System<Playground> for CommitmentSystem {
     fn id(&self) -> &str {
         "CommitmentSystem"
     }
@@ -807,8 +807,7 @@ fn evaluate_proposal(ctx: &mut TickCtx<'_>, c: &Commitment, data: Option<&GameDa
             .get(c.proposer, c.invitee)
             .map(|r| i64::from(r.affinity));
         if let Some(a) = affinity {
-            if let (Some(point), Some(host)) =
-                (crate::hooks::accept_modifier(), ctx.services.hooks.as_mut())
+            if let (Some(point), Some(host)) = (crate::hooks::accept_modifier(), ctx.hooks.as_mut())
             {
                 // Kept only when it moved something, so a neutral pack leaves no trace.
                 regard = crate::hooks::HookEffect::of(

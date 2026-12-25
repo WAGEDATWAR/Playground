@@ -3,7 +3,7 @@ use crate::input::{Command, SimInput};
 use crate::map::{MapKind, WATER};
 use crate::path::{BatchExecutor, PathJob, PathOutcome, SerialExecutor};
 use crate::pipeline::Pipeline;
-use crate::sim::Sim;
+use crate::sim::{Sim, TownSim};
 use crate::time::TICKS_PER_DAY;
 use crate::world::{TownWorld, WorldState};
 

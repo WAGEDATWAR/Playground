@@ -17,8 +17,11 @@ ALLOWED = {
     "ob-host-os": {"ob-host"},
     "ob-canon": set(),
     "ob-kernel": {"ob-canon"},
-    "ob-content": {"ob-canon", "pg-api"},
-    "pg-core": {"ob-canon", "ob-kernel", "ob-content", "ob-host", "pg-api"},
+    "ob-conformance": {"ob-kernel"},
+    "ob-sample": {"ob-kernel", "ob-conformance"},   # the proof of the boundary: only ob-* crates, ever
+    "ob-content": {"ob-canon", "ob-kernel", "ob-host", "pg-api"},
+    "pg-core": {"ob-canon", "ob-kernel", "ob-content", "ob-host", "pg-api",
+                "ob-conformance"},
     "pg-api": {"ob-kernel"},          # the hook point types it declares its points with
     "pg-script": {"pg-core", "pg-api", "ob-content"},
     "pg-persist": {"pg-core", "ob-content", "ob-host"},

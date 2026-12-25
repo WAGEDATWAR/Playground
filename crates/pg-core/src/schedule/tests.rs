@@ -1,5 +1,6 @@
 use super::*;
 use crate::id::Kind;
+use crate::reason::Explain;
 use proptest::prelude::*;
 
 fn act(name: &str) -> ActionId {

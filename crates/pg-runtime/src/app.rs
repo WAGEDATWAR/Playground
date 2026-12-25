@@ -28,6 +28,7 @@ use pg_core::commands::Command;
 use pg_core::content::ContentSet;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
+use pg_core::reason::Explain;
 use pg_core::world::WorldState;
 use pg_persist::compat::ContentRefRecord;
 use pg_persist::export::{commit_import, export_world, import_world, ImportOptions};

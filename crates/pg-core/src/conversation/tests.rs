@@ -3,7 +3,7 @@ use crate::commands::Command;
 use crate::content::{load_pack, ContentSet};
 use crate::hooks::{HookHost, HookPoint, PackHost};
 use crate::id::Kind;
-use crate::input::SimInput;
+use crate::input::{GameInput, SimInput};
 use crate::map::Tile;
 use crate::pawn::{Position, Task};
 use crate::sim::Sim;
@@ -298,7 +298,7 @@ fn a_talk_is_called_off_when_the_two_drift_apart_and_changes_nothing() {
 /// Answers `relationship.delta_modifier` with 0 and `memory.importance_modifier` with 2000.
 struct Packs;
 
-impl PackHost for Packs {}
+impl PackHost<Playground> for Packs {}
 
 impl HookHost<Playground> for Packs {
     fn ask(&mut self, point: &'static HookPoint, _w: &WorldState, _s: EntityId) -> Vec<i64> {

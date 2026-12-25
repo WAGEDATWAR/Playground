@@ -18,7 +18,7 @@ use pg_core::commands::Command;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::replay::ReplayLog;
-use pg_core::sim::Sim;
+use pg_core::sim::{Sim, TownSim};
 use pg_core::world::WorldState;
 use pg_persist::codec::{self, Container};
 use pg_persist::crash::{write_report, CrashInfo};

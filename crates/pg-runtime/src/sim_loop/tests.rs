@@ -4,7 +4,7 @@ use ob_host::{Faults, FixedClock, MemLog, MemStorage};
 use pg_core::id::{EntityId, Kind};
 use pg_core::map::{MapKind, Tile};
 use pg_core::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx};
-use pg_core::world::TownWorld;
+use pg_core::world::{Playground, TownWorld};
 use pg_persist::store::{LoadOptions, SlotStore};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -376,7 +376,7 @@ struct Bomb;
 
 static BOMB_AT: AtomicU64 = AtomicU64::new(u64::MAX);
 
-impl System for Bomb {
+impl System<Playground> for Bomb {
     fn id(&self) -> &str {
         "test.bomb"
     }
@@ -512,7 +512,7 @@ struct Leaky;
 
 static LEAK: AtomicU64 = AtomicU64::new(0);
 
-impl System for Leaky {
+impl System<Playground> for Leaky {
     fn id(&self) -> &str {
         "test.leaky"
     }

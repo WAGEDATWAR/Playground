@@ -28,12 +28,12 @@ use pg_api::HookPoint;
 use pg_core::action::{ActionDef, ActionRegistry, Restore, StepTemplate};
 use pg_core::canon::Canon;
 use pg_core::effects::{Effect, Precondition};
-use pg_core::events::{Category, EventCatalog};
+use pg_core::events::{builtin_catalog, Category};
 use pg_core::ext::{apply_set_field, ComponentDef, ExtSchemas, FieldDef};
 use pg_core::hooks::{HookHost, Overrun, PackComponent, PackHost};
 use pg_core::id::{EntityId, Kind, KindId};
-use pg_core::pipeline::Event;
 use pg_core::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx};
+use pg_core::pipeline::{Event, TownPipeline};
 use pg_core::world::{Playground, WorldState};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -349,9 +349,9 @@ fn canon_to_val(c: &Canon) -> Val {
 /// Events a pack may handle: catalogued kinds, except the pack diagnostics (a handler must not react to
 /// script errors, which are emitted after the EventSystem in any case).
 fn check_event_kind(kind: &str) -> Result<(), String> {
-    let catalog = EventCatalog::builtin();
+    let catalog = builtin_catalog();
     match catalog.get(kind) {
-        Some(def) if def.category == Category::Pack => Err(format!(
+        Some(def) if def.category == Category::PACK => Err(format!(
             "events of kind '{kind}' are pack diagnostics and cannot be handled"
         )),
         Some(_) => Ok(()),
@@ -1097,7 +1097,7 @@ struct ScriptSystem {
     system_index: usize,
 }
 
-impl System for ScriptSystem {
+impl System<Playground> for ScriptSystem {
     fn id(&self) -> &str {
         &self.id
     }
@@ -1111,7 +1111,7 @@ struct Maintenance {
     host: Arc<Mutex<ScriptHost>>,
 }
 
-impl System for Maintenance {
+impl System<Playground> for Maintenance {
     fn id(&self) -> &str {
         "script.maintenance"
     }
@@ -1124,7 +1124,7 @@ impl System for Maintenance {
 /// The hook host the sim installs.
 pub struct HostHooks(pub Arc<Mutex<ScriptHost>>);
 
-impl PackHost for HostHooks {
+impl PackHost<Playground> for HostHooks {
     fn listens(&self, kind: &str) -> bool {
         lock(&self.0).listens(kind)
     }

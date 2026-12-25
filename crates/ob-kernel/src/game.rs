@@ -1,25 +1,57 @@
-//! What a game tells the kernel about itself (Oberon step X4, D-105, ED-020).
+//! What a game tells the kernel about itself (Oberon steps X4 and X5, D-105, D-106, ED-020, ED-021).
 //!
 //! A game implements [`Game`] once, on a marker type, and [`StateModule`] on the struct that holds its tables.
-//! Everything the kernel does with a world (canonical form, hashes, restore, pack components) is then written
-//! once, in [`crate::world`], for every game. The generics are static: a game pays nothing at run time for the
-//! kernel not knowing its types.
+//! Everything the kernel does is then written once for every game: what it does with a world (canonical form,
+//! hashes, restore, pack components; [`crate::world`]), the tick ([`crate::sim`]), the input log
+//! ([`crate::input`]) and replay ([`crate::replay`]). The generics are static: a game pays nothing at run time
+//! for the kernel not knowing its types.
 //!
-//! The trait holds what X4 needs. Commands, services, slots and systems join it with the generic tick (X5) and
-//! the calendar with X6.
+//! What a tick means in time ([`Game::Flags`], [`Game::Cadence`] and the functions on them) becomes a
+//! `Calendar` trait in X6.
 
 use crate::canon::{Canon, ToCanon};
+use crate::event::Event;
+use crate::hooks::HookPoint;
 use crate::id::{EntityId, KindSet};
+use crate::input::GameInput;
+use crate::pipeline::{Pipeline, System};
 use crate::read::Reader;
+use crate::replay::ContentRefRecord;
 use crate::rng::StreamSet;
-use crate::world::{RestoreError, KERNEL_FIELDS};
+use crate::slot::{Slot, SlotSet};
+use crate::world::{RestoreError, World, KERNEL_FIELDS};
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::Arc;
 
 /// One game on the kernel. Implement it on an empty marker type (`pub struct MyGame;`).
 pub trait Game: Copy + fmt::Debug + Eq + 'static {
     /// The game's own tables.
     type State: StateModule;
+
+    /// The game's commands.
+    type Command: GameInput<Self>;
+
+    /// Changes to the game's world settings. They apply before the commands of the same tick.
+    /// [`crate::input::NoInput`] for a game without settings.
+    type Setting: GameInput<Self>;
+
+    /// The loaded content commands and systems read; `()` for a game without content.
+    type Content: GameContent;
+
+    /// Derived helpers for the game's systems (caches, how work is spread over threads). Never saved or
+    /// hashed, and never able to change a result.
+    type Services: Default + Send;
+
+    /// What the game's systems are built from and packs may add to before the first tick (Playground: the
+    /// action registry); `()` when there is nothing.
+    type Registries: Default + Send;
+
+    /// What the game says about the tick just entered: which boundaries it crossed.
+    type Flags: Copy + fmt::Debug + PartialEq + Eq + Send;
+
+    /// How often a system runs.
+    type Cadence: Copy + fmt::Debug + PartialEq + Eq + Send;
 
     /// The version of the saved shape of the whole world, the kernel's fields included. Bump it, with a
     /// migration, whenever that shape changes.
@@ -29,11 +61,70 @@ pub trait Game: Copy + fmt::Debug + Eq + 'static {
     /// every recorded hash: never change it for a released game.
     const HASH_DOMAIN: &'static str;
 
+    /// The `format` text of the game's replay logs.
+    const REPLAY_FORMAT: &'static str;
+
+    /// The version of the game's replay logs. A log of another version is refused.
+    const REPLAY_VERSION: u32;
+
+    /// The name of the set of systems a run uses, recorded in its replay log.
+    const PROFILE: &'static str;
+
     /// The entity kinds of the game.
     fn kinds() -> &'static KindSet;
 
     /// The named random streams of the game.
     fn streams() -> &'static StreamSet;
+
+    /// The slots of a tick, in run order. Their names and positions are what packs and traces refer to.
+    fn slots() -> &'static SlotSet;
+
+    /// The built-in system of `slot`, and how often it runs. [`crate::pipeline::Idle`] for a slot that is only
+    /// an anchor.
+    fn system(slot: Slot, registries: &Self::Registries) -> (Self::Cadence, Box<dyn System<Self>>);
+
+    /// The pipeline of the runs recorded under this profile name, or `None` if there is no such profile.
+    fn pipeline(profile: &str) -> Option<Pipeline<Self>> {
+        (profile == Self::PROFILE).then(Pipeline::new)
+    }
+
+    /// Adapts a pipeline to loaded content. Called once, before the first tick.
+    fn install_content(_pipeline: &mut Pipeline<Self>, _content: &Arc<Self::Content>) {}
+
+    /// The flags of the tick `world`'s clock has just entered.
+    fn flags(world: &World<Self>) -> Self::Flags;
+
+    /// Whether a system with this cadence runs on a tick with these flags.
+    fn due(cadence: Self::Cadence, flags: &Self::Flags) -> bool;
+
+    /// The number of the day that began on this tick, if one did. The state hash is recorded then, so a day
+    /// is the grain at which a replay is checked.
+    fn day_begun(flags: &Self::Flags) -> Option<u64>;
+
+    /// Called for every event a system emits, as it is emitted (Playground writes its town journal here).
+    fn on_event(_world: &mut World<Self>, _event: &Event) {}
+
+    /// What is wrong with these events. Debug builds ask after every step and stop on a problem.
+    fn check_events(_events: &[Event]) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The places where the game asks packs for a value.
+    fn hook_points() -> &'static [HookPoint] {
+        &[]
+    }
+}
+
+/// The loaded content of a game, as far as the kernel needs to know it.
+pub trait GameContent: Send + Sync {
+    /// The packs it was built from, in load order. A replay log records them and refuses other content.
+    fn content_refs(&self) -> Vec<ContentRefRecord>;
+}
+
+impl GameContent for () {
+    fn content_refs(&self) -> Vec<ContentRefRecord> {
+        Vec::new()
+    }
 }
 
 /// The part of a world that belongs to the game: its settings and its tables.
@@ -100,6 +191,10 @@ pub enum DeclarationError {
     DuplicateTable(&'static str),
     /// The kernel already saves a field of this name.
     ReservedTable(&'static str),
+    /// A run needs at least one slot.
+    NoSlots,
+    /// Replay logs could not be told apart from another game's, or not be replayed.
+    BadReplay(&'static str),
 }
 
 impl fmt::Display for DeclarationError {
@@ -111,17 +206,31 @@ impl fmt::Display for DeclarationError {
             DeclarationError::ReservedTable(t) => {
                 write!(f, "table '{t}' has the name of a kernel field")
             }
+            DeclarationError::NoSlots => f.write_str("the game has no slots"),
+            DeclarationError::BadReplay(why) => write!(f, "replay logs: {why}"),
         }
     }
 }
 
 impl std::error::Error for DeclarationError {}
 
-/// Checks what the type system cannot: that the table names of `G` are usable. Every game calls this from a
-/// test. (Kinds and streams are checked when their sets are built.)
+/// Checks what the type system cannot: that the table names of `G` are usable, that a tick has slots, and that a
+/// recorded run can be replayed. Every game calls this from a test. (Kinds, streams and slots are checked when
+/// their sets are built.)
 pub fn check_declaration<G: Game>() -> Result<(), DeclarationError> {
     if G::HASH_DOMAIN.is_empty() {
         return Err(DeclarationError::BlankHashDomain);
+    }
+    if G::slots().is_empty() {
+        return Err(DeclarationError::NoSlots);
+    }
+    if G::REPLAY_FORMAT.is_empty() {
+        return Err(DeclarationError::BadReplay("the format has no name"));
+    }
+    if G::pipeline(G::PROFILE).is_none() {
+        return Err(DeclarationError::BadReplay(
+            "the recorded profile has no pipeline",
+        ));
     }
     let mut seen = BTreeSet::new();
     for (name, _) in G::State::default().tables() {

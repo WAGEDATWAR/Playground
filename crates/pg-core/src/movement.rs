@@ -20,12 +20,12 @@ use crate::id::EntityId;
 use crate::map::{Dir4, Tile};
 use crate::path::{find_path_avoiding, solve_cached, PathJob, PathOutcome};
 use crate::pipeline::{System, TickCtx};
-use crate::world::MovementSettings;
+use crate::world::{MovementSettings, Playground};
 use std::collections::BTreeSet;
 
 pub struct MovementSystem;
 
-impl System for MovementSystem {
+impl System<Playground> for MovementSystem {
     fn id(&self) -> &str {
         "MovementSystem"
     }
@@ -247,11 +247,9 @@ fn step_ticks(ctx: &mut TickCtx<'_>, pawn: EntityId, base: u32) -> u32 {
         .get(pawn)
         .and_then(|p| p.route.as_ref())
         .is_some_and(|r| !r.needs_repath);
-    let (Some(point), Some(host), true) = (
-        crate::hooks::movement_speed(),
-        ctx.services.hooks.as_mut(),
-        walking,
-    ) else {
+    let (Some(point), Some(host), true) =
+        (crate::hooks::movement_speed(), ctx.hooks.as_mut(), walking)
+    else {
         return base;
     };
     let answers = host.ask(point, &*ctx.world, pawn);

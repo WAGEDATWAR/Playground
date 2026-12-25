@@ -77,6 +77,20 @@ struct PackInfo {
     bytes: u64,
 }
 
+/// What a replay log records about the content of a run.
+impl<G: GameTables> ob_kernel::game::GameContent for ContentSet<G> {
+    fn content_refs(&self) -> Vec<ob_kernel::replay::ContentRefRecord> {
+        self.refs()
+            .into_iter()
+            .map(|r| ob_kernel::replay::ContentRefRecord {
+                pack_id: r.pack_id.to_string(),
+                version: r.version.to_string(),
+                hash: r.hash,
+            })
+            .collect()
+    }
+}
+
 impl<G: GameTables> ContentSet<G> {
     /// Builds a content set from loaded packs. On any error the whole report is returned.
     pub fn build(

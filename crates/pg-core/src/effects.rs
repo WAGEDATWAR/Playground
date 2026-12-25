@@ -398,10 +398,7 @@ pub fn adjust_relationship(
         return 0;
     };
     let mut requested = i64::from(requested);
-    if let (Some(point), Some(host)) = (
-        crate::hooks::relationship_delta(),
-        ctx.services.hooks.as_mut(),
-    ) {
+    if let (Some(point), Some(host)) = (crate::hooks::relationship_delta(), ctx.hooks.as_mut()) {
         let answers = host.ask(point, &*ctx.world, a);
         if !answers.is_empty() {
             requested = requested * crate::hooks::resolve(point, &answers) / 1000;
@@ -454,10 +451,7 @@ pub fn add_memory(
         params.decay_k,
     );
     m.summary_key = Some(summary_key.to_owned());
-    if let (Some(point), Some(host)) = (
-        crate::hooks::memory_importance(),
-        ctx.services.hooks.as_mut(),
-    ) {
+    if let (Some(point), Some(host)) = (crate::hooks::memory_importance(), ctx.hooks.as_mut()) {
         let answers = host.ask(point, &*ctx.world, owner);
         if !answers.is_empty() {
             let f = crate::hooks::resolve(point, &answers);

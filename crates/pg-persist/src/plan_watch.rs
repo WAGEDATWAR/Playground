@@ -17,7 +17,7 @@ use pg_core::commitment::{CommitState, Commitment};
 use pg_core::gamedata::COMMITMENT_MEMORY_KEYS;
 use pg_core::id::EntityId;
 use pg_core::read::{ReadError, Reader};
-use pg_core::reason::{ReasonCode, Source};
+use pg_core::reason::{Source, SENTENCES};
 use pg_core::sim::Sim;
 use pg_core::time::{TICKS_PER_DAY, TICKS_PER_GAME_MINUTE};
 use pg_core::world::WorldState;
@@ -250,7 +250,7 @@ fn check_reason(c: &Commitment) -> Result<(), String> {
     let Some(reason) = &c.reason else {
         return Err(format!("{} is {state} with no reason", c.id));
     };
-    if reason.source == Source::Builtin && !ReasonCode::known_codes().any(|k| k == reason.code) {
+    if reason.source == Source::Builtin && !SENTENCES.codes().any(|k| k == reason.code) {
         return Err(format!(
             "{} is {state} for '{}', which has no sentence",
             c.id, reason.code

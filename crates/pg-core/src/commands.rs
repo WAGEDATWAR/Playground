@@ -1,4 +1,4 @@
-//! Commands: requests that enter the simulation as `SimInput`s and are applied at tick boundaries.
+//! Playground's commands: requests that enter the simulation as `SimInput`s and are applied at tick boundaries.
 //!
 //! DEFERRED: DF-003 (see docs/DEFERRALS.md): the developer commands are stand-ins for gameplay and editor commands.
 //!
@@ -11,12 +11,13 @@ use crate::commitment::CommitState;
 use crate::containment;
 use crate::content::ContentSet;
 use crate::id::EntityId;
+use crate::input::GameInput;
 use crate::map::{MapKind, Tile};
 use crate::object::{Location, Parent};
 use crate::pawn::Route;
 use crate::pipeline::Event;
 use crate::reason::ReasonCode;
-use crate::world::{TownWorld, WorldState};
+use crate::world::{Playground, TownWorld, WorldState};
 
 /// Gameplay commands (UI → core). Grows with the milestones; non-exhaustive on purpose.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,10 +88,6 @@ pub enum Command {
     },
     /// **Dev:** cancels a live commitment and frees both pawns' reserved slots.
     DevCancelCommitment { commitment: EntityId },
-    /// Quarantines a pack whose script call ran past the wall-clock watchdog (DF-019, Blueprint §23.6). The
-    /// watchdog reads a clock, so its verdict cannot be recomputed on replay; the runtime records it as this
-    /// input instead, and replaying the input reproduces the quarantine. Not a developer command.
-    QuarantinePack { pack: String, reason: String },
 }
 
 fn id_of(c: &Canon, key: &str) -> Result<EntityId, CanonError> {
@@ -222,17 +219,12 @@ impl ToCanon for Command {
                 ("type", Canon::str("dev_cancel_commitment")),
                 ("commitment", commitment.to_canon()),
             ]),
-            Command::QuarantinePack { pack, reason } => Canon::map([
-                ("type", Canon::str("quarantine_pack")),
-                ("pack", Canon::str(pack.clone())),
-                ("reason", Canon::str(reason.clone())),
-            ]),
         }
     }
 }
 
-impl Command {
-    pub fn from_canon(c: &Canon) -> Result<Command, CanonError> {
+impl GameInput<Playground> for Command {
+    fn from_canon(c: &Canon) -> Result<Command, CanonError> {
         let ty = c
             .field("type")?
             .as_str()
@@ -319,36 +311,31 @@ impl Command {
             "dev_cancel_commitment" => Ok(Command::DevCancelCommitment {
                 commitment: id_of(c, "commitment")?,
             }),
-            "quarantine_pack" => Ok(Command::QuarantinePack {
-                pack: text_of(c, "pack")?,
-                reason: text_of(c, "reason")?,
-            }),
             other => Err(CanonError(format!("unknown command type '{other}'"))),
         }
+    }
+
+    fn apply(
+        &self,
+        world: &mut WorldState,
+        content: Option<&ContentSet>,
+        tick: u64,
+        events: &mut Vec<Event>,
+    ) {
+        apply(world, content, tick, self, events);
     }
 }
 
 fn event(tick: u64, kind: &str, detail: Canon) -> Event {
-    Event {
-        tick,
-        kind: kind.to_owned(),
-        detail,
-    }
+    Event::new(tick, kind, detail)
 }
 
 fn rejected(tick: u64, command: &str, reason: &str) -> Event {
-    event(
-        tick,
-        "input_rejected",
-        Canon::map([
-            ("command", Canon::str(command)),
-            ("reason", Canon::str(reason)),
-        ]),
-    )
+    Event::rejected(tick, command, reason)
 }
 
 /// Applies a command to the world. Refusals become `input_rejected` events and change nothing.
-pub(crate) fn apply(
+fn apply(
     world: &mut WorldState,
     content: Option<&ContentSet>,
     tick: u64,
@@ -563,20 +550,6 @@ pub(crate) fn apply(
             ),
         ),
         Command::DevCancelCommitment { commitment } => cancel(world, tick, events, *commitment),
-        Command::QuarantinePack { pack, reason } => {
-            if pack.is_empty() || pack.len() > 64 || reason.len() > 400 {
-                events.push(rejected(tick, "quarantine_pack", "bad pack id or reason"));
-            } else if world.ext.record_error(pack, tick, 1, 1, true) {
-                events.push(event(
-                    tick,
-                    "script.quarantined",
-                    Canon::map([
-                        ("pack", Canon::str(pack.clone())),
-                        ("reason", Canon::str(reason.clone())),
-                    ]),
-                ));
-            }
-        }
         Command::DevSetBlocked { map, at, blocked } => match world.game.maps.get_mut(*map) {
             None => events.push(rejected(tick, "dev_set_blocked", &format!("no map {map}"))),
             Some(m) => match m.set_blocked(*at, *blocked) {
@@ -674,38 +647,8 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_watchdog_verdict_quarantines_the_pack_once() {
-        let mut world = WorldState::new("t", "s");
-        let mut events = Vec::new();
-        let q = Command::QuarantinePack {
-            pack: "slowpoke".into(),
-            reason: "system slowpoke.spin ran for 2500 ms".into(),
-        };
-        apply(&mut world, None, 40, &q, &mut events);
-        assert!(world.ext.is_quarantined("slowpoke"));
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].kind, "script.quarantined");
-        // Applying it again (a replay that also tripped, say) changes nothing more.
-        apply(&mut world, None, 41, &q, &mut events);
-        assert_eq!(events.len(), 1);
-        let bad = Command::QuarantinePack {
-            pack: String::new(),
-            reason: "x".into(),
-        };
-        apply(&mut world, None, 42, &bad, &mut events);
-        assert_eq!(
-            events.last().map(|e| e.kind.as_str()),
-            Some("input_rejected")
-        );
-    }
-
-    #[test]
     fn every_command_round_trips_through_canonical_form() {
         let cmds = vec![
-            Command::QuarantinePack {
-                pack: "slowpoke".into(),
-                reason: "too slow".into(),
-            },
             Command::DevNudge { amount: -5 },
             Command::DevCreateMap {
                 w: 64,

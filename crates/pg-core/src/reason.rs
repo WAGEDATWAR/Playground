@@ -1,29 +1,19 @@
-//! Reason codes (Blueprint §8.8, suggestion S-010).
+//! Playground's reason codes (Blueprint §8.8, suggestion S-010).
 //!
-//! Every planning, failure and acceptance decision stores a [`ReasonCode`]: a stable code, **who made the
-//! decision** (the engine or a pack), and a small bag of integer/text/id parameters. The inspector and
-//! `pg schedule explain` turn them into plain sentences. Codes are saved with the current day's schedule
-//! and dropped at day rollover, except those attached to memories or events.
+//! Every planning, failure and acceptance decision stores a [`ReasonCode`] (the kernel's type). This module holds
+//! the sentence of each of Playground's codes; the inspector and `pg schedule explain` show them. Codes are
+//! saved with the current day's schedule and dropped at day rollover, except those attached to memories or
+//! events.
 
-use crate::canon::{Canon, ToCanon};
-use crate::read::{ReadError, Reader};
-use std::collections::BTreeMap;
+pub use ob_kernel::reason::{ReasonCode, Sentences, Source};
 
-/// Who produced a decision.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Source {
-    Builtin,
-    Pack(String),
-}
+/// The sentences of Playground's codes. The base pack ships the same ones as its English string table.
+pub const SENTENCES: Sentences = Sentences {
+    table: TEMPLATES,
+    // A chore's deadline.
+    optional: &["deadline"],
+};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReasonCode {
-    pub code: String,
-    pub source: Source,
-    pub params: BTreeMap<String, Canon>,
-}
-
-/// Sentence templates for built-in codes. `{name}` is replaced by the parameter of that name.
 const TEMPLATES: &[(&str, &str)] = &[
     // planning
     ("duty_placed", "A required duty was placed at slot {slot} for {slots} slot(s)."),
@@ -63,155 +53,24 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("commitment_cancelled", "The commitment was cancelled: {why}."),
 ];
 
-fn text_of(v: &Canon) -> String {
-    match v {
-        Canon::Str(s) => s.clone(),
-        Canon::Int(i) => i.to_string(),
-        Canon::Bool(b) => b.to_string(),
-        Canon::Null => "none".to_owned(),
-        other => other.to_canonical_string(),
-    }
-}
-
-impl ReasonCode {
-    /// An engine decision.
-    pub fn builtin<'a>(
-        code: &str,
-        params: impl IntoIterator<Item = (&'a str, Canon)>,
-    ) -> ReasonCode {
-        ReasonCode {
-            code: code.to_owned(),
-            source: Source::Builtin,
-            params: params.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
-        }
-    }
-
-    /// A decision made by a content pack's script.
-    pub fn from_pack<'a>(
-        pack: &str,
-        code: &str,
-        params: impl IntoIterator<Item = (&'a str, Canon)>,
-    ) -> ReasonCode {
-        ReasonCode {
-            code: code.to_owned(),
-            source: Source::Pack(pack.to_owned()),
-            params: params.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
-        }
-    }
-
-    /// A reason with no parameters.
-    pub fn simple(code: &str) -> ReasonCode {
-        ReasonCode::builtin(code, [])
-    }
-
-    pub fn param(&self, name: &str) -> Option<&Canon> {
-        self.params.get(name)
-    }
-
+/// Explains a decision in Playground's words.
+pub trait Explain {
     /// A plain sentence in the built-in English, with the pack named when a pack made the decision.
-    pub fn explain(&self) -> String {
-        self.explain_with(&|code| {
-            TEMPLATES
-                .iter()
-                .find(|(c, _)| *c == code)
-                .map(|(_, t)| (*t).to_owned())
-        })
-    }
+    fn explain(&self) -> String;
 
     /// The sentence in `locale` from the content's string tables (falling back to English, then to the
     /// built-in text).
-    pub fn explain_in(&self, strings: &ob_content::Strings, locale: &str) -> String {
-        self.explain_with(&|code| {
-            strings
-                .template(locale, &format!("reason.{code}"))
-                .or_else(|| {
-                    TEMPLATES
-                        .iter()
-                        .find(|(c, _)| *c == code)
-                        .map(|(_, t)| (*t).to_owned())
-                })
-        })
-    }
-
-    /// Like [`ReasonCode::explain`], with sentence templates supplied by `template_for(code)`, normally a
-    /// lookup of `reason.<code>` in the active string table (S-026).
-    pub fn explain_with(&self, template_for: &dyn Fn(&str) -> Option<String>) -> String {
-        let body = match template_for(&self.code) {
-            Some(template) if self.source == Source::Builtin => {
-                let mut out = template;
-                for (name, value) in &self.params {
-                    out = out.replace(&format!("{{{name}}}"), &text_of(value));
-                }
-                // The only optional fragment: a chore's deadline.
-                out.replace("{deadline}", "")
-            }
-            _ => {
-                let params = self
-                    .params
-                    .iter()
-                    .map(|(k, v)| format!("{k}={}", text_of(v)))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                if params.is_empty() {
-                    self.code.clone()
-                } else {
-                    format!("{} ({params})", self.code)
-                }
-            }
-        };
-        match &self.source {
-            Source::Builtin => body,
-            Source::Pack(p) => format!("[{p}] {body}"),
-        }
-    }
-
-    /// Every built-in code that has a sentence template.
-    pub fn known_codes() -> impl Iterator<Item = &'static str> {
-        TEMPLATES.iter().map(|(c, _)| *c)
-    }
+    fn explain_in(&self, strings: &ob_content::Strings, locale: &str) -> String;
 }
 
-impl ToCanon for ReasonCode {
-    fn to_canon(&self) -> Canon {
-        Canon::map([
-            ("code", Canon::str(self.code.clone())),
-            (
-                "source",
-                match &self.source {
-                    Source::Builtin => Canon::str("builtin"),
-                    Source::Pack(p) => Canon::str(format!("pack:{p}")),
-                },
-            ),
-            ("params", Canon::Map(self.params.clone())),
-        ])
+impl Explain for ReasonCode {
+    fn explain(&self) -> String {
+        SENTENCES.explain(self)
     }
-}
 
-impl ReasonCode {
-    /// Decodes the canonical form written by [`ToCanon`].
-    pub fn from_reader(r: Reader<'_>) -> Result<ReasonCode, ReadError> {
-        r.only(&["code", "source", "params"])?;
-        let code = r.child("code")?.reader().str()?.to_owned();
-        let source_child = r.child("source")?;
-        let text = source_child.reader().str()?;
-        let source = if text == "builtin" {
-            Source::Builtin
-        } else if let Some(pack) = text.strip_prefix("pack:") {
-            Source::Pack(pack.to_owned())
-        } else {
-            return Err(source_child
-                .reader()
-                .err("expected 'builtin' or 'pack:<id>'"));
-        };
-        let params_child = r.child("params")?;
-        let params = match params_child.reader().value() {
-            Canon::Map(m) => m.clone(),
-            _ => return Err(params_child.reader().err("expected an object")),
-        };
-        Ok(ReasonCode {
-            code,
-            source,
-            params,
+    fn explain_in(&self, strings: &ob_content::Strings, locale: &str) -> String {
+        SENTENCES.explain_with(self, &|code| {
+            strings.template(locale, &format!("reason.{code}"))
         })
     }
 }
@@ -219,6 +78,8 @@ impl ReasonCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::canon::{Canon, ToCanon};
+    use std::collections::BTreeMap;
 
     #[test]
     fn builtin_reasons_render_their_sentence_with_parameters() {
@@ -291,7 +152,7 @@ mod tests {
                 "{code}"
             );
         }
-        assert!(ReasonCode::known_codes().count() >= 25);
+        assert!(SENTENCES.codes().count() >= 25);
     }
 
     #[test]
@@ -341,7 +202,7 @@ mod tests {
                         }
                     }
                     // Codes passed through helpers and variables still appear as string literals somewhere.
-                    for known in ReasonCode::known_codes() {
+                    for known in SENTENCES.codes() {
                         if text.contains(&format!("\"{known}\"")) {
                             used.insert(known.to_owned());
                         }
@@ -350,7 +211,7 @@ mod tests {
             }
         }
         let known: std::collections::BTreeSet<String> =
-            ReasonCode::known_codes().map(str::to_owned).collect();
+            SENTENCES.codes().map(str::to_owned).collect();
         let missing: Vec<&String> = used.iter().filter(|c| !known.contains(*c)).collect();
         assert!(
             missing.is_empty(),
@@ -364,6 +225,11 @@ mod tests {
             unused.is_empty(),
             "sentences with no code that uses them: {unused:?}"
         );
+    }
+
+    #[test]
+    fn no_code_has_two_sentences() {
+        assert_eq!(SENTENCES.duplicate(), None);
     }
 
     /// The base pack's English string table is the shipped copy of the sentence table; they must not drift.

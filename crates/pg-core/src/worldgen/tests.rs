@@ -1,6 +1,7 @@
 use super::*;
 use crate::canon::ToCanon;
 use crate::gamedata::{parse_files, KNOWN_FILES};
+use crate::sim::TownSim;
 use crate::world::TownWorld;
 use ob_content::report::ValidationReport;
 

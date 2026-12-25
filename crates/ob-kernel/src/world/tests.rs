@@ -3,7 +3,10 @@ use crate::ext::{apply_set_field, ComponentDef, ExtError, ExtSchemas, FieldDef};
 use crate::game::{check_declaration, DeclarationError};
 use crate::hash::hash_canon;
 use crate::id::KindSet;
+use crate::input::NoInput;
+use crate::pipeline::{Idle, System};
 use crate::rng::StreamSet;
+use crate::slot::{Slot, SlotSet};
 use crate::toy::{pond, PondWorld, Ponds, FISH, POND};
 
 fn schemas() -> ExtSchemas {
@@ -181,6 +184,16 @@ macro_rules! game_with_tables {
         }
         impl Game for $game {
             type State = $state;
+            type Command = NoInput;
+            type Setting = NoInput;
+            type Content = ();
+            type Services = ();
+            type Registries = ();
+            type Flags = ();
+            type Cadence = ();
+            const REPLAY_FORMAT: &'static str = "none";
+            const REPLAY_VERSION: u32 = 1;
+            const PROFILE: &'static str = "none";
             const SCHEMA_VERSION: u32 = 1;
             const HASH_DOMAIN: &'static str = $domain;
             fn kinds() -> &'static KindSet {
@@ -188,6 +201,19 @@ macro_rules! game_with_tables {
             }
             fn streams() -> &'static StreamSet {
                 Ponds::streams()
+            }
+            fn slots() -> &'static SlotSet {
+                Ponds::slots()
+            }
+            fn system(slot: Slot, _: &()) -> ((), Box<dyn System<$game>>) {
+                ((), Box::new(Idle(slot.name())))
+            }
+            fn flags(_: &World<$game>) {}
+            fn due(_: (), _: &()) -> bool {
+                true
+            }
+            fn day_begun(_: &()) -> Option<u64> {
+                None
             }
         }
     };

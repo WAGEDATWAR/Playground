@@ -1,146 +1,24 @@
-//! `SimInput` and the ordered input queue (Blueprint §5.3, §6.2 step 1).
-//!
-//! Every external influence on the world is a `SimInput` stamped with the tick at which it applies.
-//! `(initial state | seed + content) + input log` always reproduces the same state, which is what
-//! makes replay, save/reload equivalence and bug reports possible.
-//!
-//! Inputs due on the same tick apply in the order `(kind order, actor, sequence)`, so the result never
-//! depends on how the runtime happened to deliver them.
+//! What enters a Playground town from outside: the kernel's logged inputs (`ob_kernel::input`; Blueprint §5.3,
+//! §6.2 step 1) carrying Playground's [`Command`]s and its one [`SettingChange`].
 
 use crate::canon::{Canon, CanonError, ToCanon};
-use crate::id::EntityId;
-use std::collections::BTreeMap;
-use std::fmt;
+use crate::content::ContentSet;
+use crate::pipeline::Event;
+use crate::time::SlotMinutes;
+use crate::world::{Playground, WorldState};
+pub use ob_kernel::input::{GameInput, KernelCommand, SubmitError};
 
 pub use crate::commands::Command;
+
+pub type SimInput = ob_kernel::input::SimInput<Playground>;
+pub type StampedInput = ob_kernel::input::StampedInput<Playground>;
+pub type InputQueue = ob_kernel::input::InputQueue<Playground>;
 
 /// A change to a world setting. Validated when applied; an invalid value is rejected, never clamped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SettingChange {
     SlotMinutes(u32),
-}
-
-/// Everything that can enter the simulation from outside.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum SimInput {
-    SettingChange(SettingChange),
-    Command {
-        actor: Option<EntityId>,
-        cmd: Command,
-    },
-}
-
-impl SimInput {
-    /// Application order between kinds on the same tick: settings first, then commands.
-    pub fn kind_order(&self) -> u8 {
-        match self {
-            SimInput::SettingChange(_) => 0,
-            SimInput::Command { .. } => 1,
-        }
-    }
-
-    pub fn actor(&self) -> Option<EntityId> {
-        match self {
-            SimInput::SettingChange(_) => None,
-            SimInput::Command { actor, .. } => *actor,
-        }
-    }
-}
-
-/// An input with the tick it applies on and its submission sequence number.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StampedInput {
-    pub tick: u64,
-    pub seq: u64,
-    pub input: SimInput,
-}
-
-/// Why a submission was refused.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum SubmitError {
-    /// The input's tick has already been simulated.
-    InThePast { input_tick: u64, now: u64 },
-}
-
-impl fmt::Display for SubmitError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SubmitError::InThePast { input_tick, now } => {
-                write!(f, "input for tick {input_tick} submitted at tick {now}: that tick is already simulated")
-            }
-        }
-    }
-}
-
-impl std::error::Error for SubmitError {}
-
-type QueueKey = (u64, u8, Option<EntityId>, u64);
-
-/// Pending inputs, ordered for application.
-#[derive(Clone, Debug, Default)]
-pub struct InputQueue {
-    pending: BTreeMap<QueueKey, StampedInput>,
-    next_seq: u64,
-}
-
-impl InputQueue {
-    pub fn new() -> InputQueue {
-        InputQueue::default()
-    }
-
-    /// Queues `input` to apply at `tick`. `now` is the current clock tick.
-    pub fn submit(
-        &mut self,
-        now: u64,
-        tick: u64,
-        input: SimInput,
-    ) -> Result<StampedInput, SubmitError> {
-        if tick < now {
-            return Err(SubmitError::InThePast {
-                input_tick: tick,
-                now,
-            });
-        }
-        let seq = self.next_seq;
-        self.next_seq += 1;
-        let stamped = StampedInput { tick, seq, input };
-        let key = (tick, stamped.input.kind_order(), stamped.input.actor(), seq);
-        self.pending.insert(key, stamped.clone());
-        Ok(stamped)
-    }
-
-    /// Removes and returns every input due at `tick`, in application order.
-    pub fn drain_for(&mut self, tick: u64) -> Vec<StampedInput> {
-        let later = self
-            .pending
-            .split_off(&(tick.saturating_add(1), 0, None, 0));
-        let due = std::mem::replace(&mut self.pending, later);
-        due.into_values().collect()
-    }
-
-    /// The pending inputs in application order, plus the next sequence number (for snapshots).
-    pub fn snapshot(&self) -> (Vec<StampedInput>, u64) {
-        (self.pending.values().cloned().collect(), self.next_seq)
-    }
-
-    /// Rebuilds a queue from a snapshot. Keys are recomputed from the inputs, so order is preserved.
-    pub fn restore(next_seq: u64, inputs: Vec<StampedInput>) -> InputQueue {
-        let pending = inputs
-            .into_iter()
-            .map(|s| ((s.tick, s.input.kind_order(), s.input.actor(), s.seq), s))
-            .collect();
-        InputQueue { pending, next_seq }
-    }
-
-    pub fn len(&self) -> usize {
-        self.pending.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.pending.is_empty()
-    }
 }
 
 impl ToCanon for SettingChange {
@@ -153,8 +31,8 @@ impl ToCanon for SettingChange {
     }
 }
 
-impl SettingChange {
-    pub fn from_canon(c: &Canon) -> Result<SettingChange, CanonError> {
+impl GameInput<Playground> for SettingChange {
+    fn from_canon(c: &Canon) -> Result<SettingChange, CanonError> {
         let key = c
             .field("key")?
             .as_str()
@@ -172,83 +50,57 @@ impl SettingChange {
             other => Err(CanonError(format!("unknown setting '{other}'"))),
         }
     }
-}
 
-impl ToCanon for SimInput {
-    fn to_canon(&self) -> Canon {
+    fn apply(
+        &self,
+        world: &mut WorldState,
+        _content: Option<&ContentSet>,
+        tick: u64,
+        events: &mut Vec<Event>,
+    ) {
         match self {
-            SimInput::SettingChange(s) => {
-                Canon::map([("kind", Canon::str("setting")), ("change", s.to_canon())])
-            }
-            SimInput::Command { actor, cmd } => Canon::map([
-                ("kind", Canon::str("command")),
-                ("actor", actor.to_canon()),
-                ("cmd", cmd.to_canon()),
-            ]),
+            SettingChange::SlotMinutes(m) => match SlotMinutes::new(*m) {
+                Ok(slot) => {
+                    let changed = world.game.settings.slot_minutes != slot;
+                    world.game.settings.slot_minutes = slot;
+                    if changed {
+                        // Commitments are agreed in slots, so a different slot length voids them; schedules
+                        // are replanned at the next slot boundary because their length no longer matches.
+                        for id in crate::commitment::cancel_live(world, "the slot length changed") {
+                            events.push(Event {
+                                tick,
+                                kind: "commitment.cancelled".into(),
+                                detail: Canon::map([("commitment", id.to_canon())]),
+                            });
+                        }
+                    }
+                    events.push(Event {
+                        tick,
+                        kind: "setting_changed".into(),
+                        detail: Canon::map([
+                            ("key", Canon::str("slot_minutes")),
+                            ("value", m.to_canon()),
+                        ]),
+                    });
+                }
+                Err(e) => events.push(rejected(tick, &e.to_string())),
+            },
         }
     }
 }
 
-impl SimInput {
-    pub fn from_canon(c: &Canon) -> Result<SimInput, CanonError> {
-        let kind = c
-            .field("kind")?
-            .as_str()
-            .ok_or_else(|| CanonError::new("input kind must be text"))?;
-        match kind {
-            "setting" => Ok(SimInput::SettingChange(SettingChange::from_canon(
-                c.field("change")?,
-            )?)),
-            "command" => {
-                let actor = match c.field("actor")? {
-                    Canon::Null => None,
-                    other => Some(
-                        other
-                            .as_str()
-                            .and_then(|s| crate::id::parse_id(s).ok())
-                            .ok_or_else(|| CanonError::new("bad actor id"))?,
-                    ),
-                };
-                Ok(SimInput::Command {
-                    actor,
-                    cmd: Command::from_canon(c.field("cmd")?)?,
-                })
-            }
-            other => Err(CanonError(format!("unknown input kind '{other}'"))),
-        }
-    }
-}
-
-impl ToCanon for StampedInput {
-    fn to_canon(&self) -> Canon {
-        Canon::map([
-            ("tick", self.tick.to_canon()),
-            ("seq", self.seq.to_canon()),
-            ("input", self.input.to_canon()),
-        ])
-    }
-}
-
-impl StampedInput {
-    pub fn from_canon(c: &Canon) -> Result<StampedInput, CanonError> {
-        Ok(StampedInput {
-            tick: c
-                .field("tick")?
-                .as_u64()
-                .ok_or_else(|| CanonError::new("bad tick"))?,
-            seq: c
-                .field("seq")?
-                .as_u64()
-                .ok_or_else(|| CanonError::new("bad seq"))?,
-            input: SimInput::from_canon(c.field("input")?)?,
-        })
+fn rejected(tick: u64, reason: &str) -> Event {
+    Event {
+        tick,
+        kind: "input_rejected".into(),
+        detail: Canon::map([("reason", Canon::str(reason))]),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::Kind;
+    use crate::id::{EntityId, Kind};
 
     fn nudge(actor: Option<EntityId>, amount: i32) -> SimInput {
         SimInput::Command {

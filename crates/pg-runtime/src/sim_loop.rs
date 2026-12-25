@@ -16,7 +16,7 @@ use crate::snapshot::{RenderSnapshot, SnapshotPublisher};
 use ob_host::{Clock, Level, LogSink, Storage};
 use pg_core::canon::ToCanon;
 use pg_core::commands::Command;
-use pg_core::input::{SimInput, StampedInput};
+use pg_core::input::{KernelCommand, SimInput, StampedInput};
 use pg_core::replay::{ContentRefRecord, ReplayLog, StartState, PROFILE_DEV};
 use pg_core::sim::Sim;
 use pg_core::world::WorldState;
@@ -360,9 +360,9 @@ impl SimLoop {
                     let at = self.sim.world().clock.tick().saturating_add(1);
                     let _ = self.sim.submit(
                         at,
-                        pg_core::input::SimInput::Command {
+                        SimInput::Kernel {
                             actor: None,
-                            cmd: pg_core::commands::Command::QuarantinePack {
+                            cmd: KernelCommand::QuarantinePack {
                                 pack: o.pack,
                                 reason: o.reason,
                             },

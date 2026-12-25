@@ -12,6 +12,7 @@
 
 use crate::migrate::Migrations;
 use pg_core::canon::{json, ToCanon};
+use pg_core::sim::TownSim;
 use pg_core::world::WorldState;
 use std::path::PathBuf;
 

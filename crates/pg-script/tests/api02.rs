@@ -7,8 +7,8 @@ use ob_content::{ActionId, ComponentRegistry, DirPack, Limits, MemoryPack, Origi
 use pg_core::commands::Command;
 use pg_core::content::{load_pack, ContentSet};
 use pg_core::id::{EntityId, Kind};
-use pg_core::input::SimInput;
-use pg_core::pipeline::{Event, Pipeline};
+use pg_core::input::{KernelCommand, SimInput};
+use pg_core::pipeline::{Event, Pipeline, TownPipeline};
 use pg_core::sim::{Sim, SimSnapshot};
 use pg_core::world::WorldState;
 use pg_script::host::{attach, install, ScriptHost, ScriptLimits, ScriptPackInput};
@@ -568,10 +568,13 @@ fn a_watchdog_trip_becomes_a_recorded_input_and_replays_without_a_clock() {
             let at = sim.world().clock.tick() + 1;
             sim.submit(
                 at,
-                cmd(Command::QuarantinePack {
-                    pack: o.pack,
-                    reason: o.reason,
-                }),
+                SimInput::Kernel {
+                    actor: None,
+                    cmd: KernelCommand::QuarantinePack {
+                        pack: o.pack,
+                        reason: o.reason,
+                    },
+                },
             )
             .unwrap();
         }

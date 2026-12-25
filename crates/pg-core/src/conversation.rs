@@ -23,7 +23,7 @@ use crate::pipeline::{Pipeline, System, SystemSlot, TickCtx};
 use crate::rng::{Key, Rng, Streams};
 use crate::social::{Memory, PairKey, Relationship, Talk, TalkRecord};
 use crate::time::TICKS_PER_GAME_MINUTE;
-use crate::world::WorldState;
+use crate::world::{Playground, WorldState};
 use std::sync::Arc;
 
 /// The activities in which a resident is free to chat (everything else is busy).
@@ -107,7 +107,7 @@ impl ConversationSystem {
     }
 }
 
-impl System for ConversationSystem {
+impl System<Playground> for ConversationSystem {
     fn id(&self) -> &str {
         "ConversationSystem"
     }
@@ -271,10 +271,7 @@ fn close(
         .int_in(0, -wobble_span, wobble_span)
         .map_or(0, i64::from);
     let mut requested = base + wobble;
-    if let (Some(point), Some(host)) = (
-        crate::hooks::relationship_delta(),
-        ctx.services.hooks.as_mut(),
-    ) {
+    if let (Some(point), Some(host)) = (crate::hooks::relationship_delta(), ctx.hooks.as_mut()) {
         let answers = host.ask(point, &*ctx.world, a);
         if !answers.is_empty() {
             requested = requested * crate::hooks::resolve(point, &answers) / 1000;
@@ -390,10 +387,7 @@ fn record_memory(
         moods: talk.moods.clone(),
         recalled: talk.recalled.clone(),
     });
-    if let (Some(point), Some(host)) = (
-        crate::hooks::memory_importance(),
-        ctx.services.hooks.as_mut(),
-    ) {
+    if let (Some(point), Some(host)) = (crate::hooks::memory_importance(), ctx.hooks.as_mut()) {
         let answers = host.ask(point, &*ctx.world, owner);
         if !answers.is_empty() {
             let f = crate::hooks::resolve(point, &answers);
@@ -497,7 +491,7 @@ fn start_new(ctx: &mut TickCtx<'_>, params: &ConversationParams, start_affinity:
         // The more outgoing the pair, the likelier they start talking (and the more reserved, the less).
         let sociable = 1000 + (i64::from(a.outgoing) + i64::from(b.outgoing)) / 2;
         let by_packs = crate::hooks::resolved(
-            &mut ctx.services.hooks,
+            ctx.hooks,
             crate::hooks::conversation_chance(),
             &*ctx.world,
             *a_id,
@@ -634,7 +628,7 @@ impl MemorySystem {
     }
 }
 
-impl System for MemorySystem {
+impl System<Playground> for MemorySystem {
     fn id(&self) -> &str {
         "MemorySystem"
     }

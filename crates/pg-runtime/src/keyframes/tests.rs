@@ -1,5 +1,6 @@
 use super::*;
 use pg_core::commands::Command;
+use pg_core::hash::StateHash;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::map::Tile;
@@ -208,7 +209,7 @@ struct Leaky;
 
 static LEAK: AtomicU64 = AtomicU64::new(0);
 
-impl System for Leaky {
+impl System<Playground> for Leaky {
     fn id(&self) -> &str {
         "test.leaky"
     }

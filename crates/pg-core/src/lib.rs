@@ -11,7 +11,7 @@
 pub use ob_canon as canon;
 // The Oberon kernel (D-092), re-exported so every `crate::hash::..` path is unchanged. `ext`, `hooks`, `id`,
 // `rng`, `time` and `world` below add Playground's declarations to the kernel module of that name.
-pub use ob_kernel::{hash, num, read, table, vectors};
+pub use ob_kernel::{hash, num, read, shadow, table, vectors};
 pub mod action;
 pub mod activity;
 pub mod capacity;

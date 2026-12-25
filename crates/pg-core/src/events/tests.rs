@@ -4,7 +4,8 @@ use crate::commands::Command;
 use crate::id::{EntityId, Kind};
 use crate::input::SimInput;
 use crate::map::Tile;
-use crate::sim::Sim;
+use crate::pipeline::Event;
+use crate::sim::{Sim, TownSim};
 use crate::world::WorldState;
 
 fn ev(kind: &str, detail: Canon) -> Event {
@@ -21,7 +22,7 @@ fn pawn(n: u32) -> Canon {
 
 #[test]
 fn well_formed_events_validate() {
-    let c = EventCatalog::builtin();
+    let c = builtin_catalog();
     let good = [
         ev(
             "pawn.spawned",
@@ -57,7 +58,7 @@ fn well_formed_events_validate() {
 
 #[test]
 fn unknown_kinds_missing_extra_and_mistyped_fields_are_caught_with_a_hint() {
-    let c = EventCatalog::builtin();
+    let c = builtin_catalog();
     let e = c.validate(&ev("pawn.spawnd", Canon::Null)).unwrap_err();
     assert!(
         e.contains("not in the catalog") && e.contains("pawn.spawned"),
@@ -108,7 +109,7 @@ fn unknown_kinds_missing_extra_and_mistyped_fields_are_caught_with_a_hint() {
 
 #[test]
 fn packs_register_namespaced_events_once() {
-    let mut c = EventCatalog::builtin();
+    let mut c = builtin_catalog();
     let fields = ParamSchema::new().field("cups", Field::required_int(0, 100));
     c.register(
         "coffee",
@@ -135,12 +136,12 @@ fn packs_register_namespaced_events_once() {
             Canon::map([("cups", Canon::Int(200))])
         ))
         .is_err());
-    assert_eq!(c.get("coffee.brewed").unwrap().category, Category::Pack);
+    assert_eq!(c.get("coffee.brewed").unwrap().category, Category::PACK);
 }
 
 #[test]
 fn the_catalog_is_well_formed() {
-    let c = EventCatalog::builtin();
+    let c = builtin_catalog();
     assert!(c.iter().count() >= 25);
     for d in c.iter() {
         assert!(
@@ -244,7 +245,7 @@ fn every_event_a_rich_run_emits_is_declared_and_valid() {
         SimInput::SettingChange(crate::input::SettingChange::SlotMinutes(60)),
     )
     .unwrap();
-    let catalog = EventCatalog::builtin();
+    let catalog = builtin_catalog();
     let mut kinds = std::collections::BTreeSet::new();
     for _ in 0..30_000 {
         let report = sim.step().unwrap();
@@ -266,9 +267,13 @@ use ob_host::console::Severity;
 
 #[test]
 fn every_builtin_event_kind_has_a_listed_console_severity_and_nothing_extra_is_listed() {
-    let c = EventCatalog::builtin();
+    let c = builtin_catalog();
     let listed: std::collections::BTreeSet<&str> = SEVERITIES.iter().map(|(k, _)| *k).collect();
-    let declared: std::collections::BTreeSet<&str> = c.iter().map(|d| d.kind.as_str()).collect();
+    // The engine's own events carry their severity in the engine's declaration.
+    let engine = EventCatalog::engine();
+    let ours: Vec<&EventDef> = c.iter().filter(|d| engine.get(&d.kind).is_none()).collect();
+    assert_eq!(c.iter().count(), ours.len() + engine.iter().count());
+    let declared: std::collections::BTreeSet<&str> = ours.iter().map(|d| d.kind.as_str()).collect();
     assert_eq!(
         declared.difference(&listed).collect::<Vec<_>>(),
         Vec::<&&str>::new(),
@@ -280,7 +285,7 @@ fn every_builtin_event_kind_has_a_listed_console_severity_and_nothing_extra_is_l
         "SEVERITIES lists a kind the catalog does not declare"
     );
     assert_eq!(SEVERITIES.len(), listed.len(), "no kind is listed twice");
-    for d in c.iter() {
+    for d in ours {
         assert_eq!(
             SEVERITIES
                 .iter()
@@ -293,7 +298,7 @@ fn every_builtin_event_kind_has_a_listed_console_severity_and_nothing_extra_is_l
 
 #[test]
 fn what_a_developer_should_notice_is_not_buried_at_debug() {
-    let c = EventCatalog::builtin();
+    let c = builtin_catalog();
     for kind in [
         "input_rejected",
         "move.failed",
@@ -325,7 +330,7 @@ fn what_a_developer_should_notice_is_not_buried_at_debug() {
 
 #[test]
 fn console_lines_read_as_kind_and_fields_with_the_explanation_in_place_of_the_reason() {
-    let c = EventCatalog::builtin();
+    let c = builtin_catalog();
     let (sev, line) = c.console_line(&ev(
         "task.failed",
         Canon::map([

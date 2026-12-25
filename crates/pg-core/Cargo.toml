@@ -13,4 +13,5 @@ ob-host = { path = "../../crates/ob-host" }
 pg-api = { version = "0.0.1", path = "../pg-api" }
 
 [dev-dependencies]
+ob-conformance = { path = "../ob-conformance" }
 proptest = "1.11.0"

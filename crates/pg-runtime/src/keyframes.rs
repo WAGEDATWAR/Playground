@@ -6,15 +6,16 @@
 //!   forward to it: the dev overlay's time-scrub, and the start state of a crash bundle.
 //! * [`verify_span`] re-simulates the span between two keyframes in a **fresh** sim (a different executor
 //!   thread count, a freshly built pipeline) and compares the result with the recorded one: a mismatch
-//!   means the simulation depended on something other than its inputs.
+//!   means the simulation depended on something other than its inputs. The check is the kernel's
+//!   (`pg_core::shadow`); this module builds the sim.
 
 use pg_core::content::ContentSet;
-use pg_core::hash::StateHash;
 use pg_core::input::StampedInput;
 use pg_core::pipeline::Pipeline;
-use pg_core::sim::{Sim, SimSnapshot};
+pub use pg_core::shadow::ShadowOutcome;
+use pg_core::sim::{Sim, SimSnapshot, TownSim};
 use pg_core::time::ClockOverflow;
-use pg_core::world::WorldState;
+use pg_core::world::{Playground, WorldState};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -165,29 +166,7 @@ impl SimFactory {
     }
 }
 
-/// A full snapshot at a tick, with what is needed to verify and replay from it.
-#[derive(Clone)]
-pub struct Keyframe {
-    pub tick: u64,
-    pub snapshot: SimSnapshot,
-    pub hash: StateHash,
-    pub tables: Vec<(&'static str, StateHash)>,
-    /// How many inputs the session's input log held when this was taken.
-    pub log_len: usize,
-}
-
-impl Keyframe {
-    pub fn capture(sim: &Sim, log_len: usize) -> Keyframe {
-        let w = sim.world();
-        Keyframe {
-            tick: w.clock.tick(),
-            snapshot: sim.snapshot(),
-            hash: w.state_hash(),
-            tables: w.table_hashes(),
-            log_len,
-        }
-    }
-}
+pub type Keyframe = pg_core::shadow::Keyframe<Playground>;
 
 /// A bounded ring of keyframes, taken every `interval` ticks.
 pub struct KeyframeRing {
@@ -254,20 +233,6 @@ impl KeyframeRing {
     }
 }
 
-/// The inputs to resubmit when replaying from `from`: those logged since it that were not already queued
-/// in its snapshot (their sequence numbers are at or past the snapshot's).
-fn replay_inputs<'a>(
-    log: &'a [StampedInput],
-    from: &Keyframe,
-    until_tick: u64,
-) -> impl Iterator<Item = &'a StampedInput> {
-    let next_seq = from.snapshot.next_seq;
-    log.get(from.log_len..)
-        .unwrap_or(&[])
-        .iter()
-        .filter(move |s| s.seq >= next_seq && s.tick < until_tick)
-}
-
 #[derive(Debug)]
 pub enum RewindError {
     NoKeyframe,
@@ -303,7 +268,7 @@ pub fn rewind(
 ) -> Result<Sim, RewindError> {
     let kf = ring.at_or_before(target).ok_or(RewindError::NoKeyframe)?;
     let mut sim = factory.restore(kf.snapshot.clone());
-    for s in replay_inputs(log, kf, target) {
+    for s in kf.inputs_since(log, target) {
         sim.submit(s.tick, s.input.clone())
             .map_err(|e| RewindError::Submit(e.to_string()))?;
     }
@@ -312,59 +277,14 @@ pub fn rewind(
     Ok(sim)
 }
 
-/// The result of re-simulating a span in a fresh sim.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ShadowOutcome {
-    Match {
-        ticks: u64,
-    },
-    Mismatch {
-        at_tick: u64,
-        expected: StateHash,
-        actual: StateHash,
-        /// Tables whose hashes differ.
-        tables: Vec<String>,
-    },
-    /// The span could not be replayed (a logged input was refused).
-    Failed(String),
-}
-
-/// Re-simulates `from -> to` with `factory` and compares with `to`'s recorded hashes.
+/// Re-simulates `from -> to` in a sim built by `factory` and compares with `to`'s recorded hashes.
 pub fn verify_span(
     factory: &SimFactory,
     from: &Keyframe,
     log: &[StampedInput],
     to: &Keyframe,
 ) -> ShadowOutcome {
-    let mut sim = factory.restore(from.snapshot.clone());
-    for s in replay_inputs(log, from, to.tick) {
-        if let Err(e) = sim.submit(s.tick, s.input.clone()) {
-            return ShadowOutcome::Failed(e.to_string());
-        }
-    }
-    if let Err(e) = sim.run_ticks(to.tick.saturating_sub(from.tick)) {
-        return ShadowOutcome::Failed(e.to_string());
-    }
-    let w = sim.world();
-    let actual = w.state_hash();
-    if actual == to.hash {
-        return ShadowOutcome::Match {
-            ticks: to.tick.saturating_sub(from.tick),
-        };
-    }
-    let tables = w
-        .table_hashes()
-        .iter()
-        .zip(&to.tables)
-        .filter(|(a, b)| a.1 != b.1)
-        .map(|(a, _)| a.0.to_owned())
-        .collect();
-    ShadowOutcome::Mismatch {
-        at_tick: to.tick,
-        expected: to.hash,
-        actual,
-        tables,
-    }
+    pg_core::shadow::verify_span(|snapshot| factory.restore(snapshot), from, log, to)
 }
 
 #[cfg(test)]

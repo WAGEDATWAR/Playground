@@ -4,23 +4,32 @@
 //! hashed, saved and restored. This module says what a town is made of.
 
 use crate::canon::{Canon, ToCanon};
+use crate::commands::Command;
 use crate::commitment::Commitment;
+use crate::content::ContentSet;
+use crate::hooks::HookPoint;
 use crate::id::{EntityId, IdsExhausted, Kind, KindSet};
+use crate::input::SettingChange;
 use crate::journal::Journal;
 use crate::map::{MapData, MapError, MapKind, MoveCosts, Tile};
 use crate::object::ObjectInstance;
 use crate::occupancy::{Occupancy, OccupancyError};
 use crate::pawn::{Pawn, Position};
+use crate::pipeline::{
+    self, Cadence, Event, Pipeline, Registries, Services, Slot, SlotSet, System, SystemSlot,
+};
 use crate::read::Reader;
+use crate::replay::{PROFILE_DEV, REPLAY_FORMAT, REPLAY_VERSION};
 use crate::rng::{StreamSet, Streams};
 use crate::social::{Household, Relationship, Relationships};
 use crate::table::Table;
-use crate::time::SlotMinutes;
+use crate::time::{flags_for, SlotMinutes, TimeFlags};
 use crate::town::Town;
 pub use ob_kernel::game::{Game, StateModule, StateTable};
 use ob_kernel::world::read_table;
 pub use ob_kernel::world::{differing_rows, RestoreError, World, WorldMeta};
 use std::fmt;
+use std::sync::Arc;
 
 /// Bumped whenever the saved shape of `WorldState` changes (migrations hang off this, §13.5).
 pub const SCHEMA_VERSION: u32 = 4;
@@ -154,14 +163,24 @@ impl From<OccupancyError> for WorldError {
     }
 }
 
-/// Playground, as the kernel sees it (Oberon step X4, D-105).
+/// Playground, as the kernel sees it (Oberon steps X4 and X5, D-105, D-106).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Playground;
 
 impl Game for Playground {
     type State = PlaygroundState;
+    type Command = Command;
+    type Setting = SettingChange;
+    type Content = ContentSet;
+    type Services = Services;
+    type Registries = Registries;
+    type Flags = TimeFlags;
+    type Cadence = Cadence;
     const SCHEMA_VERSION: u32 = SCHEMA_VERSION;
     const HASH_DOMAIN: &'static str = "pg-rows-v1";
+    const REPLAY_FORMAT: &'static str = REPLAY_FORMAT;
+    const REPLAY_VERSION: u32 = REPLAY_VERSION;
+    const PROFILE: &'static str = PROFILE_DEV;
 
     fn kinds() -> &'static KindSet {
         Kind::set()
@@ -169,6 +188,57 @@ impl Game for Playground {
 
     fn streams() -> &'static StreamSet {
         Streams::set()
+    }
+
+    fn slots() -> &'static SlotSet {
+        SystemSlot::slot_set()
+    }
+
+    fn system(slot: Slot, registries: &Registries) -> (Cadence, Box<dyn System<Playground>>) {
+        pipeline::default_system(slot, registries)
+    }
+
+    fn pipeline(profile: &str) -> Option<Pipeline> {
+        (profile == PROFILE_DEV).then(|| {
+            let mut p = Pipeline::new();
+            crate::dev::install(&mut p);
+            p
+        })
+    }
+
+    fn install_content(pipeline: &mut Pipeline, content: &Arc<ContentSet>) {
+        // Content with game data brings the needs and mood systems (replacing the scaffolding probe). A game
+        // world then runs the real systems only: the scaffolding day counter, which changed saved state and
+        // emitted a developer event, is taken out (DF-001, D-084).
+        if !content.game().is_empty() {
+            crate::life::install(pipeline, Arc::new(content.game().clone()));
+            pipeline.remove_extension("dev.day");
+        }
+    }
+
+    fn flags(world: &WorldState) -> TimeFlags {
+        flags_for(world.clock.tick(), world.game.settings.slot_minutes)
+    }
+
+    fn due(cadence: Cadence, flags: &TimeFlags) -> bool {
+        cadence.due(flags)
+    }
+
+    fn day_begun(flags: &TimeFlags) -> Option<u64> {
+        flags.new_day.then_some(flags.day)
+    }
+
+    fn on_event(world: &mut WorldState, event: &Event) {
+        // The town journal is part of the world: notable events write it as they happen.
+        crate::journal::record(world, event);
+    }
+
+    fn check_events(events: &[Event]) -> Vec<String> {
+        crate::events::catalog().validate_all(events)
+    }
+
+    fn hook_points() -> &'static [HookPoint] {
+        pg_api::HOOK_POINTS
     }
 }
 

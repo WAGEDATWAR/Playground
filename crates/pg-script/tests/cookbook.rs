@@ -4,6 +4,7 @@
 use ob_content::{ComponentRegistry, DirPack, Limits, MemoryPack};
 use pg_core::commands::Command;
 use pg_core::content::{load_pack, ContentSet};
+use pg_core::events::catalog;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::map::Tile;
@@ -427,7 +428,6 @@ fn safe_mode_keeps_pack_data_as_inert_orphans() {
 
 #[test]
 fn what_a_pack_prints_reaches_the_developer_console_at_the_level_it_chose() {
-    use pg_core::events::EventCatalog;
     let talker = inline_pack(
         r#"["data","systems"]"#,
         r#"
@@ -445,7 +445,7 @@ fn what_a_pack_prints_reaches_the_developer_console_at_the_level_it_chose() {
     for _ in 0..60 {
         events.extend(r.sim.step().unwrap().events);
     }
-    let catalog = EventCatalog::shared();
+    let catalog = catalog();
     let lines: Vec<(&str, String)> = events
         .iter()
         .filter(|e| e.kind == "script.log")
@@ -465,7 +465,6 @@ fn what_a_pack_prints_reaches_the_developer_console_at_the_level_it_chose() {
 
 #[test]
 fn what_a_pack_prints_while_loading_is_not_lost() {
-    use pg_core::events::EventCatalog;
     let loud = inline_pack(
         r#"["data","systems"]"#,
         r#"
@@ -481,7 +480,7 @@ fn what_a_pack_prints_while_loading_is_not_lost() {
     for _ in 0..30 {
         events.extend(r.sim.step().unwrap().events);
     }
-    let catalog = EventCatalog::shared();
+    let catalog = catalog();
     let lines: Vec<(&str, String)> = events
         .iter()
         .filter(|e| e.kind == "script.log")
