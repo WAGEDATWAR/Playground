@@ -1,18 +1,21 @@
 use super::*;
 use crate::store::{LoadOptions, SlotStore};
-use crate::testkit::{refs, world_at};
+use crate::testkit::{refs, world_at, OrchardSaves};
 use ob_host::MemStorage;
+use ob_sample::OrchardWorld;
 use proptest::prelude::*;
 
-fn export(ticks: u64) -> (WorldState, Vec<u8>) {
+type Options<'a> = ImportOptions<'a, OrchardSaves>;
+
+fn export(ticks: u64) -> (OrchardWorld, Vec<u8>) {
     let w = world_at(ticks);
-    let bytes = export_world(&w, &refs(), "0.0.1", "2026-10-06T00:00:00Z");
+    let bytes = export_world::<OrchardSaves>(&w, &refs(), "0.0.1", "2026-10-06T00:00:00Z");
     (w, bytes)
 }
 
 fn doc_with(payload: Canon, schema: i128) -> Vec<u8> {
     Canon::map([
-        ("format", Canon::str(EXPORT_FORMAT)),
+        ("format", Canon::str(OrchardSaves::NAMES.export_format)),
         ("kind", Canon::str("world")),
         ("schema", Canon::Int(schema)),
         ("app_version", Canon::str("1")),
@@ -20,7 +23,7 @@ fn doc_with(payload: Canon, schema: i128) -> Vec<u8> {
         ("content_refs", Canon::List(vec![])),
         (
             "hash",
-            Canon::str(pg_core::hash::hash_canon(&payload).to_hex()),
+            Canon::str(ob_kernel::hash::hash_canon(&payload).to_hex()),
         ),
         ("payload", payload),
     ])
@@ -31,14 +34,14 @@ fn doc_with(payload: Canon, schema: i128) -> Vec<u8> {
 #[test]
 fn export_then_import_gives_the_same_world_as_a_new_slot() {
     let (w, bytes) = export(3_700);
-    let plan = import_world(&bytes, &ImportOptions::default()).unwrap();
+    let plan = import_world(&bytes, &Options::default()).unwrap();
     assert_eq!(plan.world.state_hash(), w.state_hash());
     assert_eq!(plan.app_version, "0.0.1");
     assert_eq!(plan.content_refs, refs());
     assert_eq!(plan.migrated_from, None);
 
     let mem = MemStorage::new();
-    let store = SlotStore::new(&mem);
+    let store: SlotStore<'_, OrchardSaves> = SlotStore::new(&mem);
     commit_import(&store, "imported", &plan, "now", false).unwrap();
     let loaded = store.load("imported", &LoadOptions::default()).unwrap();
     assert_eq!(loaded.world.state_hash(), w.state_hash());
@@ -81,17 +84,17 @@ fn an_export_is_deterministic_and_carries_only_the_schema() {
 fn tampering_is_caught_by_the_hash() {
     let (_, bytes) = export(500);
     let text = String::from_utf8(bytes).unwrap();
-    let edited = text.replacen("\"name\":\"P0\"", "\"name\":\"Pz\"", 1);
+    let edited = text.replacen("\"sort\":\"s0\"", "\"sort\":\"sz\"", 1);
     assert_ne!(edited, text);
     assert!(matches!(
-        import_world(edited.as_bytes(), &ImportOptions::default()),
+        import_world(edited.as_bytes(), &Options::default()),
         Err(ImportError::HashMismatch)
     ));
 }
 
 #[test]
 fn wrong_files_are_refused_with_plain_messages() {
-    let opts = ImportOptions::default();
+    let opts = Options::default();
     let cases: Vec<(Vec<u8>, &str)> = vec![
         (b"not json at all".to_vec(), "not valid export data"),
         (br#"{"format":"something-else"}"#.to_vec(), ""),
@@ -122,7 +125,7 @@ fn wrong_files_are_refused_with_plain_messages() {
 #[test]
 fn newer_schemas_and_oversized_files_are_refused() {
     let (w, _) = export(10);
-    let e = import_world(&doc_with(w.to_canon(), 99), &ImportOptions::default())
+    let e = import_world(&doc_with(w.to_canon(), 99), &Options::default())
         .err()
         .unwrap();
     assert!(
@@ -133,9 +136,9 @@ fn newer_schemas_and_oversized_files_are_refused() {
         "{e}"
     );
     let (_, bytes) = export(10);
-    let small = ImportOptions {
+    let small = Options {
         max_bytes: 100,
-        ..ImportOptions::default()
+        ..Options::default()
     };
     assert!(matches!(
         import_world(&bytes, &small),
@@ -152,7 +155,7 @@ fn a_structurally_invalid_world_is_refused_with_a_path() {
     }
     let e = import_world(
         &doc_with(payload, i128::from(w.schema)),
-        &ImportOptions::default(),
+        &Options::default(),
     )
     .err()
     .unwrap();
@@ -163,19 +166,19 @@ fn a_structurally_invalid_world_is_refused_with_a_path() {
 #[test]
 fn a_failed_import_writes_nothing() {
     let mem = MemStorage::new();
-    let store = SlotStore::new(&mem);
+    let store: SlotStore<'_, OrchardSaves> = SlotStore::new(&mem);
     store.save("keep", &world_at(100), &[], "t").unwrap();
     let before = mem.names();
-    let _ = import_world(b"garbage", &ImportOptions::default());
+    let _ = import_world(b"garbage", &Options::default());
     assert_eq!(mem.names(), before);
 }
 
 #[test]
 fn the_compat_report_travels_with_the_plan() {
     let (_, bytes) = export(10);
-    let opts = ImportOptions {
+    let opts = Options {
         installed_refs: Some(Vec::new()),
-        ..ImportOptions::default()
+        ..Options::default()
     };
     let plan = import_world(&bytes, &opts).unwrap();
     assert!(
@@ -191,6 +194,6 @@ proptest! {
         let mut bytes = bytes;
         let i = pos % bytes.len();
         bytes[i] = byte;
-        let _ = import_world(&bytes, &ImportOptions::default());
+        let _ = import_world(&bytes, &Options::default());
     }
 }

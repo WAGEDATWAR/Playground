@@ -4,9 +4,9 @@
 //! report compares that list with what is installed and says, pack by pack, what is the same, what
 //! changed and what is missing, so a mismatch is explained instead of failing mysteriously.
 
-use pg_core::canon::{Canon, ToCanon};
-use pg_core::read::{ReadError, Reader};
-pub use pg_core::replay::ContentRefRecord;
+use ob_kernel::canon::{Canon, ToCanon};
+use ob_kernel::read::{ReadError, Reader};
+pub use ob_kernel::replay::ContentRefRecord;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompatEntry {
@@ -204,7 +204,7 @@ mod tests {
     fn refs_round_trip_through_canon() {
         let a = vec![r("base", "0.1.0", "aa"), r("c", "1.0.0", "bb")];
         let c = refs_to_canon(&a);
-        let root = pg_core::read::Root::new(c);
+        let root = ob_kernel::read::Root::new(c);
         assert_eq!(refs_from_reader(root.reader()).unwrap(), a);
     }
 }

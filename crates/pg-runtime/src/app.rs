@@ -389,8 +389,8 @@ impl AppController {
                         let g = m.current();
                         WorldEntry {
                             name: m.name.clone(),
-                            day: g.map_or(0, |g| g.day),
-                            population: m.summary.as_ref().map_or(0, |s| s.population),
+                            day: g.map_or(0, |g| g.period),
+                            population: m.summary.as_ref().map_or(0, |s| s.count("population")),
                             play_ticks: g.map_or(0, |g| g.play_ticks),
                             saved: g.map_or_else(String::new, |g| g.saved_iso.clone()),
                             packs: m.content_refs.iter().map(|r| r.pack_id.clone()).collect(),

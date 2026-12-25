@@ -13,15 +13,13 @@
 use crate::compat::{self, refs_from_reader, refs_to_canon, CompatReport, ContentRefRecord};
 use crate::migrate::{MigrateError, Migrations};
 use crate::store::{valid_world_id, SaveError, SaveReport, SlotStore};
+use crate::Saves;
 use ob_content::ValidationReport;
-use pg_core::canon::{json, Canon, ToCanon};
-use pg_core::containment::validate_containment;
-use pg_core::content::ContentSet;
-use pg_core::read::{ReadError, Root};
-use pg_core::world::WorldState;
+use ob_kernel::canon::{json, Canon, ToCanon};
+use ob_kernel::game::Game;
+use ob_kernel::read::{ReadError, Root};
+use ob_kernel::world::World;
 use std::fmt;
-
-pub const EXPORT_FORMAT: &str = "playground-export";
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum BundleKind {
@@ -37,16 +35,16 @@ impl BundleKind {
 }
 
 /// Builds an export of `world` as canonical JSON bytes.
-pub fn export_world(
-    world: &WorldState,
+pub fn export_world<S: Saves>(
+    world: &World<S::Game>,
     content_refs: &[ContentRefRecord],
     app_version: &str,
     created_iso: &str,
 ) -> Vec<u8> {
     let payload = world.to_canon();
-    let hash = pg_core::hash::hash_canon(&payload).to_hex();
+    let hash = ob_kernel::hash::hash_canon(&payload).to_hex();
     Canon::map([
-        ("format", Canon::str(EXPORT_FORMAT)),
+        ("format", Canon::str(S::NAMES.export_format)),
         ("kind", Canon::str(BundleKind::World.name())),
         ("schema", world.schema.to_canon()),
         ("app_version", Canon::str(app_version)),
@@ -110,18 +108,18 @@ impl fmt::Display for ImportError {
 
 impl std::error::Error for ImportError {}
 
-pub struct ImportOptions<'a> {
+pub struct ImportOptions<'a, S: Saves> {
     pub max_bytes: usize,
     pub migrations: Migrations,
-    pub content: Option<&'a ContentSet>,
+    pub content: Option<&'a <S::Game as Game>::Content>,
     pub installed_refs: Option<Vec<ContentRefRecord>>,
 }
 
-impl Default for ImportOptions<'_> {
+impl<S: Saves> Default for ImportOptions<'_, S> {
     fn default() -> Self {
         ImportOptions {
             max_bytes: 128 * 1024 * 1024,
-            migrations: Migrations::builtin(),
+            migrations: S::migrations(),
             content: None,
             installed_refs: None,
         }
@@ -129,8 +127,8 @@ impl Default for ImportOptions<'_> {
 }
 
 /// A validated import waiting for the player's confirmation. Nothing has been written yet.
-pub struct ImportPlan {
-    pub world: WorldState,
+pub struct ImportPlan<G: Game> {
+    pub world: World<G>,
     pub app_version: String,
     pub created_iso: String,
     pub content_refs: Vec<ContentRefRecord>,
@@ -145,7 +143,10 @@ fn invalid(e: ReadError) -> ImportError {
 }
 
 /// Runs the import pipeline up to (not including) writing.
-pub fn import_world(bytes: &[u8], opts: &ImportOptions<'_>) -> Result<ImportPlan, ImportError> {
+pub fn import_world<S: Saves>(
+    bytes: &[u8],
+    opts: &ImportOptions<'_, S>,
+) -> Result<ImportPlan<S::Game>, ImportError> {
     if bytes.len() > opts.max_bytes {
         return Err(ImportError::TooLarge {
             bytes: bytes.len(),
@@ -172,10 +173,11 @@ pub fn import_world(bytes: &[u8], opts: &ImportOptions<'_>) -> Result<ImportPlan
         r.child(name)
             .map_err(|e| ImportError::WrongFormat(e.to_string()))
     };
-    if field("format")?.reader().str().map_err(invalid)? != EXPORT_FORMAT {
-        return Err(ImportError::WrongFormat(
-            "this is not a Playground export file".to_owned(),
-        ));
+    if field("format")?.reader().str().map_err(invalid)? != S::NAMES.export_format {
+        return Err(ImportError::WrongFormat(format!(
+            "this is not a {} export file",
+            S::NAMES.product
+        )));
     }
     let kind = field("kind")?;
     if kind.reader().str().map_err(invalid)? != BundleKind::World.name() {
@@ -186,7 +188,7 @@ pub fn import_world(bytes: &[u8], opts: &ImportOptions<'_>) -> Result<ImportPlan
     }
     let payload = field("payload")?;
     let expected = field("hash")?;
-    if pg_core::hash::hash_canon(payload.reader().value()).to_hex()
+    if ob_kernel::hash::hash_canon(payload.reader().value()).to_hex()
         != expected.reader().str().map_err(invalid)?
     {
         return Err(ImportError::HashMismatch);
@@ -196,12 +198,11 @@ pub fn import_world(bytes: &[u8], opts: &ImportOptions<'_>) -> Result<ImportPlan
         .migrations
         .migrate(payload.reader().value().clone(), schema)
         .map_err(ImportError::Migrate)?;
-    let world =
-        WorldState::from_canon(&migrated).map_err(|e| ImportError::Invalid(e.to_string()))?;
+    let world = World::from_canon(&migrated).map_err(|e| ImportError::Invalid(e.to_string()))?;
     let content_refs = refs_from_reader(field("content_refs")?.reader()).map_err(invalid)?;
     let mut report = ValidationReport::new();
     if let Some(content) = opts.content {
-        report.merge(validate_containment(&world, content));
+        report.merge(S::validate(&world, content));
     }
     if !report.is_ok() {
         return Err(ImportError::Rejected(report));
@@ -230,10 +231,10 @@ pub fn import_world(bytes: &[u8], opts: &ImportOptions<'_>) -> Result<ImportPlan
 }
 
 /// Writes a confirmed import as a new slot. Refuses an existing world id unless `overwrite` is set.
-pub fn commit_import(
-    store: &SlotStore<'_>,
+pub fn commit_import<S: Saves>(
+    store: &SlotStore<'_, S>,
     world_id: &str,
-    plan: &ImportPlan,
+    plan: &ImportPlan<S::Game>,
     saved_iso: &str,
     overwrite: bool,
 ) -> Result<SaveReport, ImportError> {

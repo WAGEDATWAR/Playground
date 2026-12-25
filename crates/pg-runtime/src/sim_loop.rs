@@ -23,6 +23,7 @@ use pg_core::world::WorldState;
 use pg_persist::crash::{write_report, CrashInfo};
 use pg_persist::logfile::Bundle;
 use pg_persist::store::{SaveReport, SlotStore};
+use pg_persist::{PlaygroundSaves, Saves};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -545,6 +546,7 @@ impl SimLoop {
         let report = write_report(
             self.services.storage.as_ref(),
             &CrashInfo {
+                product: PlaygroundSaves::NAMES.product,
                 message: &p.message,
                 location: p.location.as_deref(),
                 backtrace: Some(&p.backtrace),

@@ -8,6 +8,8 @@
 use ob_host::{redact, Secret, Storage};
 
 pub struct CrashInfo<'a> {
+    /// The game's name.
+    pub product: &'a str,
     pub message: &'a str,
     pub location: Option<&'a str>,
     pub backtrace: Option<&'a str>,
@@ -26,7 +28,7 @@ const MAX_REPORT_BYTES: usize = 256 * 1024;
 
 pub fn build_report(info: &CrashInfo<'_>, secrets: &[&Secret]) -> String {
     let mut out = String::new();
-    out.push_str("Playground crash report\n");
+    out.push_str(&format!("{} crash report\n", info.product));
     out.push_str(&format!(
         "version: {}\nos: {}\ntime: {}\n",
         info.app_version, info.os, info.time_iso
@@ -91,8 +93,9 @@ mod tests {
 
     fn info<'a>(msg: &'a str, log: &'a [String], ctx: &'a [(&'a str, &'a str)]) -> CrashInfo<'a> {
         CrashInfo {
+            product: "Orchard",
             message: msg,
-            location: Some("crates/pg-core/src/x.rs:10:5"),
+            location: Some("crates/x/src/x.rs:10:5"),
             backtrace: Some("0: foo\n1: bar"),
             app_version: "0.0.1",
             os: "windows",
@@ -113,11 +116,12 @@ mod tests {
             &[],
         );
         for needle in [
+            "Orchard crash report",
             "version: 0.0.1",
             "os: windows",
             "time: 2026-10-07T01:02:03Z",
             "message: index out of bounds",
-            "location: crates/pg-core/src/x.rs:10:5",
+            "location: crates/x/src/x.rs:10:5",
             "world: town",
             "0: foo",
             "tick 5 ok",

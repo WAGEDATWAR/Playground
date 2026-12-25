@@ -16,6 +16,7 @@ use pg_persist::export::{commit_import, export_world, import_world, ImportOption
 use pg_persist::logfile::{read_any, Bundle};
 use pg_persist::scenario;
 use pg_persist::store::{LoadError, LoadOptions, Recovery, SlotStore};
+use pg_persist::{PlaygroundSaves, Saves};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -158,13 +159,12 @@ fn list(args: &[String]) -> Result<ExitCode, String> {
                 let g = m.current().map_or_else(String::new, |g| {
                     format!(
                         "generation {} day {} tick {} saved {}",
-                        g.generation, g.day, g.play_ticks, g.saved_iso
+                        g.generation, g.period, g.play_ticks, g.saved_iso
                     )
                 });
-                let pop = m
-                    .summary
-                    .as_ref()
-                    .map_or(String::new(), |s| format!("  {} pawn(s)", s.population));
+                let pop = m.summary.as_ref().map_or(String::new(), |s| {
+                    format!("  {} pawn(s)", s.count("population"))
+                });
                 println!(
                     "  {id:<20} {:?} seed {:?}{pop}  {g}{}",
                     m.name,
@@ -213,7 +213,7 @@ fn inspect(args: &[String]) -> Result<ExitCode, String> {
                 println!(
                     "  generation {}: day {} tick {} saved {} hash {}",
                     g.generation,
-                    g.day,
+                    g.period,
                     g.play_ticks,
                     g.saved_iso,
                     g.state_hash.chars().take(8).collect::<String>()
@@ -231,7 +231,7 @@ fn inspect(args: &[String]) -> Result<ExitCode, String> {
                 .read(&f.name)
                 .map_err(|e| e.to_string())?
                 .unwrap_or_default();
-            match codec::parse_header(&bytes) {
+            match codec::parse_header(PlaygroundSaves::NAMES.save, &bytes) {
                 Ok(h) => println!(
                     "  file {tail}: {} bytes, schema {}, {} bytes uncompressed, checksum {}",
                     f.size,

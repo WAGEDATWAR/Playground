@@ -1,55 +1,12 @@
 use super::*;
-use crate::codec;
+use crate::testkit::{refs, world_at, OrchardSaves};
 use ob_host::{Faults, MemStorage};
-use pg_core::commands::Command;
-use pg_core::id::{EntityId, Kind};
-use pg_core::input::SimInput;
-use pg_core::sim::{Sim, TownSim};
+use ob_sample::{Orchard, OrchardWorld};
 
-fn cmd(c: Command) -> SimInput {
-    SimInput::Command {
-        actor: None,
-        cmd: c,
-    }
-}
+type SlotStore<'a> = super::SlotStore<'a, OrchardSaves>;
+type LoadOptions<'a> = super::LoadOptions<'a, OrchardSaves>;
 
-/// A small living world at the given tick.
-fn world_at(ticks: u64) -> WorldState {
-    let mut sim = Sim::with_dev_systems(WorldState::new("Slot Town", "slot-seed"));
-    sim.submit(
-        0,
-        cmd(Command::DevCreateMap {
-            w: 24,
-            h: 18,
-            style: 1,
-        }),
-    )
-    .unwrap();
-    let map = EntityId::new(Kind::Map, 1);
-    for i in 0..4 {
-        sim.submit(
-            0,
-            cmd(Command::DevSpawnPawn {
-                map,
-                at: None,
-                name: format!("P{i}"),
-            }),
-        )
-        .unwrap();
-    }
-    sim.run_ticks(ticks).unwrap();
-    sim.world().clone()
-}
-
-fn refs() -> Vec<ContentRefRecord> {
-    vec![ContentRefRecord {
-        pack_id: "base".into(),
-        version: "0.1.0".into(),
-        hash: "abcdef0123456789".into(),
-    }]
-}
-
-fn load(s: &SlotStore<'_>, id: &str) -> Result<Loaded, LoadError> {
+fn load(s: &SlotStore<'_>, id: &str) -> Result<Loaded<Orchard>, LoadError> {
     s.load(id, &LoadOptions::default())
 }
 
@@ -69,7 +26,7 @@ fn save_then_load_gives_the_same_world() {
     assert_eq!(loaded.recovery, Recovery::Clean);
     assert_eq!(loaded.migrated_from, None);
     let m = loaded.manifest.unwrap();
-    assert_eq!((m.name.as_str(), m.generations.len()), ("Slot Town", 1));
+    assert_eq!((m.name.as_str(), m.generations.len()), ("Slot Orchard", 1));
     assert_eq!(m.current().unwrap().play_ticks, 3_300);
     assert_eq!(m.content_refs, refs());
 }
@@ -86,11 +43,11 @@ fn exactly_two_generations_are_kept() {
     let names: Vec<String> = mem
         .names()
         .into_iter()
-        .filter(|n| n.ends_with(".pgsave"))
+        .filter(|n| n.ends_with(".orsave"))
         .collect();
     assert_eq!(
         names,
-        ["worlds/town/state.3.pgsave", "worlds/town/state.4.pgsave"]
+        ["worlds/town/state.3.orsave", "worlds/town/state.4.orsave"]
     );
     let m = store.manifest("town").unwrap();
     assert_eq!(
@@ -218,7 +175,7 @@ fn torn_writes_and_a_full_disk_never_cost_the_old_save() {
         let files = mem
             .names()
             .into_iter()
-            .filter(|n| n.ends_with(".pgsave"))
+            .filter(|n| n.ends_with(".orsave"))
             .count();
         assert!(files <= 2, "{faults:?}: {files} generation files");
     }
@@ -226,7 +183,7 @@ fn torn_writes_and_a_full_disk_never_cost_the_old_save() {
 
 // ---- recovery ----------------------------------------------------------------------------------------
 
-fn two_generations() -> (MemStorage, WorldState, WorldState) {
+fn two_generations() -> (MemStorage, OrchardWorld, OrchardWorld) {
     let mem = MemStorage::new();
     let (a, b) = (world_at(1_000), world_at(2_500));
     let store = SlotStore::new(&mem);
@@ -239,7 +196,7 @@ fn two_generations() -> (MemStorage, WorldState, WorldState) {
 fn a_corrupt_newest_generation_falls_back_and_reports_the_time_lost() {
     for damage in ["flip", "truncate", "empty", "garbage", "delete"] {
         let (mem, a, _) = two_generations();
-        let name = "worlds/town/state.2.pgsave";
+        let name = "worlds/town/state.2.orsave";
         let mut bytes = mem.get_raw(name).unwrap();
         match damage {
             "flip" => {
@@ -296,8 +253,8 @@ fn losing_the_manifest_still_finds_the_newest_valid_generation() {
 #[test]
 fn when_everything_is_damaged_the_slot_is_marked_and_its_files_are_kept() {
     let (mem, _, _) = two_generations();
-    mem.put_raw("worlds/town/state.1.pgsave", vec![1, 2, 3]);
-    mem.put_raw("worlds/town/state.2.pgsave", vec![4, 5, 6]);
+    mem.put_raw("worlds/town/state.1.orsave", vec![1, 2, 3]);
+    mem.put_raw("worlds/town/state.2.orsave", vec![4, 5, 6]);
     // Another slot must be untouched by all this.
     SlotStore::new(&mem)
         .save("other", &world_at(50), &[], "t")
@@ -316,7 +273,7 @@ fn when_everything_is_damaged_the_slot_is_marked_and_its_files_are_kept() {
     assert!(err.to_string().contains("damaged") && err.to_string().contains("kept"));
     assert!(SlotStore::new(&mem).is_marked_damaged("town"));
     assert_eq!(
-        mem.get_raw("worlds/town/state.2.pgsave").unwrap(),
+        mem.get_raw("worlds/town/state.2.orsave").unwrap(),
         vec![4, 5, 6],
         "files are kept"
     );
@@ -339,11 +296,11 @@ fn when_everything_is_damaged_the_slot_is_marked_and_its_files_are_kept() {
 fn swapped_generation_files_fail_the_manifest_hash_check() {
     let (mem, _, _) = two_generations();
     let (one, two) = (
-        mem.get_raw("worlds/town/state.1.pgsave").unwrap(),
-        mem.get_raw("worlds/town/state.2.pgsave").unwrap(),
+        mem.get_raw("worlds/town/state.1.orsave").unwrap(),
+        mem.get_raw("worlds/town/state.2.orsave").unwrap(),
     );
-    mem.put_raw("worlds/town/state.1.pgsave", two);
-    mem.put_raw("worlds/town/state.2.pgsave", one);
+    mem.put_raw("worlds/town/state.1.orsave", two);
+    mem.put_raw("worlds/town/state.2.orsave", one);
     assert!(matches!(
         load(&SlotStore::new(&mem), "town"),
         Err(LoadError::Damaged(_))
@@ -356,14 +313,18 @@ fn a_save_from_a_newer_version_is_refused_not_marked_damaged() {
     let store = SlotStore::new(&mem);
     store.save("town", &world_at(100), &[], "t").unwrap();
     // Rewrite the newest file as if a future build had written it.
-    let (_, payload) =
-        codec::decode(&mem.get_raw("worlds/town/state.1.pgsave").unwrap(), 1 << 30).unwrap();
+    let (_, payload) = codec::decode(
+        OrchardSaves::NAMES.save,
+        &mem.get_raw("worlds/town/state.1.orsave").unwrap(),
+        1 << 30,
+    )
+    .unwrap();
     let text = String::from_utf8(payload)
         .unwrap()
-        .replacen("\"schema\":4", "\"schema\":99", 1);
+        .replacen("\"schema\":1", "\"schema\":99", 1);
     mem.put_raw(
-        "worlds/town/state.1.pgsave",
-        codec::encode(99, text.as_bytes()),
+        "worlds/town/state.1.orsave",
+        codec::encode(OrchardSaves::NAMES.save, 99, text.as_bytes()),
     );
     let err = load(&store, "town").unwrap_err();
     assert!(
@@ -379,9 +340,16 @@ fn header_and_data_schema_must_agree() {
     let mem = MemStorage::new();
     let store = SlotStore::new(&mem);
     store.save("town", &world_at(100), &[], "t").unwrap();
-    let (_, payload) =
-        codec::decode(&mem.get_raw("worlds/town/state.1.pgsave").unwrap(), 1 << 30).unwrap();
-    mem.put_raw("worlds/town/state.1.pgsave", codec::encode(2, &payload));
+    let (_, payload) = codec::decode(
+        OrchardSaves::NAMES.save,
+        &mem.get_raw("worlds/town/state.1.orsave").unwrap(),
+        1 << 30,
+    )
+    .unwrap();
+    mem.put_raw(
+        "worlds/town/state.1.orsave",
+        codec::encode(OrchardSaves::NAMES.save, 2, &payload),
+    );
     assert!(matches!(load(&store, "town"), Err(LoadError::Damaged(_))));
 }
 
@@ -391,7 +359,7 @@ fn a_decompression_bomb_is_refused_by_the_size_limit() {
     let store = SlotStore::new(&mem);
     store.save("town", &world_at(100), &[], "t").unwrap();
     let opts = LoadOptions {
-        max_uncompressed: 1_000,
+        max_uncompressed: 500,
         ..LoadOptions::default()
     };
     let err = store.load("town", &opts).unwrap_err();
@@ -427,25 +395,29 @@ fn manifests_round_trip() {
         schema: 3,
         content_refs: refs(),
         summary: Some(WorldSummary {
-            population: 12,
-            maps: 1,
-            objects: 3,
+            counts: [("trees", 12), ("fruit", 3)].into(),
             thumbnail: Some("worlds/x/thumb.5.png".into()),
         }),
         generations: vec![GenerationInfo {
             generation: 5,
             state_hash: "ab".into(),
             play_ticks: 9,
-            day: 1,
+            period: 1,
             saved_iso: "x".into(),
         }],
     };
-    let root = Root::new(m.to_canon());
-    assert_eq!(Manifest::from_reader(root.reader()).unwrap(), m);
+    let root = Root::new(m.to_canon::<OrchardSaves>());
+    assert_eq!(
+        Manifest::from_reader::<OrchardSaves>(root.reader()).unwrap(),
+        m
+    );
     // More than two generations, or none, is refused.
     let mut bad = m.clone();
     bad.generations = Vec::new();
-    assert!(Manifest::from_reader(Root::new(bad.to_canon()).reader()).is_err());
+    assert!(Manifest::from_reader::<OrchardSaves>(
+        Root::new(bad.to_canon::<OrchardSaves>()).reader()
+    )
+    .is_err());
 }
 
 #[test]
@@ -456,13 +428,14 @@ fn saves_record_a_summary_for_the_saved_worlds_list() {
     store.save("town", &w, &refs(), "t").unwrap();
     let m = store.manifest("town").unwrap();
     let s = m.summary.clone().unwrap();
-    assert_eq!(
-        (s.population, s.maps, s.objects, s.thumbnail),
-        (4, 1, 0, None)
-    );
-    assert_eq!(
-        (m.name.as_str(), m.current().unwrap().day),
-        ("Slot Town", 0)
+    assert_eq!((s.count("trees"), s.count("pears")), (8, 0));
+    assert!(s.count("fruit") > 0 && s.thumbnail.is_none());
+    // The period is stored under the name this game's calendar has for it.
+    assert_eq!(m.current().unwrap().period, 8);
+    let text = m.to_canon::<OrchardSaves>().to_canonical_string();
+    assert!(
+        text.contains(r#""season":8"#) && !text.contains("day"),
+        "{text}"
     );
 }
 

@@ -25,6 +25,7 @@ use pg_persist::crash::{write_report, CrashInfo};
 use pg_persist::export::export_world;
 use pg_persist::logfile::{encode_log, Bundle};
 use pg_persist::store::SlotStore;
+use pg_persist::{PlaygroundSaves, Saves};
 use std::sync::Arc;
 
 fn cmd(c: Command) -> SimInput {
@@ -64,7 +65,7 @@ fn world_and_log() -> (WorldState, ReplayLog) {
 fn expand(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut out = vec![bytes.to_vec()];
     for kind in Container::ALL {
-        if let Ok((_, payload)) = codec::decode_as(kind, bytes, 1 << 30) {
+        if let Ok((_, payload)) = codec::decode(PlaygroundSaves::NAMES.file(kind), bytes, 1 << 30) {
             out.push(payload);
         }
     }
@@ -151,6 +152,7 @@ fn the_sentinel_key_appears_nowhere_it_must_not() {
     let crash_name = write_report(
         &storage,
         &CrashInfo {
+            product: "Playground",
             message: &panic_message,
             location: Some("somewhere.rs:1:1"),
             backtrace: Some("0: main"),

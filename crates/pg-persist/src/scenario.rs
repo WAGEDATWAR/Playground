@@ -30,9 +30,9 @@
 //! supplies one with content, scripts and thread counts.
 
 use crate::export::{export_world, import_world, ImportOptions};
-use crate::migrate::Migrations;
 use crate::plan_watch::{PlanBounds, PlanWatch};
 use crate::store::{LoadError, LoadOptions, Recovery, SlotStore};
+use crate::{PlaygroundSaves, Saves};
 use ob_host::{MemStorage, Storage};
 use pg_core::canon::{json, ToCanon};
 use pg_core::commands::Command;
@@ -641,7 +641,7 @@ impl Runner<'_> {
             .and_then(|s| s.as_i64())
             .and_then(|s| u32::try_from(s).ok())
             .ok_or_else(|| format!("{fixture} has no schema number"))?;
-        let migrations = Migrations::builtin();
+        let migrations = PlaygroundSaves::migrations();
         let migrated = migrations
             .migrate(raw, schema)
             .map_err(|e| format!("{fixture}: {e}"))?;

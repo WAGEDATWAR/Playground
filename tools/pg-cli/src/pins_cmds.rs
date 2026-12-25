@@ -12,7 +12,7 @@
 use crate::args::{parse, Spec};
 use pg_core::canon::json;
 use pg_core::world::WorldState;
-use pg_persist::migrate::Migrations;
+use pg_persist::{PlaygroundSaves, Saves};
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
@@ -166,7 +166,7 @@ pub fn town_pin() -> String {
 fn fixture_hash(base: &str, schema: i64) -> Result<String, String> {
     let text = std::fs::read_to_string(format!("{base}.json")).map_err(|e| e.to_string())?;
     let raw = json::parse(&text).map_err(|e| e.to_string())?;
-    let migrated = Migrations::builtin()
+    let migrated = PlaygroundSaves::migrations()
         .migrate(raw, schema as u32)
         .map_err(|e| e.to_string())?;
     let world = WorldState::from_canon(&migrated).map_err(|e| e.to_string())?;

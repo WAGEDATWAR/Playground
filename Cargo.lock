@@ -2082,6 +2082,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-persist"
+version = "0.0.1"
+dependencies = [
+ "blake3",
+ "ob-content",
+ "ob-host",
+ "ob-kernel",
+ "ob-sample",
+ "proptest",
+ "ruzstd",
+ "zip",
+]
+
+[[package]]
 name = "ob-sample"
 version = "0.0.1"
 dependencies = [
@@ -2562,13 +2576,10 @@ dependencies = [
 name = "pg-persist"
 version = "0.0.1"
 dependencies = [
- "blake3",
  "ob-content",
  "ob-host",
+ "ob-persist",
  "pg-core",
- "proptest",
- "ruzstd",
- "zip",
 ]
 
 [[package]]

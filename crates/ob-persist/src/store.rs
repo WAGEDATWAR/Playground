@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! worlds/<world_id>/manifest.json         names the generations; written LAST (the commit point)
-//! worlds/<world_id>/state.<gen>.pgsave    one file per generation
+//! worlds/<world_id>/state.<gen>.<save>    one file per generation
 //! worlds/<world_id>/damaged.json          present only after every generation failed to load
 //! ```
 //!
@@ -18,16 +18,16 @@
 use crate::codec::{self, CodecError};
 use crate::compat::{self, refs_from_reader, refs_to_canon, CompatReport, ContentRefRecord};
 use crate::migrate::{MigrateError, Migrations};
+use crate::Saves;
 use ob_host::Storage;
-use pg_core::canon::{json, Canon, ToCanon};
-use pg_core::containment::validate_containment;
-use pg_core::content::ContentSet;
-use pg_core::read::{ReadError, Reader, Root};
-use pg_core::time::DayClock;
-use pg_core::world::WorldState;
+use ob_kernel::calendar::Calendar;
+use ob_kernel::canon::{json, Canon, ToCanon};
+use ob_kernel::game::Game;
+use ob_kernel::read::{ReadError, Reader, Root};
+use ob_kernel::world::World;
+use std::collections::BTreeMap;
 use std::fmt;
-
-pub const MANIFEST_FORMAT: &str = "playground-world";
+use std::marker::PhantomData;
 
 /// A world id: lowercase letters, digits, `_` and `-`, 1 to 40 characters.
 pub fn valid_world_id(id: &str) -> bool {
@@ -46,8 +46,8 @@ fn manifest_name(id: &str) -> String {
     format!("worlds/{id}/manifest.json")
 }
 
-fn state_name(id: &str, generation: u64) -> String {
-    format!("worlds/{id}/state.{generation}.pgsave")
+fn state_name<S: Saves>(id: &str, generation: u64) -> String {
+    format!("worlds/{id}/state.{generation}.{}", S::NAMES.save.extension)
 }
 
 fn thumb_name(id: &str, generation: u64) -> String {
@@ -64,7 +64,9 @@ pub struct GenerationInfo {
     pub generation: u64,
     pub state_hash: String,
     pub play_ticks: u64,
-    pub day: u64,
+    /// The calendar period it was saved in, numbered as the game's checkpoints are (Playground: the day). It is
+    /// stored under the checkpoint boundary's name.
+    pub period: u64,
     pub saved_iso: String,
 }
 
@@ -72,23 +74,29 @@ pub struct GenerationInfo {
 /// written before it simply have none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorldSummary {
-    pub population: u32,
-    pub maps: u32,
-    pub objects: u32,
+    /// How many of each of the game's [`Saves::COUNTS`] there are.
+    pub counts: BTreeMap<&'static str, u32>,
     /// Blob name of a small thumbnail image written by the app next to the generation, if any.
     pub thumbnail: Option<String>,
 }
 
 impl WorldSummary {
-    pub fn of(world: &WorldState) -> WorldSummary {
-        let n = |len: usize| u32::try_from(len).unwrap_or(u32::MAX);
+    pub fn of<S: Saves>(world: &World<S::Game>) -> WorldSummary {
         WorldSummary {
-            population: n(world.game.pawns.len()),
-            maps: n(world.game.maps.len()),
-            objects: n(world.game.objects.len()),
+            counts: S::COUNTS.iter().copied().zip(S::counts(world)).collect(),
             thumbnail: None,
         }
     }
+
+    /// One count by name (0 for a name the game does not count).
+    pub fn count(&self, name: &str) -> u32 {
+        self.counts.get(name).copied().unwrap_or(0)
+    }
+}
+
+/// The name the calendar period is stored under: the checkpoint boundary's.
+fn period_name<S: Saves>() -> &'static str {
+    <S::Game as Game>::Calendar::CHECKPOINT.name()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,10 +117,10 @@ impl Manifest {
     }
 }
 
-impl ToCanon for Manifest {
-    fn to_canon(&self) -> Canon {
+impl Manifest {
+    pub fn to_canon<S: Saves>(&self) -> Canon {
         let mut doc = Canon::map([
-            ("format", Canon::str(MANIFEST_FORMAT)),
+            ("format", Canon::str(S::NAMES.manifest_format)),
             ("name", Canon::str(self.name.clone())),
             ("seed_text", Canon::str(self.seed_text.clone())),
             ("schema", self.schema.to_canon()),
@@ -127,7 +135,7 @@ impl ToCanon for Manifest {
                                 ("generation", g.generation.to_canon()),
                                 ("state_hash", Canon::str(g.state_hash.clone())),
                                 ("play_ticks", g.play_ticks.to_canon()),
-                                ("day", g.day.to_canon()),
+                                (period_name::<S>(), g.period.to_canon()),
                                 ("saved_iso", Canon::str(g.saved_iso.clone())),
                             ])
                         })
@@ -136,25 +144,19 @@ impl ToCanon for Manifest {
             ),
         ]);
         if let (Some(sum), Canon::Map(m)) = (&self.summary, &mut doc) {
-            m.insert(
-                "summary".to_owned(),
-                Canon::map([
-                    ("population", sum.population.to_canon()),
-                    ("maps", sum.maps.to_canon()),
-                    ("objects", sum.objects.to_canon()),
-                    (
-                        "thumbnail",
-                        sum.thumbnail.clone().map_or(Canon::Null, Canon::Str),
-                    ),
-                ]),
-            );
+            let mut summary: BTreeMap<String, Canon> = sum
+                .counts
+                .iter()
+                .map(|(name, n)| ((*name).to_owned(), n.to_canon()))
+                .collect();
+            let thumbnail = sum.thumbnail.clone().map_or(Canon::Null, Canon::Str);
+            summary.insert("thumbnail".to_owned(), thumbnail);
+            m.insert("summary".to_owned(), Canon::Map(summary));
         }
         doc
     }
-}
 
-impl Manifest {
-    pub fn from_reader(r: Reader<'_>) -> Result<Manifest, ReadError> {
+    pub fn from_reader<S: Saves>(r: Reader<'_>) -> Result<Manifest, ReadError> {
         r.only(&[
             "format",
             "name",
@@ -164,7 +166,7 @@ impl Manifest {
             "generations",
             "summary",
         ])?;
-        if r.child("format")?.reader().str()? != MANIFEST_FORMAT {
+        if r.child("format")?.reader().str()? != S::NAMES.manifest_format {
             return Err(r.err("not a world manifest"));
         }
         let generations = r
@@ -174,12 +176,18 @@ impl Manifest {
             .iter()
             .map(|g| {
                 let g = g.reader();
-                g.only(&["generation", "state_hash", "play_ticks", "day", "saved_iso"])?;
+                g.only(&[
+                    "generation",
+                    "state_hash",
+                    "play_ticks",
+                    period_name::<S>(),
+                    "saved_iso",
+                ])?;
                 Ok(GenerationInfo {
                     generation: g.child("generation")?.reader().u64()?,
                     state_hash: g.child("state_hash")?.reader().str()?.to_owned(),
                     play_ticks: g.child("play_ticks")?.reader().u64()?,
-                    day: g.child("day")?.reader().u64()?,
+                    period: g.child(period_name::<S>())?.reader().u64()?,
                     saved_iso: g.child("saved_iso")?.reader().str()?.to_owned(),
                 })
             })
@@ -191,11 +199,15 @@ impl Manifest {
             None => None,
             Some(c) => {
                 let sr = c.reader();
-                sr.only(&["population", "maps", "objects", "thumbnail"])?;
+                let mut known = S::COUNTS.to_vec();
+                known.push("thumbnail");
+                sr.only(&known)?;
+                let mut counts = BTreeMap::new();
+                for name in S::COUNTS {
+                    counts.insert(*name, sr.child(name)?.reader().u32()?);
+                }
                 Some(WorldSummary {
-                    population: sr.child("population")?.reader().u32()?,
-                    maps: sr.child("maps")?.reader().u32()?,
-                    objects: sr.child("objects")?.reader().u32()?,
+                    counts,
                     thumbnail: match sr.maybe("thumbnail")? {
                         Some(t) => Some(t.reader().str()?.to_owned()),
                         None => None,
@@ -260,8 +272,8 @@ pub enum Recovery {
 }
 
 #[derive(Debug)]
-pub struct Loaded {
-    pub world: WorldState,
+pub struct Loaded<G: Game> {
+    pub world: World<G>,
     pub manifest: Option<Manifest>,
     pub generation: u64,
     pub recovery: Recovery,
@@ -302,20 +314,20 @@ impl std::error::Error for LoadError {}
 pub type GenerationCheck = (u64, Result<(), String>);
 
 /// What loading needs besides the storage.
-pub struct LoadOptions<'a> {
+pub struct LoadOptions<'a, S: Saves> {
     pub migrations: Migrations,
-    /// With content, the load also runs `validate_containment` and compares content refs.
-    pub content: Option<&'a ContentSet>,
+    /// With content, the load also runs the game's own check ([`Saves::validate`]).
+    pub content: Option<&'a <S::Game as Game>::Content>,
     /// The content refs of the installed packs; with `Some`, the load reports how they compare with the
     /// refs recorded in the manifest.
     pub installed_refs: Option<Vec<ContentRefRecord>>,
     pub max_uncompressed: u64,
 }
 
-impl Default for LoadOptions<'_> {
+impl<S: Saves> Default for LoadOptions<'_, S> {
     fn default() -> Self {
         LoadOptions {
-            migrations: Migrations::builtin(),
+            migrations: S::migrations(),
             content: None,
             installed_refs: None,
             max_uncompressed: codec::DEFAULT_MAX_UNCOMPRESSED,
@@ -323,8 +335,10 @@ impl Default for LoadOptions<'_> {
     }
 }
 
-pub struct SlotStore<'a> {
+/// The saved worlds of one game in a storage.
+pub struct SlotStore<'a, S: Saves> {
     storage: &'a dyn Storage,
+    game: PhantomData<S>,
 }
 
 fn io<T>(r: std::io::Result<T>) -> Result<T, SaveError> {
@@ -332,15 +346,16 @@ fn io<T>(r: std::io::Result<T>) -> Result<T, SaveError> {
 }
 
 /// Generation numbers of the state files present, newest first.
-fn generations_on_disk(storage: &dyn Storage, id: &str) -> std::io::Result<Vec<u64>> {
+fn generations_on_disk<S: Saves>(storage: &dyn Storage, id: &str) -> std::io::Result<Vec<u64>> {
     let prefix = format!("{}/state.", dir(id));
+    let suffix = format!(".{}", S::NAMES.save.extension);
     let mut gens: Vec<u64> = storage
         .list(&prefix)?
         .into_iter()
         .filter_map(|b| {
             b.name
                 .strip_prefix(&prefix)?
-                .strip_suffix(".pgsave")?
+                .strip_suffix(&suffix)?
                 .parse()
                 .ok()
         })
@@ -349,23 +364,26 @@ fn generations_on_disk(storage: &dyn Storage, id: &str) -> std::io::Result<Vec<u
     Ok(gens)
 }
 
-fn read_manifest(storage: &dyn Storage, id: &str) -> Option<Manifest> {
+fn read_manifest<S: Saves>(storage: &dyn Storage, id: &str) -> Option<Manifest> {
     let bytes = storage.read(&manifest_name(id)).ok()??;
     let text = String::from_utf8(bytes).ok()?;
     let root = Root::new(json::parse(&text).ok()?);
-    Manifest::from_reader(root.reader()).ok()
+    Manifest::from_reader::<S>(root.reader()).ok()
 }
 
-impl<'a> SlotStore<'a> {
-    pub fn new(storage: &'a dyn Storage) -> SlotStore<'a> {
-        SlotStore { storage }
+impl<'a, S: Saves> SlotStore<'a, S> {
+    pub fn new(storage: &'a dyn Storage) -> SlotStore<'a, S> {
+        SlotStore {
+            storage,
+            game: PhantomData,
+        }
     }
 
     /// Saves `world` as the next generation of `world_id`.
     pub fn save(
         &self,
         world_id: &str,
-        world: &WorldState,
+        world: &World<S::Game>,
         content_refs: &[ContentRefRecord],
         saved_iso: &str,
     ) -> Result<SaveReport, SaveError> {
@@ -377,7 +395,7 @@ impl<'a> SlotStore<'a> {
     pub fn save_with(
         &self,
         world_id: &str,
-        world: &WorldState,
+        world: &World<S::Game>,
         content_refs: &[ContentRefRecord],
         saved_iso: &str,
         thumbnail: Option<&[u8]>,
@@ -385,8 +403,8 @@ impl<'a> SlotStore<'a> {
         if !valid_world_id(world_id) {
             return Err(SaveError::BadWorldId(world_id.to_owned()));
         }
-        let previous = read_manifest(self.storage, world_id);
-        let on_disk = io(generations_on_disk(self.storage, world_id))?;
+        let previous = read_manifest::<S>(self.storage, world_id);
+        let on_disk = io(generations_on_disk::<S>(self.storage, world_id))?;
         let newest = previous
             .as_ref()
             .and_then(|m| m.current().map(|g| g.generation))
@@ -397,12 +415,12 @@ impl<'a> SlotStore<'a> {
         let generation = newest + 1;
 
         let payload = world.to_canon().to_canonical_string().into_bytes();
-        let blob = codec::encode(world.schema, &payload);
+        let blob = codec::encode(S::NAMES.save, world.schema, &payload);
         // 1. The new generation, atomically.
         io(self
             .storage
-            .write_atomic(&state_name(world_id, generation), &blob))?;
-        let mut summary = WorldSummary::of(world);
+            .write_atomic(&state_name::<S>(world_id, generation), &blob))?;
+        let mut summary = WorldSummary::of::<S>(world);
         if let Some(png) = thumbnail {
             let name = thumb_name(world_id, generation);
             io(self.storage.write_atomic(&name, png))?;
@@ -413,7 +431,7 @@ impl<'a> SlotStore<'a> {
             generation,
             state_hash: world.state_hash().to_hex(),
             play_ticks: world.clock.tick(),
-            day: world.clock.day(),
+            period: <S::Game as Game>::Calendar::read(world).period(),
             saved_iso: saved_iso.to_owned(),
         };
         let mut generations = vec![info];
@@ -425,7 +443,7 @@ impl<'a> SlotStore<'a> {
                 generation: *g,
                 state_hash: String::new(),
                 play_ticks: 0,
-                day: 0,
+                period: 0,
                 saved_iso: String::new(),
             });
         }
@@ -439,13 +457,13 @@ impl<'a> SlotStore<'a> {
         };
         io(self.storage.write_atomic(
             &manifest_name(world_id),
-            manifest.to_canon().to_canonical_string().as_bytes(),
+            manifest.to_canon::<S>().to_canonical_string().as_bytes(),
         ))?;
         // 3. Only now remove generations the manifest no longer names, and any stale damage marker.
         let keep: Vec<u64> = manifest.generations.iter().map(|g| g.generation).collect();
         let mut leftovers = Vec::new();
         for g in on_disk.into_iter().filter(|g| !keep.contains(g)) {
-            let name = state_name(world_id, g);
+            let name = state_name::<S>(world_id, g);
             if self.storage.delete(&name).is_err() {
                 leftovers.push(name);
             }
@@ -470,7 +488,7 @@ impl<'a> SlotStore<'a> {
 
     /// The manifest, if there is a valid one.
     pub fn manifest(&self, world_id: &str) -> Option<Manifest> {
-        read_manifest(self.storage, world_id)
+        read_manifest::<S>(self.storage, world_id)
     }
 
     /// World ids that have any files, sorted.
@@ -513,12 +531,16 @@ impl<'a> SlotStore<'a> {
     }
 
     /// Loads a world, recovering from damage where it can.
-    pub fn load(&self, world_id: &str, opts: &LoadOptions<'_>) -> Result<Loaded, LoadError> {
+    pub fn load(
+        &self,
+        world_id: &str,
+        opts: &LoadOptions<'_, S>,
+    ) -> Result<Loaded<S::Game>, LoadError> {
         if !valid_world_id(world_id) {
             return Err(LoadError::NotFound);
         }
-        let manifest = read_manifest(self.storage, world_id);
-        let on_disk = generations_on_disk(self.storage, world_id)
+        let manifest = read_manifest::<S>(self.storage, world_id);
+        let on_disk = generations_on_disk::<S>(self.storage, world_id)
             .map_err(|e| LoadError::Io(e.to_string()))?;
         if manifest.is_none() && on_disk.is_empty() {
             return Err(LoadError::NotFound);
@@ -595,13 +617,13 @@ impl<'a> SlotStore<'a> {
     pub fn verify(
         &self,
         world_id: &str,
-        opts: &LoadOptions<'_>,
+        opts: &LoadOptions<'_, S>,
     ) -> Result<Vec<GenerationCheck>, LoadError> {
         if !valid_world_id(world_id) {
             return Err(LoadError::NotFound);
         }
-        let manifest = read_manifest(self.storage, world_id);
-        let on_disk = generations_on_disk(self.storage, world_id)
+        let manifest = read_manifest::<S>(self.storage, world_id);
+        let on_disk = generations_on_disk::<S>(self.storage, world_id)
             .map_err(|e| LoadError::Io(e.to_string()))?;
         if manifest.is_none() && on_disk.is_empty() {
             return Err(LoadError::NotFound);
@@ -624,15 +646,15 @@ impl<'a> SlotStore<'a> {
         world_id: &str,
         generation: u64,
         manifest: Option<&Manifest>,
-        opts: &LoadOptions<'_>,
-    ) -> Result<(WorldState, Option<u32>), Attempt> {
-        let name = state_name(world_id, generation);
+        opts: &LoadOptions<'_, S>,
+    ) -> Result<(World<S::Game>, Option<u32>), Attempt> {
+        let name = state_name::<S>(world_id, generation);
         let bytes = self
             .storage
             .read(&name)
             .map_err(|e| Attempt::Failed(e.to_string()))?
             .ok_or_else(|| Attempt::Failed("the file is missing".to_owned()))?;
-        let (schema, payload) = codec::decode(&bytes, opts.max_uncompressed)
+        let (schema, payload) = codec::decode(S::NAMES.save, &bytes, opts.max_uncompressed)
             .map_err(|e: CodecError| Attempt::Failed(e.to_string()))?;
         let text = String::from_utf8(payload)
             .map_err(|_| Attempt::Failed("the data is not UTF-8".to_owned()))?;
@@ -651,8 +673,7 @@ impl<'a> SlotStore<'a> {
             e @ MigrateError::Newer { .. } => Attempt::Newer(e),
             other => Attempt::Failed(other.to_string()),
         })?;
-        let world =
-            WorldState::from_canon(&migrated).map_err(|e| Attempt::Failed(e.to_string()))?;
+        let world = World::from_canon(&migrated).map_err(|e| Attempt::Failed(e.to_string()))?;
         if schema == opts.migrations.current() {
             // The recorded hash must match what we decoded (catches decoder bugs and wrong-file mixups).
             if let Some(info) =
@@ -666,7 +687,7 @@ impl<'a> SlotStore<'a> {
             }
         }
         if let Some(content) = opts.content {
-            let report = validate_containment(&world, content);
+            let report = S::validate(&world, content);
             if !report.is_ok() {
                 return Err(Attempt::Failed(format!(
                     "containment check failed: {} violation(s)",
