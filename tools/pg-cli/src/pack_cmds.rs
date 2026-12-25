@@ -19,7 +19,7 @@ use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::time::TICKS_PER_DAY;
 use pg_core::world::WorldState;
-use pg_runtime::keyframes::SimFactory;
+use pg_runtime::keyframes::{SimFactory, TownFactory};
 use pg_script::host::{ScriptHost, ScriptLimits, ScriptPackInput};
 use std::process::ExitCode;
 use std::sync::Arc;

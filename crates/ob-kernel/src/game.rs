@@ -26,7 +26,7 @@ use std::fmt;
 use std::sync::Arc;
 
 /// One game on the kernel. Implement it on an empty marker type (`pub struct MyGame;`).
-pub trait Game: Copy + fmt::Debug + Eq + 'static {
+pub trait Game: Copy + fmt::Debug + Eq + Send + Sync + 'static {
     /// The game's own tables.
     type State: StateModule;
 
@@ -104,7 +104,7 @@ pub trait Game: Copy + fmt::Debug + Eq + 'static {
 }
 
 /// The loaded content of a game, as far as the kernel needs to know it.
-pub trait GameContent: Send + Sync {
+pub trait GameContent: Send + Sync + 'static {
     /// The packs it was built from, in load order. A replay log records them and refuses other content.
     fn content_refs(&self) -> Vec<ContentRefRecord>;
 }
@@ -119,7 +119,9 @@ impl GameContent for () {
 ///
 /// [`StateModule::tables`] is the only description of what is saved and hashed. The canonical form, the hash of
 /// each table and the hash of each row are all derived from it, so they cannot disagree.
-pub trait StateModule: Clone + fmt::Debug + Default + PartialEq + Eq {
+pub trait StateModule:
+    Clone + fmt::Debug + Default + PartialEq + Eq + Send + Sync + 'static
+{
     /// Every authoritative table with its name. The names must be the same for every value, because the names
     /// of the default state say which fields a save may have. Derived data (caches, indices) is left out.
     /// The order does not matter: hashes and saves are sorted by name.

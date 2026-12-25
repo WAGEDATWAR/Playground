@@ -1,7 +1,7 @@
 //! What the UI thread sees of the world (Blueprint §6.1, §14.1).
 //!
 //! The simulation thread builds an immutable [`RenderSnapshot`] after each batch of ticks and publishes it
-//! through a [`SnapshotPublisher`]; the UI thread takes the latest one whenever it draws. The UI never
+//! through a [`SnapshotPublisher`](ob_runtime::publish::SnapshotPublisher); the UI thread takes the latest one whenever it draws. The UI never
 //! touches `WorldState`, so it can neither stall the simulation nor change it. Map tiles are the bulk of
 //! the data, so a map is shared (`Arc`) between consecutive snapshots until it is edited.
 
@@ -12,8 +12,7 @@ use pg_core::pawn::Intent;
 use pg_core::pipeline::Event;
 use pg_core::time::DayClock;
 use pg_core::world::WorldState;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PawnView {
@@ -134,36 +133,6 @@ impl RenderSnapshot {
     }
 }
 
-/// Hands the latest snapshot from the simulation thread to any number of readers. Publishing swaps one
-/// `Arc` under a short lock; readers clone the `Arc` and then work without any lock.
-pub struct SnapshotPublisher<T> {
-    slot: Mutex<Arc<T>>,
-    version: AtomicU64,
-}
-
-impl<T> SnapshotPublisher<T> {
-    pub fn new(initial: T) -> SnapshotPublisher<T> {
-        SnapshotPublisher {
-            slot: Mutex::new(Arc::new(initial)),
-            version: AtomicU64::new(0),
-        }
-    }
-
-    pub fn publish(&self, value: T) {
-        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(value);
-        self.version.fetch_add(1, Ordering::SeqCst);
-    }
-
-    pub fn latest(&self) -> Arc<T> {
-        Arc::clone(&self.slot.lock().unwrap_or_else(|e| e.into_inner()))
-    }
-
-    /// Counts publishes; a reader can skip redrawing when it has not changed.
-    pub fn version(&self) -> u64 {
-        self.version.load(Ordering::SeqCst)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,28 +210,5 @@ mod tests {
         assert_eq!(s.recent_events.len(), EVENT_TAIL);
         assert_eq!(s.recent_events.last().unwrap().tick, 499);
         assert_eq!(s.recent_events.first().unwrap().tick, 300);
-    }
-
-    #[test]
-    fn the_publisher_hands_over_the_latest_value_to_other_threads() {
-        let p = Arc::new(SnapshotPublisher::new(0u64));
-        assert_eq!((*p.latest(), p.version()), (0, 0));
-        let reader = {
-            let p = Arc::clone(&p);
-            std::thread::spawn(move || {
-                // Spin until the writer's last value shows up; values never go backwards.
-                let mut last = 0;
-                while last < 1000 {
-                    let v = *p.latest();
-                    assert!(v >= last);
-                    last = v;
-                }
-            })
-        };
-        for v in 1..=1000u64 {
-            p.publish(v);
-        }
-        reader.join().unwrap();
-        assert_eq!((*p.latest(), p.version()), (1000, 1000));
     }
 }

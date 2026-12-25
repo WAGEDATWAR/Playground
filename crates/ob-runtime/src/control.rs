@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-/// How fast the world runs. One simulated day is 14,400 ticks; at `Normal` that is a 24-minute day.
+/// How fast the world runs.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Speed {
     Normal,
@@ -18,8 +18,7 @@ pub enum Speed {
 impl Speed {
     pub const ALL: [Speed; 4] = [Speed::Normal, Speed::Fast, Speed::Faster, Speed::Fastest];
 
-    /// Ticks per real second. A day is 14,400 ticks, so `Normal` (10 per second) makes a day last 24 real
-    /// minutes, inside the Roadmap's 20-30 minute target.
+    /// Ticks per real second.
     pub const fn ticks_per_second(self) -> u64 {
         match self {
             Speed::Normal => 10,
@@ -204,9 +203,7 @@ mod tests {
     use proptest::prelude::*;
 
     #[test]
-    fn a_day_lasts_about_24_real_minutes_at_normal_speed() {
-        // 14,400 ticks at 10 ticks per second.
-        assert_eq!(14_400 / Speed::Normal.ticks_per_second(), 1_440);
+    fn each_speed_is_faster_than_the_one_before_it() {
         let mut prev = 0;
         for s in Speed::ALL {
             assert!(s.ticks_per_second() > prev);

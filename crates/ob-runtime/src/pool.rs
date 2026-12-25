@@ -6,7 +6,7 @@
 //! so using the pool can never reorder anything the simulation sees. A job that panics yields an error to
 //! its caller instead of killing a worker.
 //!
-//! Path batches borrow map data and so keep using the scoped fan-out in [`crate::exec`]: a persistent
+//! Work that borrows from the world (Playground's path batches) cannot run here: a persistent
 //! thread cannot hold a borrow without `unsafe`, which the project does not use.
 
 use std::any::Any;
@@ -69,7 +69,7 @@ impl WorkerPool {
             .map(|i| {
                 let rx = Arc::clone(&rx);
                 std::thread::Builder::new()
-                    .name(format!("pg-worker-{i}"))
+                    .name(format!("ob-worker-{i}"))
                     .spawn(move || loop {
                         // Hold the lock only while taking a job, not while running it.
                         let job = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();

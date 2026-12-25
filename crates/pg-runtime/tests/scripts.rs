@@ -11,7 +11,7 @@ use pg_core::sim::Sim;
 use pg_core::world::WorldState;
 use pg_runtime::inspect::resident_view;
 use pg_runtime::keyframes::{
-    rewind, verify_span, Keyframe, KeyframeRing, ShadowOutcome, SimFactory,
+    rewind, verify_span, Keyframe, KeyframeRing, ShadowOutcome, SimFactory, TownFactory,
 };
 use pg_ui_model::inspector::{tree, ResidentView};
 use std::sync::Arc;

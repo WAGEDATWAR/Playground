@@ -1,0 +1,17 @@
+[package]
+name = "ob-runtime"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ob-content = { path = "../ob-content" }
+ob-host = { path = "../ob-host" }
+ob-kernel = { path = "../ob-kernel" }
+ob-persist = { path = "../ob-persist" }
+ob-script = { path = "../ob-script" }
+
+[dev-dependencies]
+ob-sample = { path = "../ob-sample" }
+proptest = "1.11.0"

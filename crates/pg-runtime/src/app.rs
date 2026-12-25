@@ -8,12 +8,12 @@
 //! traits, so a full session (create, play, save, quit, relaunch, continue) is tested without a window.
 
 use crate::control::{RunEvent, RunState, Speed};
-use crate::keyframes::SimFactory;
+use crate::keyframes::{SimFactory, TownFactory};
 use crate::pool::WorkerPool;
 use crate::profile::Profiler;
 use crate::session::Session;
 use crate::settings::{device_registry, DeviceFile};
-use crate::sim_loop::{Control, LoopConfig, LoopEvent, LoopServices, SimLoop};
+use crate::sim_loop::{Control, LoopConfig, LoopEvent, LoopServices, SimLoop, TownLoop};
 use crate::snapshot::RenderSnapshot;
 use crate::thumbnail::thumbnail_png;
 use ob_ai::client::{AiClient, ClientConfig};
@@ -553,7 +553,7 @@ impl AppController {
             }
         }
         let report = sim.step().map_err(|e| e.to_string())?;
-        crate::console::push_events(&self.console, &report.events);
+        ob_runtime::console::push_events(&self.console, pg_core::events::catalog(), &report.events);
         if let Some(e) = report.events.iter().find(|e| e.kind == "input_rejected") {
             let why = e
                 .detail
@@ -615,12 +615,10 @@ impl AppController {
             pool: Arc::clone(&self.pool),
             thumbnailer: Some(Arc::new(thumbnail_png)),
             console: Some(self.console.clone()),
-            dialogue: Some(self.dialogue.clone()),
-            focus: Some(Arc::clone(&self.focus)),
         };
+        let game = TownLoop::new(self.dialogue.clone(), Arc::clone(&self.focus));
         self.console.info("app", &format!("world '{name}' opened"));
-        let mut cfg = LoopConfig::new(id);
-        cfg.app_version = self.svc.app_version.clone();
+        let mut cfg = LoopConfig::new(id, &self.svc.app_version);
         cfg.content_refs = refs_of(&self.content);
         cfg.shadow_threads = self.shadow_threads;
         self.shadow_ok = 0;
@@ -630,7 +628,7 @@ impl AppController {
             .int("time.autosave_minutes")
             .and_then(|m| u64::try_from(m).ok())
             .unwrap_or(5);
-        let lp = SimLoop::new(self.factory(), world, services, cfg);
+        let lp = SimLoop::new(self.factory(), world, services, game, cfg);
         self.world = Some(ActiveWorld {
             id: id.to_owned(),
             name: name.clone(),

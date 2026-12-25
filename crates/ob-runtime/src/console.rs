@@ -1,13 +1,12 @@
 //! Feeding the developer console from the simulation (milestone 1.3a).
 
+use ob_content::events::EventCatalog;
 use ob_host::{Console, Severity};
-use pg_core::events::catalog;
-use pg_core::pipeline::Event;
+use ob_kernel::event::Event;
 
-/// Writes `events` to the console at their catalog severities, as source `sim`. Debug-level events are
+/// Writes `events` to the console at their severities in `catalog`, as source `sim`. Debug-level events are
 /// skipped (and not even formatted) unless the console wants them.
-pub fn push_events(console: &Console, events: &[Event]) {
-    let catalog = catalog();
+pub fn push_events(console: &Console, catalog: &EventCatalog, events: &[Event]) {
     for e in events {
         if catalog.severity_of(&e.kind) == Severity::Debug && !console.wants_debug() {
             continue;
@@ -20,25 +19,23 @@ pub fn push_events(console: &Console, events: &[Event]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_core::canon::Canon;
+    use crate::testkit::orchard_events;
+    use ob_kernel::canon::Canon;
 
     fn ev(kind: &str) -> Event {
-        Event {
-            tick: 5,
-            kind: kind.into(),
-            detail: Canon::map::<String>([]),
-        }
+        Event::new(5, kind, Canon::map::<String>([]))
     }
 
     #[test]
     fn events_arrive_at_their_severity_and_debug_waits_for_a_developer() {
         let c = Console::new();
-        push_events(&c, &[ev("task.started"), ev("input_rejected")]);
+        let push = |events: &[Event]| push_events(&c, orchard_events(), events);
+        push(&[ev("rain.fell"), ev("input_rejected")]);
         let got = c.since(0);
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].severity, got[0].tick), (Severity::Warn, Some(5)));
         c.set_wants_debug(true);
-        push_events(&c, &[ev("task.started")]);
-        assert_eq!(c.since(0).pop().unwrap().line(), "[Debug]: task.started");
+        push(&[ev("rain.fell")]);
+        assert_eq!(c.since(0).pop().unwrap().line(), "[Debug]: rain.fell");
     }
 }

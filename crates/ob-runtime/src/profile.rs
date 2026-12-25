@@ -5,7 +5,7 @@
 //! on every pipeline it creates. The overlay shows the same numbers per frame; `pg profile` prints them for
 //! a headless run. Profiling adds a lock per system call, so it is a dev mode, not the default.
 
-use pg_core::pipeline::SystemProbe;
+use ob_kernel::pipeline::SystemProbe;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -85,74 +85,24 @@ impl Profiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keyframes::SimFactory;
-    use pg_core::commands::Command;
-    use pg_core::id::{EntityId, Kind};
-    use pg_core::input::SimInput;
-    use pg_core::world::WorldState;
+    use crate::testkit::{factory, world};
 
     #[test]
     fn a_profiled_run_times_every_system_that_ran() {
         let prof = Profiler::new();
-        let factory = SimFactory::dev(None, 1).with_profiler(Some(prof.clone()));
-        let mut sim = factory.new_sim(WorldState::new("Prof", "p"));
-        let cmd = |c| SimInput::Command {
-            actor: None,
-            cmd: c,
-        };
-        sim.submit(
-            0,
-            cmd(Command::DevCreateMap {
-                w: 30,
-                h: 30,
-                style: 1,
-            }),
-        )
-        .unwrap();
-        for i in 0..8 {
-            sim.submit(
-                0,
-                cmd(Command::DevSpawnPawn {
-                    map: EntityId::new(Kind::Map, 1),
-                    at: None,
-                    name: format!("P{i}"),
-                }),
-            )
-            .unwrap();
-        }
-        sim.run_ticks(2_000).unwrap();
+        let mut sim = factory(1)
+            .with_profiler(Some(prof.clone()))
+            .new_sim(world());
+        sim.run_ticks(600).unwrap();
         let r = prof.report();
-        let names: Vec<&str> = r.rows.iter().map(|(n, _)| n.as_str()).collect();
-        for want in [
-            "MovementSystem",
-            "ActivitySystem",
-            "TaskPlanner",
-            "ReservationActivator",
-        ] {
-            assert!(names.contains(&want), "{want} not in {names:?}");
-        }
-        let movement = r
+        let calls = |name: &str| r.rows.iter().find(|(n, _)| n == name).map(|(_, s)| s.calls);
+        assert_eq!(calls("Weather"), Some(10), "once a day");
+        assert_eq!(calls("Growth"), Some(40), "four times a day");
+        assert_eq!(calls("Packs"), Some(600), "every tick");
+        assert!(r
             .rows
             .iter()
-            .find(|(n, _)| n == "MovementSystem")
-            .unwrap()
-            .1;
-        assert_eq!(
-            movement.calls, 2_000,
-            "a tick-cadence system runs every tick"
-        );
-        assert!(movement.total >= movement.max && r.total >= movement.total);
-        let slot = r
-            .rows
-            .iter()
-            .find(|(n, _)| n == "ReservationActivator")
-            .unwrap()
-            .1;
-        assert_eq!(
-            slot.calls,
-            2_000 / 300,
-            "a slot-cadence system runs once per 30-minute slot"
-        );
+            .all(|(_, s)| s.total >= s.max && r.total >= s.total));
         // Sorted slowest first.
         assert!(r.rows.windows(2).all(|w| w[0].1.total >= w[1].1.total));
         prof.reset();
@@ -161,41 +111,11 @@ mod tests {
 
     #[test]
     fn profiling_does_not_change_the_simulation() {
-        let run = |profiled: bool| {
-            let f = SimFactory::dev(None, 1);
-            let f = if profiled {
-                f.with_profiler(Some(Profiler::new()))
-            } else {
-                f
-            };
-            let mut sim = f.new_sim(WorldState::new("Prof", "p"));
-            let cmd = |c| SimInput::Command {
-                actor: None,
-                cmd: c,
-            };
-            sim.submit(
-                0,
-                cmd(Command::DevCreateMap {
-                    w: 20,
-                    h: 20,
-                    style: 1,
-                }),
-            )
-            .unwrap();
-            for i in 0..5 {
-                sim.submit(
-                    0,
-                    cmd(Command::DevSpawnPawn {
-                        map: EntityId::new(Kind::Map, 1),
-                        at: None,
-                        name: format!("P{i}"),
-                    }),
-                )
-                .unwrap();
-            }
+        let run = |profiler| {
+            let mut sim = factory(1).with_profiler(profiler).new_sim(world());
             sim.run_ticks(3_000).unwrap();
             sim.world().state_hash()
         };
-        assert_eq!(run(false), run(true));
+        assert_eq!(run(None), run(Some(Profiler::new())));
     }
 }

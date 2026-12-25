@@ -2096,6 +2096,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-runtime"
+version = "0.0.1"
+dependencies = [
+ "ob-content",
+ "ob-host",
+ "ob-kernel",
+ "ob-persist",
+ "ob-sample",
+ "ob-script",
+ "proptest",
+]
+
+[[package]]
 name = "ob-sample"
 version = "0.0.1"
 dependencies = [
@@ -2597,6 +2610,7 @@ dependencies = [
  "ob-ai",
  "ob-content",
  "ob-host",
+ "ob-runtime",
  "pg-core",
  "pg-persist",
  "pg-script",

@@ -20,7 +20,9 @@ use std::fmt;
 
 /// A game's commands, or its setting changes: something that is logged, and changes the world when its tick
 /// comes.
-pub trait GameInput<G: Game>: Clone + fmt::Debug + PartialEq + Eq + ToCanon {
+pub trait GameInput<G: Game>:
+    Clone + fmt::Debug + PartialEq + Eq + ToCanon + Send + Sync + 'static
+{
     /// Decodes the canonical form. The form is part of every saved input log, so it must stay readable.
     fn from_canon(c: &Canon) -> Result<Self, CanonError>;
 

@@ -5,7 +5,7 @@
 //! number is what makes a re-run a shadow verification), reads fixtures from the repository, and meters
 //! script fuel so a soak can check that the daily cost stays flat.
 
-use crate::keyframes::SimFactory;
+use crate::keyframes::{SimFactory, TownFactory};
 use pg_core::content::ContentSet;
 use pg_core::sim::{Sim, SimSnapshot};
 use pg_persist::scenario::ScenarioEnv;
