@@ -1,7 +1,7 @@
 //! Developer commands for content (milestone 0.3): `content lint | list | resolve | components`.
 
 use ob_content::schema::{FieldSchema, ParamSchema};
-use ob_content::{ComponentRegistry, DirPack, Limits, TemplateId, ValidationReport};
+use ob_content::{DirPack, Limits, TemplateId, ValidationReport};
 use pg_core::canon::{Canon, ToCanon};
 use pg_core::content::{load_pack, ContentSet, LoadedPack};
 use std::process::ExitCode;
@@ -58,7 +58,7 @@ fn build(dirs: &[String]) -> Result<ContentSet, String> {
     if !loaded_ok {
         return Err("one or more packs failed to load".into());
     }
-    ContentSet::build(packs, ComponentRegistry::builtin()).map_err(|report| {
+    ContentSet::build(packs, pg_core::components::registry()).map_err(|report| {
         println!("content set FAILED to build:");
         print_report(&report);
         format!("{} error(s)", report.error_count())
@@ -345,7 +345,7 @@ fn fields_summary(schema: &ParamSchema) -> String {
 
 fn components() -> ExitCode {
     println!("registered components (* = required field):\n");
-    for def in ComponentRegistry::builtin().iter() {
+    for def in pg_core::components::registry().iter() {
         println!("{}  - {}", def.name, def.doc);
         for (name, f) in &def.schema.fields {
             let default = f.default.as_ref().map_or_else(

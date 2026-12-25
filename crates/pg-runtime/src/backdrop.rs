@@ -47,7 +47,7 @@ pub fn build(content: &Arc<ContentSet>) -> Option<RenderSnapshot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use ob_content::{DirPack, Limits};
     use pg_core::content::load_pack;
 
     #[test]
@@ -55,7 +55,7 @@ mod tests {
         let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
         let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap();
         let content =
-            Arc::new(ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap());
+            Arc::new(ContentSet::build(vec![pack], pg_core::components::registry()).unwrap());
         let a = build(&content).expect("the base content can make a town");
         assert_eq!(a.run, RunState::Paused);
         assert_eq!(a.maps.len(), 1);

@@ -2,10 +2,10 @@
 //!
 //! Settings hold the provider choice, an optional custom model id and an on/off switch. They are written to
 //! `settings/device.json`. **They never hold a key**: keys live only in the [`SecretStore`] under
-//! `playground.ai.<provider>`. The player enters a key, it is validated and stored, and from then on only
+//! the names the game chose ([`KeyNames`]). The player enters a key, it is validated and stored, and from then on only
 //! the store ever sees it again.
 
-use crate::provider::Provider;
+use crate::provider::{KeyNames, Provider};
 use ob_canon::{json, Canon};
 use ob_content::schema::{Field, FieldSchema};
 use ob_content::settings::{Scope, SettingsRegistry, SettingsValues};
@@ -264,29 +264,30 @@ impl DeviceSettings {
 /// Key operations for the options screen. Thin on purpose: validation, then the store.
 pub struct KeyManager<'a> {
     store: &'a dyn SecretStore,
+    names: KeyNames,
 }
 
 impl<'a> KeyManager<'a> {
-    pub fn new(store: &'a dyn SecretStore) -> KeyManager<'a> {
-        KeyManager { store }
+    pub fn new(store: &'a dyn SecretStore, names: KeyNames) -> KeyManager<'a> {
+        KeyManager { store, names }
     }
 
     /// Validates and stores a key typed or pasted by the player.
     pub fn set_key(&self, provider: Provider, text: &str) -> Result<(), String> {
         let key = validate_key(text)?;
         self.store
-            .set(&provider.secret_name(), &key)
+            .set(&self.names.of(provider), &key)
             .map_err(|e: SecretError| e.to_string())
     }
 
     pub fn clear_key(&self, provider: Provider) -> Result<(), String> {
         self.store
-            .delete(&provider.secret_name())
+            .delete(&self.names.of(provider))
             .map_err(|e| e.to_string())
     }
 
     pub fn has_key(&self, provider: Provider) -> bool {
-        matches!(self.store.get(&provider.secret_name()), Ok(Some(_)))
+        matches!(self.store.get(&self.names.of(provider)), Ok(Some(_)))
     }
 
     /// Whether stored keys survive a restart (shown in the options screen).
@@ -298,6 +299,8 @@ impl<'a> KeyManager<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NAMES: KeyNames = KeyNames::new("orchard");
     use ob_host::{MemLog, MemSecretStore, MemStorage};
 
     #[test]
@@ -412,16 +415,16 @@ mod tests {
     #[test]
     fn key_manager_stores_by_provider_and_reports_persistence() {
         let store = MemSecretStore::new();
-        let k = KeyManager::new(&store);
+        let k = KeyManager::new(&store, NAMES);
         assert!(!k.has_key(Provider::OpenAi));
         assert!(k.set_key(Provider::OpenAi, "abc1234").is_err());
         k.set_key(Provider::OpenAi, "  sk-abcdef123456 ").unwrap();
         assert!(k.has_key(Provider::OpenAi) && !k.has_key(Provider::Anthropic));
-        assert_eq!(store.names(), ["playground.ai.openai"]);
+        assert_eq!(store.names(), ["orchard.ai.openai"]);
         assert!(k.is_persistent());
         k.clear_key(Provider::OpenAi).unwrap();
         assert!(!k.has_key(Provider::OpenAi));
-        assert!(!KeyManager::new(&MemSecretStore::session_only()).is_persistent());
+        assert!(!KeyManager::new(&MemSecretStore::session_only(), NAMES).is_persistent());
         store.fail_with(Some(SecretError::Denied("locked".into())));
         assert!(k.set_key(Provider::OpenAi, "sk-abcdef123456").is_err());
         assert!(!k.has_key(Provider::OpenAi));

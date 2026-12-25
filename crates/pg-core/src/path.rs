@@ -877,7 +877,7 @@ mod tests {
 
     fn content() -> ContentSet {
         use crate::content::load_pack;
-        use ob_content::{ComponentRegistry, Limits, MemoryPack};
+        use ob_content::{Limits, MemoryPack};
         let pack = MemoryPack::new()
             .with("pack.json", r#"{"id":"base","name":"Base","version":"0.1.0"}"#)
             .with(
@@ -889,7 +889,7 @@ mod tests {
             );
         ContentSet::build(
             vec![load_pack(&pack, &Limits::default()).unwrap()],
-            ComponentRegistry::builtin(),
+            crate::components::registry(),
         )
         .unwrap()
     }

@@ -6,6 +6,7 @@ pub mod backdrop;
 pub mod devtools;
 pub mod dialogue;
 pub mod exec;
+pub mod identity;
 pub mod inspect;
 pub mod journal;
 pub mod keyframes;

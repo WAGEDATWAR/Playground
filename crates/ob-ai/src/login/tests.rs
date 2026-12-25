@@ -95,21 +95,18 @@ fn a_full_sign_in_polls_on_schedule_and_returns_the_key() {
 }
 
 #[test]
-fn the_key_is_stored_under_the_providers_secret_name() {
+fn the_key_is_stored_under_the_games_name_for_the_provider() {
     let store = MemSecretStore::new();
     store_key(
         &store,
+        KeyNames::new("orchard"),
         Provider::Player2,
         &Secret::new("p2-key-0123456789abcdef"),
     )
     .unwrap();
-    assert_eq!(store.names(), ["playground.ai.player2"]);
+    assert_eq!(store.names(), ["orchard.ai.player2"]);
     assert_eq!(
-        store
-            .get("playground.ai.player2")
-            .unwrap()
-            .unwrap()
-            .expose(),
+        store.get("orchard.ai.player2").unwrap().unwrap().expose(),
         "p2-key-0123456789abcdef"
     );
 }

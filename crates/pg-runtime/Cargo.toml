@@ -15,7 +15,7 @@ pg-worldgen = { path = "../../crates/pg-worldgen" }
 pg-ui-model = { path = "../../crates/pg-ui-model" }
 ob-host = { path = "../../crates/ob-host" }
 ob-runtime = { path = "../../crates/ob-runtime" }
+serde_json = "1.0.151"
 
 [dev-dependencies]
-serde_json = "1.0.151"
 proptest = "1.11.0"

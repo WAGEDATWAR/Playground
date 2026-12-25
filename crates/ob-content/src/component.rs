@@ -1,7 +1,7 @@
 //! The component registry (Blueprint §4.3).
 //!
-//! A component has a name and a parameter schema. Built-ins are registered here; pack components
-//! (milestone 0.9 onward) register through the script API using the same declarative schemas, so the
+//! A component has a name and a parameter schema. The engine's own are registered here and a game adds
+//! its own beside them; pack components register through the script API using the same declarative schemas, so the
 //! validator, hasher and inspector handle both identically.
 
 use crate::ids::{ComponentName, PackId};
@@ -9,7 +9,7 @@ use crate::schema::{Field, FieldSchema, ParamSchema};
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// Who registered a component.
+/// Who registered a component: the engine or the game, or a pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
     Builtin,
@@ -47,7 +47,7 @@ impl ComponentRegistry {
         ComponentRegistry::default()
     }
 
-    /// A registry holding the built-in components.
+    /// A registry holding the engine's components.
     pub fn builtin() -> ComponentRegistry {
         let mut r = ComponentRegistry::empty();
         for def in builtin_defs() {
@@ -113,7 +113,6 @@ fn def(name: &str, doc: &str, schema: ParamSchema) -> Option<ComponentDef> {
 }
 
 fn builtin_defs() -> Vec<ComponentDef> {
-    let need = &["hunger", "energy", "social"];
     let all = vec![
         def(
             "physical",
@@ -123,23 +122,6 @@ fn builtin_defs() -> Vec<ComponentDef> {
                 .field("height", Field::int(1, 64, 1))
                 .field("blocks_movement", Field::boolean(false))
                 .field("weight", Field::int(0, 1_000_000, 0)),
-        ),
-        def(
-            "interaction",
-            "Named interaction points a pawn can use (sit, sleep, eat, ...).",
-            ParamSchema::new().field(
-                "points",
-                Field::list(
-                    FieldSchema::Object(
-                        ParamSchema::new()
-                            .field("name", Field::required_text(32))
-                            .field("dx", Field::int(-8, 8, 0))
-                            .field("dy", Field::int(-8, 8, 0))
-                            .field("slots", Field::int(1, 8, 1)),
-                    ),
-                    16,
-                ),
-            ),
         ),
         def(
             "container",
@@ -167,21 +149,6 @@ fn builtin_defs() -> Vec<ComponentDef> {
             ParamSchema::new().field("max_health", Field::required_int(1, 100_000)),
         ),
         def(
-            "needs_restore",
-            "Per-minute need changes while used.",
-            ParamSchema::new().field(
-                "effects",
-                Field::list(
-                    FieldSchema::Object(
-                        ParamSchema::new()
-                            .field("need", Field::required_enum(need))
-                            .field("per_minute", Field::required_int(-1000, 1000)),
-                    ),
-                    8,
-                ),
-            ),
-        ),
-        def(
             "appearance",
             "How the object is drawn.",
             ParamSchema::new()
@@ -197,7 +164,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_eight_builtins_register() {
+    fn the_six_builtins_register() {
         let r = ComponentRegistry::builtin();
         let names: Vec<_> = r.iter().map(|d| d.name.to_string()).collect();
         assert_eq!(
@@ -207,8 +174,6 @@ mod tests {
                 "container",
                 "damage",
                 "durability",
-                "interaction",
-                "needs_restore",
                 "physical",
                 "value"
             ]
@@ -233,7 +198,7 @@ mod tests {
             r.register(dup),
             Err(DuplicateComponent("physical".parse().unwrap()))
         );
-        assert_eq!(r.len(), 8);
+        assert_eq!(r.len(), 6);
     }
 
     #[test]
@@ -246,6 +211,6 @@ mod tests {
             doc: String::new(),
         })
         .unwrap();
-        assert_eq!(r.len(), 9);
+        assert_eq!(r.len(), 7);
     }
 }

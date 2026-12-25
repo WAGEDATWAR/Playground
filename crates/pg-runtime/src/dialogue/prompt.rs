@@ -6,7 +6,7 @@
 //! or refuses it ([`Refused`], which the caller counts as `AiError::BadOutput`). The text is presentation only: nothing here, or anything that reads
 //! it, changes the simulation.
 
-use crate::provider::AiTask;
+use ob_ai::provider::AiTask;
 
 /// Longest line kept, in characters.
 pub const MAX_LINE_CHARS: usize = 140;

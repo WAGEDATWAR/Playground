@@ -124,7 +124,7 @@ fn provider_specific_shapes_are_right() {
 fn provider_ids_and_names_round_trip() {
     for p in Provider::ALL {
         assert_eq!(Provider::from_id(p.id()), Some(p));
-        assert!(p.secret_name().starts_with("playground.ai.") && p.secret_name().ends_with(p.id()));
+        assert!(KeyNames::new("orchard").of(p) == format!("orchard.ai.{}", p.id()));
         assert_eq!(p.recommended_model().is_empty(), p.chooses_own_model());
     }
     assert_eq!(Provider::from_id("nope"), None);
@@ -340,7 +340,6 @@ fn player2_requests_are_openai_style_without_a_model_and_use_a_bearer_key() {
     assert_eq!(Provider::Player2.auth_method(), AuthMethod::DeviceLogin);
     assert_eq!(Provider::OpenAi.auth_method(), AuthMethod::PastedKey);
     assert_eq!(Provider::from_id("player2"), Some(Provider::Player2));
-    assert_eq!(Provider::Player2.secret_name(), "playground.ai.player2");
     let reply = r#"{"id":"c1","object":"chat.completion","created":1,"model":"p2-chosen","choices":[{"index":0,"message":{"role":"assistant","content":"Hi there."},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":3,"total_tokens":6}}"#;
     assert_eq!(a.parse_response(reply, 100).unwrap(), "Hi there.");
 }

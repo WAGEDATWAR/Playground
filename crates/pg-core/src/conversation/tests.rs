@@ -9,12 +9,12 @@ use crate::pawn::{Position, Task};
 use crate::sim::Sim;
 use crate::world::Playground;
 use ob_content::ActionId;
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 
 fn content() -> Arc<ContentSet> {
     let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
     let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap_or_else(|r| panic!("{r}"));
-    Arc::new(ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap())
+    Arc::new(ContentSet::build(vec![pack], crate::components::registry()).unwrap())
 }
 
 fn data() -> Arc<GameData> {

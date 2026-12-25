@@ -105,10 +105,24 @@ impl Provider {
             Provider::Player2 => "",
         }
     }
+}
 
-    /// Where a key for this provider is kept in the credential store.
-    pub fn secret_name(self) -> String {
-        format!("playground.ai.{}", self.id())
+/// What a game calls its provider keys in the credential store: `<game>.ai.<provider>`. The names belong to
+/// the game, because two games on one computer must not read or overwrite each other's keys. Once released
+/// they must not change, or players lose the keys they stored.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct KeyNames {
+    game: &'static str,
+}
+
+impl KeyNames {
+    pub const fn new(game: &'static str) -> KeyNames {
+        KeyNames { game }
+    }
+
+    /// The name the key for `provider` is stored under.
+    pub fn of(self, provider: Provider) -> String {
+        format!("{}.ai.{}", self.game, provider.id())
     }
 }
 

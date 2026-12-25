@@ -46,13 +46,13 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use ob_content::{DirPack, Limits};
     use pg_core::content::load_pack;
 
     fn content() -> Arc<ContentSet> {
         let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
         let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap();
-        Arc::new(ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap())
+        Arc::new(ContentSet::build(vec![pack], pg_core::components::registry()).unwrap())
     }
 
     #[test]

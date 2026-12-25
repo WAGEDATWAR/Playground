@@ -2,7 +2,7 @@
 //! services (milestone 0.10). Create, play, save, quit, relaunch and continue; settings; keys; the Player2
 //! sign-in; export and import; damaged and crashed worlds; and the string-table coverage of every screen.
 
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 use ob_host::{FixedClock, MemLog, MemSecretStore, MemStorage, ScriptedNet, SecretStore, Storage};
 use pg_core::content::{load_pack, ContentSet};
 use pg_runtime::app::{AppController, AppServices};
@@ -21,7 +21,7 @@ fn content(extra: &[&str]) -> Arc<ContentSet> {
     let load = |d: &str| load_pack(&DirPack::new(root(d)), &Limits::default()).unwrap();
     let mut packs = vec![load("data/base")];
     packs.extend(extra.iter().map(|e| load(&format!("packs/cookbook/{e}"))));
-    Arc::new(ContentSet::build(packs, ComponentRegistry::builtin()).unwrap())
+    Arc::new(ContentSet::build(packs, pg_core::components::registry()).unwrap())
 }
 
 struct Machine {

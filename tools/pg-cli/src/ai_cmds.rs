@@ -2,12 +2,13 @@
 
 use crate::args::{parse, Parsed, Spec};
 use ob_ai::client::{AiClient, ClientConfig};
-use ob_ai::login::{store_key, DeviceLoginSession, SessionState, CLIENT_ID};
+use ob_ai::login::{store_key, DeviceLoginSession, SessionState};
 use ob_ai::provider::{adapter_for, allowed_hosts, AiTask, AuthMethod, Provider};
 use ob_ai::selfcheck;
 use ob_ai::settings::{validate_model_id, DeviceSettings, KeyManager};
 use ob_host::{AllowListNet, CancelToken, Clock, RedactingLog, Secret, StderrLog};
 use ob_host_os::{FsStorage, KeyringSecretStore, SystemClock, UreqNet};
+use pg_runtime::identity::{AI_KEYS, KEYRING_SERVICE, PLAYER2_CLIENT_ID};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,8 +62,8 @@ fn provider_arg(text: &str) -> Result<Provider, String> {
 
 fn providers(args: &[String]) -> Result<ExitCode, String> {
     let _ = parse(args, &SPEC)?;
-    let store = KeyringSecretStore::new();
-    let keys = KeyManager::new(&store);
+    let store = KeyringSecretStore::new(KEYRING_SERVICE);
+    let keys = KeyManager::new(&store, AI_KEYS);
     println!(
         "{:<11} {:<18} {:<28} key",
         "provider", "host", "recommended model"
@@ -93,8 +94,8 @@ fn providers(args: &[String]) -> Result<ExitCode, String> {
 
 fn key(args: &[String]) -> Result<ExitCode, String> {
     let p = parse(args, &SPEC)?;
-    let store = KeyringSecretStore::new();
-    let keys = KeyManager::new(&store);
+    let store = KeyringSecretStore::new(KEYRING_SERVICE);
+    let keys = KeyManager::new(&store, AI_KEYS);
     match p.positional.first().map(String::as_str) {
         Some("set") => {
             let provider = provider_arg(p.positional.get(1).ok_or(USAGE)?)?;
@@ -225,10 +226,11 @@ fn test(args: &[String]) -> Result<ExitCode, String> {
         println!("body: {}", req.body.as_deref().unwrap_or(""));
         return Ok(ExitCode::SUCCESS);
     }
-    let secrets = Arc::new(KeyringSecretStore::new());
+    let secrets = Arc::new(KeyringSecretStore::new(KEYRING_SERVICE));
     let client = AiClient::new(
         Arc::new(AllowListNet::new(UreqNet, &allowed_hosts())),
         secrets,
+        AI_KEYS,
         Arc::new(SystemClock::new()),
         Arc::new(RedactingLog::new(StderrLog)),
         ClientConfig::default(),
@@ -266,7 +268,7 @@ fn login(args: &[String]) -> Result<ExitCode, String> {
         .one("client-id")
         .map(str::to_owned)
         .or_else(|| std::env::var("PG_PLAYER2_CLIENT_ID").ok())
-        .unwrap_or_else(|| CLIENT_ID.to_owned());
+        .unwrap_or_else(|| PLAYER2_CLIENT_ID.to_owned());
     let net = AllowListNet::new(UreqNet, &allowed_hosts());
     let clock = SystemClock::new();
     let cancel = CancelToken::new();
@@ -289,7 +291,12 @@ fn login(args: &[String]) -> Result<ExitCode, String> {
         match session.poll(&net, clock.now_monotonic(), &cancel) {
             SessionState::Waiting { next_in } => std::thread::sleep(next_in),
             SessionState::Done(key) => {
-                store_key(&KeyringSecretStore::new(), provider, &key)?;
+                store_key(
+                    &KeyringSecretStore::new(KEYRING_SERVICE),
+                    AI_KEYS,
+                    provider,
+                    &key,
+                )?;
                 println!("signed in; the key for {provider} is stored in the credential store");
                 return Ok(ExitCode::SUCCESS);
             }
@@ -324,12 +331,12 @@ fn selfcheck_cmd() -> ExitCode {
 /// sent, the fallback lines the game would use, and (with `--reply`) whether a given reply would be accepted.
 /// Makes no network request.
 fn dialogue_test(args: &[String]) -> Result<ExitCode, String> {
-    use ob_ai::dialogue::{build_task, parse_lines, ContentRules};
     use pg_core::commands::Command as WorldCommand;
     use pg_core::input::SimInput;
     use pg_core::pipeline::Pipeline;
     use pg_core::sim::Sim;
     use pg_core::world::WorldState;
+    use pg_runtime::dialogue::prompt::{build_task, parse_lines, ContentRules};
     let p = parse(args, &SPEC)?;
     let seed = p.one("seed").unwrap_or("dialogue");
     let content = crate::shared::load_content(&[crate::shared::DEFAULT_CONTENT_DIR.to_owned()])?;

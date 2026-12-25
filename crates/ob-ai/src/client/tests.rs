@@ -4,6 +4,7 @@ use ob_host::{
     AllowListNet, FixedClock, MemLog, MemSecretStore, NetError, ScriptedNet, SecretError,
 };
 
+const NAMES: KeyNames = KeyNames::new("orchard");
 const KEY: &str = "sk-SENTINEL-0123456789abcdef";
 
 const OK_BODY: &str = r#"{"choices":[{"message":{"role":"assistant","content":"Nice day."}}],"usage":{"total_tokens":9}}"#;
@@ -23,7 +24,7 @@ fn rig_with(cfg: ClientConfig) -> Rig {
         &crate::provider::allowed_hosts(),
     ));
     let secrets = Arc::new(MemSecretStore::new());
-    KeyManager::new(secrets.as_ref())
+    KeyManager::new(secrets.as_ref(), NAMES)
         .set_key(Provider::OpenAi, KEY)
         .unwrap();
     let clock = Arc::new(FixedClock::new());
@@ -31,6 +32,7 @@ fn rig_with(cfg: ClientConfig) -> Rig {
     let client = AiClient::new(
         net.clone(),
         secrets.clone(),
+        NAMES,
         clock.clone(),
         log.clone(),
         cfg,
@@ -387,7 +389,7 @@ fn the_client_is_usable_from_several_threads() {
 #[test]
 fn a_player2_connection_test_uses_the_free_account_endpoint_and_reports_credits() {
     let r = rig();
-    KeyManager::new(r.secrets.as_ref())
+    KeyManager::new(r.secrets.as_ref(), NAMES)
         .set_key(Provider::Player2, "p2-key-0123456789abcdef")
         .unwrap();
     let s = AiSettings {

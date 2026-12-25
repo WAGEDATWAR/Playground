@@ -1,9 +1,10 @@
 use super::*;
+use crate::identity::AI_KEYS;
 use ob_ai::client::ClientConfig;
 use ob_ai::provider::allowed_hosts;
 use ob_ai::provider::Provider;
 use ob_ai::settings::KeyManager;
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 use ob_host::{AllowListNet, FixedClock, MemLog, MemSecretStore, NetError, ScriptedNet};
 use pg_core::commands::Command;
 use pg_core::content::{load_pack, ContentSet};
@@ -24,12 +25,13 @@ struct Rig {
 fn rig(cfg: DialogueConfig, enabled: bool) -> Rig {
     let net = Arc::new(AllowListNet::new(ScriptedNet::new(), &allowed_hosts()));
     let secrets = Arc::new(MemSecretStore::new());
-    KeyManager::new(secrets.as_ref())
+    KeyManager::new(secrets.as_ref(), AI_KEYS)
         .set_key(Provider::OpenAi, KEY)
         .unwrap();
     let client = Arc::new(AiClient::new(
         net.clone(),
         secrets,
+        AI_KEYS,
         Arc::new(FixedClock::new()),
         Arc::new(MemLog::new()),
         ClientConfig::default(),
@@ -51,7 +53,7 @@ fn rig(cfg: DialogueConfig, enabled: bool) -> Rig {
 fn content() -> Arc<ContentSet> {
     let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
     let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap_or_else(|r| panic!("{r}"));
-    Arc::new(ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap())
+    Arc::new(ContentSet::build(vec![pack], pg_core::components::registry()).unwrap())
 }
 
 fn town(seed: &str) -> Sim {

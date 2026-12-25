@@ -26,6 +26,7 @@ use pg_persist::export::export_world;
 use pg_persist::logfile::{encode_log, Bundle};
 use pg_persist::store::SlotStore;
 use pg_persist::{PlaygroundSaves, Saves};
+use pg_runtime::identity::AI_KEYS;
 use std::sync::Arc;
 
 fn cmd(c: Command) -> SimInput {
@@ -96,12 +97,13 @@ fn the_sentinel_key_appears_nowhere_it_must_not() {
     let client = AiClient::new(
         net.clone(),
         secrets.clone(),
+        AI_KEYS,
         Arc::new(FixedClock::new()),
         log.clone(),
         ClientConfig::default(),
     );
 
-    let keys = KeyManager::new(secrets.as_ref());
+    let keys = KeyManager::new(secrets.as_ref(), AI_KEYS);
     keys.set_key(Provider::OpenAi, SENTINEL_KEY).unwrap();
     let settings = AiSettings {
         enabled: true,

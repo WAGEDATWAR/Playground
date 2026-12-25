@@ -17,6 +17,7 @@ pub mod activity;
 pub mod capacity;
 pub mod commands;
 pub mod commitment;
+pub mod components;
 pub mod containment;
 pub mod content;
 pub mod conversation;

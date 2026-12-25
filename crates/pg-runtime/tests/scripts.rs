@@ -1,7 +1,7 @@
 //! Script packs under the runtime's determinism machinery: keyframes, rewind and shadow verification
 //! rebuild every VM from scratch, so they are the strongest check that scripts keep no hidden state.
 
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 use pg_core::commands::Command;
 use pg_core::content::{load_pack, ContentSet};
 use pg_core::id::{EntityId, Kind};
@@ -25,7 +25,7 @@ fn content_of(dirs: &[&str]) -> Arc<ContentSet> {
         .iter()
         .map(|d| load_pack(&DirPack::new(root(d)), &Limits::default()).unwrap())
         .collect();
-    Arc::new(ContentSet::build(packs, ComponentRegistry::builtin()).unwrap())
+    Arc::new(ContentSet::build(packs, pg_core::components::registry()).unwrap())
 }
 
 fn content() -> Arc<ContentSet> {

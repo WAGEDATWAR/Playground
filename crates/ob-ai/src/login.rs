@@ -14,7 +14,7 @@
 //! provider's own domain before it may be opened, and the user code is cleaned and length-capped, so a
 //! hostile or compromised response cannot send the player to another site.
 
-use crate::provider::Provider;
+use crate::provider::{KeyNames, Provider};
 use crate::settings::validate_key;
 use ob_host::{redact, CancelToken, HttpRequest, HttpResponse, Method, Net, NetError, Secret};
 use std::fmt;
@@ -22,9 +22,6 @@ use std::time::Duration;
 
 /// The OAuth grant type for the device flow.
 pub const GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
-/// The client id registered with Player2 for this game (a public identifier, not a secret). Tools can
-/// override it with `--client-id` or the `PG_PLAYER2_CLIENT_ID` environment variable.
-pub const CLIENT_ID: &str = "01a114aa-5569-7b98-96cc-949d6d32191d";
 
 const BASE: &str = "https://api.player2.game/v1";
 const MAX_USER_CODE: usize = 32;
@@ -395,14 +392,15 @@ impl Schedule for SessionState {
     }
 }
 
-/// The key a finished sign-in produced is stored like any other: under the provider's secret name.
+/// The key a finished sign-in produced is stored like any other: under the game's name for that provider.
 pub fn store_key(
     store: &dyn ob_host::SecretStore,
+    names: KeyNames,
     provider: Provider,
     key: &Secret,
 ) -> Result<(), String> {
     store
-        .set(&provider.secret_name(), key)
+        .set(&names.of(provider), key)
         .map_err(|e| e.to_string())
 }
 

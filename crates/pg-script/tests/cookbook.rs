@@ -1,7 +1,7 @@
 //! The cookbook packs and the host, end to end: real packs loaded through the pack loader, driven by the
 //! real tick pipeline (Blueprint §18 items 11 and 12, Roadmap 0.9 "one component, system and hook").
 
-use ob_content::{ComponentRegistry, DirPack, Limits, MemoryPack};
+use ob_content::{DirPack, Limits, MemoryPack};
 use pg_core::commands::Command;
 use pg_core::content::{load_pack, ContentSet};
 use pg_core::events::catalog;
@@ -34,7 +34,7 @@ fn cookbook(name: &str) -> pg_core::content::LoadedPack {
 
 fn build_set(packs: Vec<pg_core::content::LoadedPack>) -> Arc<ContentSet> {
     Arc::new(
-        ContentSet::build(packs, ComponentRegistry::builtin()).unwrap_or_else(|r| panic!("{r}")),
+        ContentSet::build(packs, pg_core::components::registry()).unwrap_or_else(|r| panic!("{r}")),
     )
 }
 

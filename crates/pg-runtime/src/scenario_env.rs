@@ -59,7 +59,7 @@ impl ScenarioEnv for RuntimeEnv {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use ob_content::{DirPack, Limits};
     use pg_core::content::load_pack;
     use pg_persist::scenario::{run_with, Scenario};
 
@@ -74,7 +74,7 @@ mod tests {
                 load_pack(&DirPack::new(format!("{}/{p}", root())), &Limits::default()).unwrap()
             })
             .collect();
-        Arc::new(ContentSet::build(loaded, ComponentRegistry::builtin()).unwrap())
+        Arc::new(ContentSet::build(loaded, pg_core::components::registry()).unwrap())
     }
 
     const HEAD: &str =
