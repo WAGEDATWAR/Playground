@@ -2,7 +2,7 @@ use super::*;
 use crate::id::Kind;
 use crate::input::{Command, SimInput};
 use crate::map::MapKind;
-use crate::pipeline::{Event, Pipeline};
+use crate::pipeline::{Event, Pipeline, TownPipeline};
 use crate::schedule::{Chore, DutyTemplate, PlanInputs};
 use crate::sim::Sim;
 use crate::world::TownWorld;
@@ -826,7 +826,7 @@ type Asked = Vec<(EntityId, EntityId)>;
 /// Answers `commitment.accept_modifier` with a fixed shift and remembers who it was asked about.
 struct Regard(i64, std::sync::Arc<std::sync::Mutex<Asked>>);
 
-impl crate::hooks::PackHost for Regard {}
+impl crate::hooks::PackHost<Playground> for Regard {}
 
 impl crate::hooks::HookHost<crate::world::Playground> for Regard {
     fn ask(&mut self, _p: &'static pg_api::HookPoint, _w: &WorldState, _s: EntityId) -> Vec<i64> {
@@ -949,7 +949,7 @@ fn the_commitment_hook_is_not_asked_for_strangers() {
 
 struct Answer(i64);
 
-impl crate::hooks::PackHost for Answer {}
+impl crate::hooks::PackHost<Playground> for Answer {}
 
 impl crate::hooks::HookHost<crate::world::Playground> for Answer {
     fn ask(

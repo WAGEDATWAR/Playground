@@ -457,6 +457,7 @@ fn id(s: &str) -> ActionId {
 mod tests {
     use super::*;
     use crate::canon::ToCanon;
+    use crate::reason::Explain;
     use ob_content::PackId;
 
     fn tile(x: i32, y: i32) -> Canon {

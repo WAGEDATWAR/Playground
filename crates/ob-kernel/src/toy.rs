@@ -1,11 +1,17 @@
-//! A tiny game for the kernel's own tests: ponds with fish in them, and the weather. It shares nothing with
+//! A tiny game for the kernel's own tests: ponds with fish in them, and the weather. (`ob-sample` is the one to
+//! read as an example.) It shares nothing with
 //! Playground, so whatever compiles against it needs no Playground type.
 
-use crate::canon::{Canon, ToCanon};
+use crate::canon::{Canon, CanonError, ToCanon};
+use crate::event::Event;
 use crate::game::{Game, StateModule, StateTable};
+use crate::hooks::{Combiner, HookPoint};
 use crate::id::{EntityId, KindId, KindSet};
+use crate::input::GameInput;
+use crate::pipeline::{EventSystem, Idle, System, TickCtx};
 use crate::read::{ReadError, Reader};
 use crate::rng::{StreamId, StreamSet};
+use crate::slot::{Slot, SlotSet};
 use crate::table::Table;
 use crate::world::{read_table, RestoreError, World};
 use std::sync::OnceLock;
@@ -75,10 +81,101 @@ impl StateModule for PondState {
     }
 }
 
+/// The command: puts a fish of this weight in the pond.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stock(pub i64);
+
+impl ToCanon for Stock {
+    fn to_canon(&self) -> Canon {
+        Canon::map([("type", Canon::str("stock")), ("grams", self.0.to_canon())])
+    }
+}
+
+impl GameInput<Ponds> for Stock {
+    fn from_canon(c: &Canon) -> Result<Stock, CanonError> {
+        let grams = c.field("grams")?.as_i64();
+        grams
+            .map(Stock)
+            .ok_or_else(|| CanonError::new("'grams' must be a number"))
+    }
+
+    fn apply(&self, w: &mut PondWorld, _: Option<&()>, tick: u64, events: &mut Vec<Event>) {
+        if self.0 <= 0 {
+            return events.push(Event::rejected(tick, "stock", "a fish weighs something"));
+        }
+        let id = w.id_counters.allocate(FISH).unwrap();
+        w.game.fish.insert(id, Fish { id, grams: self.0 }).unwrap();
+        w.rebuild_derived();
+        events.push(Event::new(tick, "fish.stocked", id.to_canon()));
+    }
+}
+
+/// The setting: how much it rains.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rain(pub i64);
+
+impl ToCanon for Rain {
+    fn to_canon(&self) -> Canon {
+        self.0.to_canon()
+    }
+}
+
+impl GameInput<Ponds> for Rain {
+    fn from_canon(c: &Canon) -> Result<Rain, CanonError> {
+        c.as_i64()
+            .map(Rain)
+            .ok_or_else(|| CanonError::new("bad rain"))
+    }
+
+    fn apply(&self, w: &mut PondWorld, _: Option<&()>, _: u64, _: &mut Vec<Event>) {
+        w.game.rain = self.0;
+    }
+}
+
+pub const FEED: Slot = Slot::new(1, "Feed");
+pub const TELL: Slot = Slot::new(2, "Tell");
+pub const REST: Slot = Slot::new(3, "Rest");
+/// A pond day.
+pub const DAY: u64 = 10;
+
+/// Every fish gains as many grams as it rains.
+struct Feed;
+
+impl System<Ponds> for Feed {
+    fn id(&self) -> &str {
+        FEED.name()
+    }
+
+    fn run(&mut self, ctx: &mut TickCtx<'_, Ponds>) {
+        let rain = ctx.world.game.rain;
+        for (_, f) in ctx.world.game.fish.iter_mut() {
+            f.grams += rain;
+        }
+        ctx.world.rebuild_derived();
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Pace {
+    Tick,
+    Dawn,
+}
+
 impl Game for Ponds {
     type State = PondState;
+    type Command = Stock;
+    type Setting = Rain;
+    type Content = ();
+    type Services = ();
+    type Registries = ();
+    /// The tick.
+    type Flags = u64;
+    type Cadence = Pace;
     const SCHEMA_VERSION: u32 = 7;
     const HASH_DOMAIN: &'static str = "ponds-v1";
+    const REPLAY_FORMAT: &'static str = "ponds-replay";
+    const REPLAY_VERSION: u32 = 2;
+    const PROFILE: &'static str = "ponds";
 
     fn kinds() -> &'static KindSet {
         static SET: OnceLock<KindSet> = OnceLock::new();
@@ -88,6 +185,64 @@ impl Game for Ponds {
     fn streams() -> &'static StreamSet {
         static SET: OnceLock<StreamSet> = OnceLock::new();
         SET.get_or_init(|| StreamSet::new([RIPPLES]).unwrap())
+    }
+
+    fn slots() -> &'static SlotSet {
+        static SET: OnceLock<SlotSet> = OnceLock::new();
+        SET.get_or_init(|| SlotSet::new([FEED, TELL, REST]).unwrap())
+    }
+
+    fn system(slot: Slot, _: &()) -> (Pace, Box<dyn System<Ponds>>) {
+        match slot {
+            FEED => (Pace::Tick, Box::new(Feed)),
+            TELL => (Pace::Tick, Box::new(EventSystem(TELL.name()))),
+            other => (Pace::Dawn, Box::new(Idle(other.name()))),
+        }
+    }
+
+    fn flags(world: &PondWorld) -> u64 {
+        world.clock.tick()
+    }
+
+    fn due(cadence: Pace, tick: &u64) -> bool {
+        cadence == Pace::Tick || tick.is_multiple_of(DAY)
+    }
+
+    fn day_begun(tick: &u64) -> Option<u64> {
+        tick.is_multiple_of(DAY).then_some(tick / DAY)
+    }
+
+    /// Counts splashes in a stream counter, which is as good a place as any.
+    fn on_event(world: &mut PondWorld, event: &Event) {
+        if event.kind == "splash" {
+            world.next_stream_counter("splashes");
+        }
+    }
+
+    fn check_events(events: &[Event]) -> Vec<String> {
+        let bad = events.iter().filter(|e| e.kind == "flood");
+        bad.map(|e| format!("{} at {}", e.kind, e.tick)).collect()
+    }
+
+    fn hook_points() -> &'static [HookPoint] {
+        HOOKS
+    }
+}
+
+/// One question about a fish, one about a pair of them.
+pub static HOOKS: &[HookPoint] = &[hook("fish.appetite", false), hook("fish.trust", true)];
+
+const fn hook(id: &'static str, pair: bool) -> HookPoint {
+    HookPoint {
+        id,
+        combiner: Combiner::Sum,
+        min: -10,
+        max: 10,
+        default: 0,
+        since: "1",
+        summary: "",
+        context: "",
+        pair,
     }
 }
 

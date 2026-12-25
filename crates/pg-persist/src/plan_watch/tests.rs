@@ -4,6 +4,7 @@ use pg_core::canon::Canon;
 use pg_core::commands::Command;
 use pg_core::id::Kind;
 use pg_core::map::Tile;
+use pg_core::reason::ReasonCode;
 use pg_core::world::TownWorld;
 
 fn pawn(n: u32) -> EntityId {

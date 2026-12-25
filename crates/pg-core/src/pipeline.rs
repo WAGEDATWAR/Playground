@@ -1,27 +1,26 @@
-//! The fixed tick pipeline (Blueprint §6.2).
-//!
-//! The thirteen built-in system slots run in a fixed order. Extension systems (from content packs,
-//! later) attach `Before` or `After` a named slot and run in a total, deterministic order:
-//! `(slot, placement, registration sequence, id)`. Each system declares a [`Cadence`]; the pipeline
-//! runs it only when the tick's [`TimeFlags`] say that boundary was crossed.
+//! Playground's tick (Blueprint §6.2): its thirteen slots, what runs in them and how often. The runner that puts
+//! extension systems (from content packs) between them is the kernel's (`ob_kernel::pipeline`).
 
 use crate::action::ActionRegistry;
 use crate::activity::{
     ActivitySystem, CommitmentSystem, DayPlannerSystem, NoPlans, PlanSource,
     ReservationActivatorSystem, TaskPlannerSystem,
 };
-use crate::canon::Canon;
-use crate::hash::StateHash;
-use crate::id::EntityId;
 use crate::map::MoveCosts;
 use crate::movement::MovementSystem;
 use crate::path::{BatchExecutor, PathCache, SerialExecutor};
 use crate::time::TimeFlags;
-use crate::world::WorldState;
-use ob_kernel::slot::{OrderKey, Slot, SlotSet};
-use std::collections::BTreeSet;
-use std::fmt;
-use std::sync::Arc;
+use crate::world::Playground;
+use std::sync::{Arc, OnceLock};
+
+pub use ob_kernel::event::Event;
+pub use ob_kernel::pipeline::{
+    EventSystem, Idle, Placement, RegisterError, Slot, SlotSet, System, SystemProbe,
+};
+
+pub type Pipeline = ob_kernel::pipeline::Pipeline<Playground>;
+pub type TickCtx<'a> = ob_kernel::pipeline::TickCtx<'a, Playground>;
+pub type TickReport = ob_kernel::pipeline::TickReport<Playground>;
 
 /// The built-in slots, in execution order. The discriminant is the order.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -88,8 +87,13 @@ impl SystemSlot {
     }
 
     /// Playground's slots as the kernel's validated set.
-    pub fn slot_set() -> Option<SlotSet> {
-        SlotSet::new(SystemSlot::ALL.into_iter().map(SystemSlot::slot)).ok()
+    pub fn slot_set() -> &'static SlotSet {
+        static SET: OnceLock<SlotSet> = OnceLock::new();
+        // The thirteen declarations are distinct (`playground_slots_are_pinned_and_form_a_valid_set` proves
+        // it), so the empty fallback is unreachable; the kernel's declaration check would report it.
+        SET.get_or_init(|| {
+            SlotSet::new(SystemSlot::ALL.into_iter().map(SystemSlot::slot)).unwrap_or_default()
+        })
     }
 
     /// The slot's cadence from the Blueprint's pipeline table. Event-driven slots (Memory,
@@ -109,6 +113,12 @@ impl SystemSlot {
             | SystemSlot::Relationship
             | SystemSlot::Maintenance => Cadence::Tick,
         }
+    }
+}
+
+impl From<SystemSlot> for Slot {
+    fn from(s: SystemSlot) -> Slot {
+        s.slot()
     }
 }
 
@@ -132,197 +142,34 @@ impl Cadence {
     }
 }
 
-pub use ob_kernel::slot::Placement;
-
-/// A recorded event (Appendix B). Kinds are text so packs can add `<pack>.<type>`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Event {
-    pub tick: u64,
-    pub kind: String,
-    pub detail: Canon,
-}
-
-/// What a step did, for snapshots, logging and the dev tools.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TickReport {
-    /// The tick just entered.
-    pub tick: u64,
-    pub flags: TimeFlags,
-    pub inputs_applied: u32,
-    pub changed: BTreeSet<EntityId>,
-    pub events: Vec<Event>,
-    /// Set on the tick a day boundary was crossed.
-    pub day_hash: Option<StateHash>,
-    /// System ids in the order they ran; filled only when tracing is on.
-    pub ran: Vec<String>,
-}
-
 /// Derived, shared services for systems: how to solve path batches, the path cache and the movement cost
 /// table. None of it is saved or hashed, and none of it can change a result, only how fast it is computed.
 pub struct Services {
     pub exec: Box<dyn BatchExecutor>,
     pub paths: PathCache,
     pub costs: MoveCosts,
-    /// Answers hook questions from packs; `None` when no scripts are loaded.
-    pub hooks: Option<Box<dyn crate::hooks::PackHost>>,
-}
-
-impl Services {
-    pub fn new() -> Services {
-        Services {
-            exec: Box::new(SerialExecutor),
-            paths: PathCache::default(),
-            costs: MoveCosts::default(),
-            hooks: None,
-        }
-    }
 }
 
 impl Default for Services {
     fn default() -> Self {
-        Services::new()
-    }
-}
-
-/// What a system sees and can report while running.
-pub struct TickCtx<'a> {
-    pub world: &'a mut WorldState,
-    pub flags: &'a TimeFlags,
-    pub services: &'a mut Services,
-    report: &'a mut TickReport,
-}
-
-impl<'a> TickCtx<'a> {
-    pub(crate) fn new(
-        world: &'a mut WorldState,
-        flags: &'a TimeFlags,
-        report: &'a mut TickReport,
-        services: &'a mut Services,
-    ) -> Self {
-        TickCtx {
-            world,
-            flags,
-            services,
-            report,
-        }
-    }
-
-    /// Records an event for this tick.
-    pub fn emit(&mut self, kind: impl Into<String>, detail: Canon) {
-        let event = Event {
-            tick: self.flags.tick,
-            kind: kind.into(),
-            detail,
-        };
-        // The town journal is part of the world: notable events write it as they happen.
-        crate::journal::record(self.world, &event);
-        self.report.events.push(event);
-    }
-
-    /// The events emitted so far this tick, in emission order (inputs first, then systems in pipeline order).
-    pub fn events_so_far(&self) -> &[Event] {
-        &self.report.events
-    }
-
-    /// Marks an entity as changed this tick.
-    pub fn mark_changed(&mut self, id: EntityId) {
-        self.report.changed.insert(id);
-    }
-}
-
-/// A unit of simulation behavior. State lives in the world, never in the system, so a system can be
-/// rebuilt at any time (this is what makes snapshots and the VM-reload test variant possible).
-pub trait System: Send {
-    fn id(&self) -> &str;
-    fn run(&mut self, ctx: &mut TickCtx<'_>);
-}
-
-/// A built-in slot with nothing to do yet.
-struct NoOp(&'static str);
-
-impl System for NoOp {
-    fn id(&self) -> &str {
-        self.0
-    }
-    fn run(&mut self, _ctx: &mut TickCtx<'_>) {}
-}
-
-/// The built-in EventSystem (slot 12; DF-004 closed in 2.6, D-096): every tick it hands the events emitted
-/// earlier in the tick (by inputs and systems 1 to 11, and extensions before it) to the hook host, which
-/// delivers them to pack event handlers (`pg.events.on`). Events emitted later in the tick (by Maintenance,
-/// for instance script errors) are not delivered: a handler never sees its own failures, and nothing is
-/// carried between ticks, so a rebuilt host delivers exactly the same events. With no host, or no pack
-/// listening, it does nothing and costs one filter pass over the tick's events.
-struct EventSystem;
-
-impl System for EventSystem {
-    fn id(&self) -> &str {
-        SystemSlot::Event.name()
-    }
-
-    fn run(&mut self, ctx: &mut TickCtx<'_>) {
-        let Some(mut host) = ctx.services.hooks.take() else {
-            return;
-        };
-        let wanted: Vec<Event> = ctx
-            .events_so_far()
-            .iter()
-            .filter(|e| host.listens(&e.kind))
-            .cloned()
-            .collect();
-        if !wanted.is_empty() {
-            host.deliver(ctx, &wanted);
-        }
-        ctx.services.hooks = Some(host);
-    }
-}
-
-/// Why an extension could not be registered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RegisterError {
-    DuplicateId(String),
-}
-
-impl fmt::Display for RegisterError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            RegisterError::DuplicateId(id) => {
-                write!(f, "a system with id '{id}' is already registered")
-            }
+        Services {
+            exec: Box::new(SerialExecutor),
+            paths: PathCache::default(),
+            costs: MoveCosts::default(),
         }
     }
 }
 
-impl std::error::Error for RegisterError {}
-
-struct Entry {
-    slot: SystemSlot,
-    /// `None` for the built-in slot system itself.
-    placement: Option<Placement>,
-    seq: u64,
-    cadence: Cadence,
-    system: Box<dyn System>,
+/// What Playground's systems are built from: the action registry the task planner and the activity system use.
+pub struct Registries {
+    pub actions: Arc<ActionRegistry>,
 }
 
-/// Observes each system run, so a profiler outside the core can time them (the core itself never reads a
-/// clock). Called immediately before and after every system that runs.
-pub trait SystemProbe: Send {
-    fn begin(&mut self, system: &str);
-    fn end(&mut self, system: &str);
-}
-
-/// The ordered set of systems that make up one tick.
-pub struct Pipeline {
-    actions: Arc<ActionRegistry>,
-    entries: Vec<Entry>,
-    order: Vec<usize>,
-    next_seq: u64,
-    probe: Option<Box<dyn SystemProbe>>,
-}
-
-impl Default for Pipeline {
+impl Default for Registries {
     fn default() -> Self {
-        Pipeline::new()
+        Registries {
+            actions: Arc::new(ActionRegistry::builtin()),
+        }
     }
 }
 
@@ -332,7 +179,7 @@ fn builtin_system(
     slot: SystemSlot,
     plans: &Arc<dyn PlanSource>,
     registry: &Arc<ActionRegistry>,
-) -> Box<dyn System> {
+) -> Box<dyn System<Playground>> {
     match slot {
         SystemSlot::DayPlanner => Box::new(DayPlannerSystem::new(Arc::clone(plans))),
         SystemSlot::Commitment => Box::new(CommitmentSystem::new(None)),
@@ -342,59 +189,71 @@ fn builtin_system(
         SystemSlot::TaskPlanner => Box::new(TaskPlannerSystem::new(Arc::clone(registry))),
         SystemSlot::Movement => Box::new(MovementSystem),
         SystemSlot::Activity => Box::new(ActivitySystem::new(Arc::clone(registry), None)),
-        SystemSlot::Event => Box::new(EventSystem),
+        SystemSlot::Event => Box::new(EventSystem(SystemSlot::Event.name())),
         // Needs, Mood, Conversation and Memory get their real systems when game data is installed
         // (`life::install`). Relationship and Maintenance are extension-only anchors (Blueprint §6.2, D-096):
         // relationship change happens inside the conversation and activity systems, and the script host's
         // bookkeeping and pack systems attach after Maintenance.
-        other => Box::new(NoOp(other.name())),
+        other => Box::new(Idle(other.name())),
     }
 }
 
-impl Pipeline {
-    /// A pipeline with a no-op system in each of the thirteen slots.
-    pub fn new() -> Pipeline {
-        Pipeline::with_plan_source(Arc::new(NoPlans))
+/// The system of `slot` in a pipeline whose planner takes its inputs from `plans`.
+pub(crate) fn system_for(
+    slot: Slot,
+    plans: &Arc<dyn PlanSource>,
+    registries: &Registries,
+) -> (Cadence, Box<dyn System<Playground>>) {
+    match SystemSlot::from_name(slot.name()) {
+        Some(s) => (s.cadence(), builtin_system(s, plans, &registries.actions)),
+        // Not reachable: the kernel only asks about the slots of `SystemSlot::slot_set`.
+        None => (Cadence::Tick, Box::new(Idle(slot.name()))),
     }
+}
 
+/// [`system_for`] without a plan source: the systems of `Pipeline::new()`.
+pub(crate) fn default_system(
+    slot: Slot,
+    registries: &Registries,
+) -> (Cadence, Box<dyn System<Playground>>) {
+    let plans: Arc<dyn PlanSource> = Arc::new(NoPlans);
+    system_for(slot, &plans, registries)
+}
+
+/// What only a Playground pipeline has: a source of plans, and the action registry.
+pub trait TownPipeline: Sized {
     /// A pipeline whose planner takes its inputs from `source`.
-    pub fn with_plan_source(plans: Arc<dyn PlanSource>) -> Pipeline {
-        Pipeline::with_actions(plans, Arc::new(ActionRegistry::builtin()))
-    }
+    fn with_plan_source(plans: Arc<dyn PlanSource>) -> Self;
 
     /// A pipeline with its own action registry (the built-ins plus whatever has been registered).
-    pub fn with_actions(plans: Arc<dyn PlanSource>, registry: Arc<ActionRegistry>) -> Pipeline {
-        let entries = SystemSlot::ALL
-            .into_iter()
-            .map(|slot| Entry {
-                slot,
-                placement: None,
-                seq: 0,
-                cadence: slot.cadence(),
-                system: builtin_system(slot, &plans, &registry),
-            })
-            .collect();
-        let mut p = Pipeline {
-            actions: registry,
-            entries,
-            order: Vec::new(),
-            next_seq: 1,
-            probe: None,
-        };
-        p.rebuild_order();
-        p
-    }
+    fn with_actions(plans: Arc<dyn PlanSource>, registry: Arc<ActionRegistry>) -> Self;
 
     /// The action registry the task planner and the activity system use.
-    pub fn actions(&self) -> &Arc<ActionRegistry> {
-        &self.actions
-    }
+    fn actions(&self) -> &Arc<ActionRegistry>;
 
     /// Replaces the action registry (the built-ins plus pack actions, frozen) and rebuilds the two built-in
     /// systems that hold it, the TaskPlanner and the ActivitySystem. The script host calls this when packs
     /// registered actions; it must happen before game data is installed (`Sim::with_content`), which builds
-    /// its own systems from [`Pipeline::actions`].
-    pub fn replace_actions(&mut self, registry: Arc<ActionRegistry>) {
+    /// its own systems from [`TownPipeline::actions`].
+    fn replace_actions(&mut self, registry: Arc<ActionRegistry>);
+}
+
+impl TownPipeline for Pipeline {
+    fn with_plan_source(plans: Arc<dyn PlanSource>) -> Pipeline {
+        Pipeline::assemble(Registries::default(), |slot, r| system_for(slot, &plans, r))
+    }
+
+    fn with_actions(plans: Arc<dyn PlanSource>, actions: Arc<ActionRegistry>) -> Pipeline {
+        Pipeline::assemble(Registries { actions }, |slot, r| {
+            system_for(slot, &plans, r)
+        })
+    }
+
+    fn actions(&self) -> &Arc<ActionRegistry> {
+        &self.registries().actions
+    }
+
+    fn replace_actions(&mut self, registry: Arc<ActionRegistry>) {
         self.set_builtin(
             SystemSlot::TaskPlanner,
             Box::new(TaskPlannerSystem::new(Arc::clone(&registry))),
@@ -403,158 +262,23 @@ impl Pipeline {
             SystemSlot::Activity,
             Box::new(ActivitySystem::new(Arc::clone(&registry), None)),
         );
-        self.actions = registry;
-    }
-
-    /// Replaces the system in a built-in slot (its cadence stays the slot's).
-    pub fn set_builtin(&mut self, slot: SystemSlot, system: Box<dyn System>) {
-        if let Some(e) = self
-            .entries
-            .iter_mut()
-            .find(|e| e.placement.is_none() && e.slot == slot)
-        {
-            e.system = system;
-        }
-    }
-
-    /// Removes the extension system with this id; returns whether there was one. Built-in slots are never
-    /// removed (they are replaced with `set_builtin`).
-    pub fn remove_extension(&mut self, id: &str) -> bool {
-        let before = self.entries.len();
-        self.entries
-            .retain(|e| e.placement.is_none() || e.system.id() != id);
-        let removed = self.entries.len() != before;
-        if removed {
-            self.rebuild_order();
-        }
-        removed
-    }
-
-    /// Registers an extension system next to a built-in slot. Registration order is the pack load order.
-    pub fn add_extension(
-        &mut self,
-        slot: SystemSlot,
-        placement: Placement,
-        cadence: Cadence,
-        system: Box<dyn System>,
-    ) -> Result<(), RegisterError> {
-        if self.entries.iter().any(|e| e.system.id() == system.id()) {
-            return Err(RegisterError::DuplicateId(system.id().to_owned()));
-        }
-        let seq = self.next_seq;
-        self.next_seq += 1;
-        self.entries.push(Entry {
-            slot,
-            placement: Some(placement),
-            seq,
-            cadence,
-            system,
-        });
-        self.rebuild_order();
-        Ok(())
-    }
-
-    fn rebuild_order(&mut self) {
-        let mut idx: Vec<usize> = (0..self.entries.len()).collect();
-        // Total order (the kernel's rule): slot; then Before-extensions, the built-in, After-extensions;
-        // then registration sequence; then id.
-        let key = |e: &Entry| OrderKey::new(e.slot.slot(), e.placement, e.seq);
-        idx.sort_by(|&a, &b| {
-            let (ea, eb) = match (self.entries.get(a), self.entries.get(b)) {
-                (Some(x), Some(y)) => (x, y),
-                _ => return std::cmp::Ordering::Equal,
-            };
-            key(ea)
-                .cmp(&key(eb))
-                .then_with(|| ea.system.id().cmp(eb.system.id()))
-        });
-        self.order = idx;
-    }
-
-    /// System ids in execution order (the dev tools print this).
-    pub fn order(&self) -> Vec<String> {
-        self.order
-            .iter()
-            .filter_map(|&i| self.entries.get(i))
-            .map(|e| e.system.id().to_owned())
-            .collect()
-    }
-
-    /// `(system id, placement label, cadence)` in execution order, for the dev tools.
-    pub fn describe(&self) -> Vec<(String, &'static str, Cadence)> {
-        self.order
-            .iter()
-            .filter_map(|&i| self.entries.get(i))
-            .map(|e| {
-                let label = match e.placement {
-                    Some(Placement::Before) => "before",
-                    None => "builtin",
-                    Some(Placement::After) => "after",
-                };
-                (e.system.id().to_owned(), label, e.cadence)
-            })
-            .collect()
-    }
-
-    /// Installs (or removes) the system probe.
-    pub fn set_probe(&mut self, probe: Option<Box<dyn SystemProbe>>) {
-        self.probe = probe;
-    }
-
-    pub(crate) fn run(
-        &mut self,
-        world: &mut WorldState,
-        flags: &TimeFlags,
-        report: &mut TickReport,
-        services: &mut Services,
-        trace: bool,
-    ) {
-        let order = self.order.clone();
-        for i in order {
-            if let Some(entry) = self.entries.get_mut(i) {
-                if !entry.cadence.due(flags) {
-                    continue;
-                }
-                if trace {
-                    report.ran.push(entry.system.id().to_owned());
-                }
-                let mut ctx = TickCtx::new(world, flags, report, services);
-                if let Some(p) = self.probe.as_mut() {
-                    p.begin(entry.system.id());
-                }
-                entry.system.run(&mut ctx);
-                if let Some(p) = self.probe.as_mut() {
-                    p.end(entry.system.id());
-                }
-            }
-        }
-    }
-}
-
-impl TickReport {
-    pub(crate) fn new(flags: TimeFlags) -> TickReport {
-        TickReport {
-            tick: flags.tick,
-            flags,
-            inputs_applied: 0,
-            changed: BTreeSet::new(),
-            events: Vec::new(),
-            day_hash: None,
-            ran: Vec::new(),
-        }
+        self.set_registries(Registries { actions: registry });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::canon::Canon;
+    use crate::id::EntityId;
     use crate::time::{flags_for, SlotMinutes};
+    use crate::world::WorldState;
     use std::sync::{Arc, Mutex};
 
     /// The run positions and names are what packs and saved traces refer to: a change is a format break.
     #[test]
     fn playground_slots_are_pinned_and_form_a_valid_set() {
-        let set = SystemSlot::slot_set().expect("the thirteen slots are a valid set");
+        let set = SystemSlot::slot_set();
         let got: Vec<(u16, &str)> = set.iter().map(|s| (s.order(), s.name())).collect();
         let expected: Vec<(u16, &str)> = (1u16..)
             .zip(SystemSlot::ALL)
@@ -575,7 +299,7 @@ mod tests {
         log: Arc<Mutex<Vec<String>>>,
     }
 
-    impl System for Recorder {
+    impl System<Playground> for Recorder {
         fn id(&self) -> &str {
             &self.id
         }
@@ -584,7 +308,7 @@ mod tests {
         }
     }
 
-    fn rec(id: &str, log: &Arc<Mutex<Vec<String>>>) -> Box<dyn System> {
+    fn rec(id: &str, log: &Arc<Mutex<Vec<String>>>) -> Box<dyn System<Playground>> {
         Box::new(Recorder {
             id: id.to_owned(),
             log: Arc::clone(log),
@@ -594,8 +318,14 @@ mod tests {
     fn run_at(p: &mut Pipeline, tick: u64) -> TickReport {
         let flags = flags_for(tick, SlotMinutes::DEFAULT);
         let mut world = WorldState::new("t", "s");
-        let mut report = TickReport::new(flags);
-        p.run(&mut world, &flags, &mut report, &mut Services::new(), true);
+        let mut report = TickReport::new(tick, flags);
+        p.run(
+            &mut world,
+            &mut report,
+            &mut Services::default(),
+            &mut None,
+            true,
+        );
         report
     }
 
@@ -625,7 +355,7 @@ mod tests {
     /// Emits one event of its kind whenever it runs.
     struct Emitter(&'static str, &'static str);
 
-    impl System for Emitter {
+    impl System<Playground> for Emitter {
         fn id(&self) -> &str {
             self.0
         }
@@ -651,7 +381,7 @@ mod tests {
         }
     }
 
-    impl crate::hooks::PackHost for Listener {
+    impl crate::hooks::PackHost<Playground> for Listener {
         fn listens(&self, kind: &str) -> bool {
             kind == self.listen
         }
@@ -701,16 +431,21 @@ mod tests {
         )
         .unwrap();
         let got = Arc::new(Mutex::new(Vec::new()));
-        let mut services = Services::new();
-        services.hooks = Some(Box::new(Listener {
+        let mut hooks: ob_kernel::pipeline::Hooks<Playground> = Some(Box::new(Listener {
             listen: "x.ping",
             got: Arc::clone(&got),
         }));
         let mut world = WorldState::new("t", "s");
         for tick in [7, 8] {
             let flags = flags_for(tick, SlotMinutes::DEFAULT);
-            let mut report = TickReport::new(flags);
-            p.run(&mut world, &flags, &mut report, &mut services, false);
+            let mut report = TickReport::new(tick, flags);
+            p.run(
+                &mut world,
+                &mut report,
+                &mut Services::default(),
+                &mut hooks,
+                false,
+            );
         }
         assert_eq!(
             *got.lock().unwrap(),
@@ -722,7 +457,7 @@ mod tests {
             ],
             "in emission order, only kinds listened to, only before the slot, nothing carried over"
         );
-        assert!(services.hooks.is_some(), "the host is put back");
+        assert!(hooks.is_some(), "the host is put back");
     }
 
     #[test]

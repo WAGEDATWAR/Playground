@@ -6,6 +6,7 @@ use pg_core::commands::Command;
 use pg_core::content::{load_pack, ContentSet};
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::{SimInput, StampedInput};
+use pg_core::reason::Explain;
 use pg_core::sim::Sim;
 use pg_core::world::WorldState;
 use pg_runtime::inspect::resident_view;

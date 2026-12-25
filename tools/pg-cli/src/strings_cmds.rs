@@ -2,7 +2,7 @@
 
 use crate::shared::{load_content, DEFAULT_CONTENT_DIR};
 use ob_content::strings::{pseudo, StringLint};
-use pg_core::reason::ReasonCode;
+use pg_core::reason::SENTENCES;
 use std::collections::BTreeSet;
 use std::process::ExitCode;
 
@@ -37,9 +37,7 @@ fn lint(args: &[String]) -> Result<ExitCode, String> {
     let set = load_content(&dirs(args))?;
     let strings = set.strings();
     // Keys the program refers to: every built-in reason sentence.
-    let used: BTreeSet<String> = ReasonCode::known_codes()
-        .map(|c| format!("reason.{c}"))
-        .collect();
+    let used: BTreeSet<String> = SENTENCES.codes().map(|c| format!("reason.{c}")).collect();
     let mut report: StringLint = strings.lint(Some(&used));
     // Only reason.* keys can be judged "unused" from code; other keys belong to menus and packs.
     report.unused.retain(|k| k.starts_with("reason."));

@@ -1,13 +1,13 @@
 //! Feeding the developer console from the simulation (milestone 1.3a).
 
 use ob_host::{Console, Severity};
-use pg_core::events::EventCatalog;
+use pg_core::events::catalog;
 use pg_core::pipeline::Event;
 
 /// Writes `events` to the console at their catalog severities, as source `sim`. Debug-level events are
 /// skipped (and not even formatted) unless the console wants them.
 pub fn push_events(console: &Console, events: &[Event]) {
-    let catalog = EventCatalog::shared();
+    let catalog = catalog();
     for e in events {
         if catalog.severity_of(&e.kind) == Severity::Debug && !console.wants_debug() {
             continue;

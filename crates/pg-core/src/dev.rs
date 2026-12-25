@@ -14,14 +14,14 @@ use crate::num::Permille;
 use crate::pipeline::{Cadence, Pipeline, Placement, System, SystemSlot, TickCtx};
 use crate::rng::{Key, Rng, Streams};
 use crate::schedule::{DutyTemplate, LeisureOption, PlanInputs};
-use crate::world::{TownWorld, WorldState};
+use crate::world::{Playground, TownWorld, WorldState};
 use ob_content::ActionId;
 use std::sync::Arc;
 
 /// Minute cadence (installed in the Needs slot): a seeded random walk on `probe.value`.
 pub struct DevProbeSystem;
 
-impl System for DevProbeSystem {
+impl System<Playground> for DevProbeSystem {
     fn id(&self) -> &str {
         "dev.probe"
     }
@@ -38,7 +38,7 @@ impl System for DevProbeSystem {
 /// Day cadence (installed in the DayPlanner slot): counts days and emits an event.
 pub struct DevDaySystem;
 
-impl System for DevDaySystem {
+impl System<Playground> for DevDaySystem {
     fn id(&self) -> &str {
         "dev.day"
     }

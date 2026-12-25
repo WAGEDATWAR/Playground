@@ -8,7 +8,8 @@ use pg_core::conversation::{recall, Spoken};
 use pg_core::hooks::HookEffect;
 use pg_core::id::EntityId;
 use pg_core::memory::{is_persistent, select_relevant_memories, Context};
-use pg_core::reason::ReasonCode;
+use pg_core::pipeline::TownPipeline;
+use pg_core::reason::{Explain, ReasonCode};
 use pg_core::sim::Sim;
 use pg_core::time::DayClock;
 use pg_ui_model::inspector::{

@@ -74,7 +74,7 @@ impl fmt::Display for SlotSetError {
 impl std::error::Error for SlotSetError {}
 
 /// The slots a game declares, in run order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SlotSet {
     slots: Vec<Slot>,
 }

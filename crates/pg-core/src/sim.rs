@@ -1,328 +1,40 @@
-//! The simulation driver: one `step()` is one tick (Blueprint §6.2).
-//!
-//! 1. Apply the inputs stamped with the current tick, in `(kind, actor, seq)` order.
-//! 2. Advance the clock and compute the time-boundary flags for the tick entered.
-//! 3. Run the pipeline's due systems in their fixed order.
-//! 4. On a day boundary, record the state hash.
-//! 5. Return a [`TickReport`].
-//!
-//! `Sim` owns no clock and no randomness source; the runtime decides when to call `step()`. It also owns
-//! the derived services systems use (the path cache and the batch executor) and, optionally, the loaded
-//! content that commands such as object spawning need.
+//! The simulation of a Playground town: the kernel's [`Sim`](ob_kernel::sim::Sim) (Blueprint §6.2) running
+//! Playground's systems.
 
-use crate::canon::{Canon, ToCanon};
-use crate::commands;
-use crate::content::ContentSet;
 use crate::dev;
-use crate::hash::{combine_table_hashes, StateHash};
-use crate::input::{InputQueue, SettingChange, SimInput, StampedInput, SubmitError};
 use crate::path::BatchExecutor;
-use crate::pipeline::{Event, Pipeline, Services, TickReport};
-use crate::time::{flags_for, ClockOverflow, SlotMinutes};
-use crate::world::WorldState;
-use std::sync::Arc;
+use crate::pipeline::Pipeline;
+use crate::world::{Playground, WorldState};
+pub use ob_kernel::sim::DayHash;
 
-/// The hash recorded when a day boundary was crossed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DayHash {
-    /// Index of the day that just began.
-    pub day: u64,
-    /// The tick the boundary was crossed on.
-    pub tick: u64,
-    /// The combined state hash.
-    pub hash: StateHash,
-    /// The per-table hashes it was combined from, so a divergence can be localized.
-    pub tables: Vec<(&'static str, StateHash)>,
-}
+pub type Sim = ob_kernel::sim::Sim<Playground>;
+pub type SimSnapshot = ob_kernel::sim::SimSnapshot<Playground>;
 
-/// Everything needed to resume a run: the world plus inputs that are queued but not yet applied.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SimSnapshot {
-    pub world: WorldState,
-    pub pending: Vec<StampedInput>,
-    pub next_seq: u64,
-}
-
-pub struct Sim {
-    world: WorldState,
-    pipeline: Pipeline,
-    queue: InputQueue,
-    applied: Vec<StampedInput>,
-    day_hashes: Vec<DayHash>,
-    trace: bool,
-    services: Services,
-    content: Option<Arc<ContentSet>>,
-}
-
-impl Sim {
-    pub fn new(world: WorldState, pipeline: Pipeline) -> Sim {
-        Sim {
-            world,
-            pipeline,
-            queue: InputQueue::new(),
-            applied: Vec::new(),
-            day_hashes: Vec::new(),
-            trace: false,
-            services: Services::new(),
-            content: None,
-        }
-    }
-
+/// What only a Playground simulation has.
+pub trait TownSim {
     /// A sim whose pipeline has the dev scaffolding systems installed.
-    pub fn with_dev_systems(world: WorldState) -> Sim {
+    fn with_dev_systems(world: WorldState) -> Self;
+
+    /// Chooses how path batches are solved. Results never depend on this choice, only speed does.
+    fn set_executor(&mut self, exec: Box<dyn BatchExecutor>);
+
+    /// `(hits, misses)` of the path cache.
+    fn path_cache_stats(&self) -> (u64, u64);
+}
+
+impl TownSim for Sim {
+    fn with_dev_systems(world: WorldState) -> Sim {
         let mut pipeline = Pipeline::new();
         dev::install(&mut pipeline);
         Sim::new(world, pipeline)
     }
 
-    /// Gives the sim loaded content (needed by commands that create objects).
-    pub fn with_content(mut self, content: Arc<ContentSet>) -> Sim {
-        // Content with game data brings the needs and mood systems (replacing the scaffolding probe). A game
-        // world then runs the real systems only: the scaffolding day counter, which changed saved state and
-        // emitted a developer event, is taken out (DF-001, D-084).
-        if !content.game().is_empty() {
-            crate::life::install(&mut self.pipeline, Arc::new(content.game().clone()));
-            self.pipeline.remove_extension("dev.day");
-        }
-        self.content = Some(content);
-        self
+    fn set_executor(&mut self, exec: Box<dyn BatchExecutor>) {
+        self.services_mut().exec = exec;
     }
 
-    pub fn content(&self) -> Option<&Arc<ContentSet>> {
-        self.content.as_ref()
-    }
-
-    /// Chooses how path batches are solved. Results never depend on this choice, only speed does.
-    pub fn set_executor(&mut self, exec: Box<dyn BatchExecutor>) {
-        self.services.exec = exec;
-    }
-
-    /// What packs are doing to `subject` right now, hook point by hook point (only points some pack answers).
-    /// Read-only in effect: it asks the hooks in the way that records nothing (`HookHost::explain`), for the
-    /// inspector; the simulation itself never calls it.
-    pub fn explain_hooks(&mut self, subject: crate::id::EntityId) -> Vec<crate::hooks::HookEffect> {
-        let Some(host) = self.services.hooks.as_mut() else {
-            return Vec::new();
-        };
-        pg_api::HOOK_POINTS
-            .iter()
-            .filter(|p| !p.pair)
-            .filter_map(|p| crate::hooks::HookEffect::of(p, host.explain(p, &self.world, subject)))
-            .collect()
-    }
-
-    /// [`Sim::explain_hooks`] for the questions asked about a pair (`commitment.accept_modifier`): what packs
-    /// would answer about `subject` when `other` is the second entity, leaving out points where the answers
-    /// together change nothing. Read-only in the same way.
-    pub fn explain_hooks_about(
-        &mut self,
-        subject: crate::id::EntityId,
-        other: crate::id::EntityId,
-    ) -> Vec<crate::hooks::HookEffect> {
-        let Some(host) = self.services.hooks.as_mut() else {
-            return Vec::new();
-        };
-        pg_api::HOOK_POINTS
-            .iter()
-            .filter(|p| p.pair)
-            .filter_map(|p| {
-                crate::hooks::HookEffect::of(p, host.explain_about(p, &self.world, subject, other))
-                    .filter(|e| e.resolved != p.default)
-            })
-            .collect()
-    }
-
-    /// The components packs keep about `subject` and what may change them, for the inspector.
-    pub fn pack_components(
-        &self,
-        subject: crate::id::EntityId,
-    ) -> Vec<crate::hooks::PackComponent> {
-        self.services
-            .hooks
-            .as_ref()
-            .map(|h| h.describe(&self.world, subject))
-            .unwrap_or_default()
-    }
-
-    /// Installs the host that answers pack hooks (the script host).
-    pub fn set_hooks(&mut self, hooks: Option<Box<dyn crate::hooks::PackHost>>) {
-        self.services.hooks = hooks;
-    }
-
-    /// Wall-clock watchdog trips the hook host saw since the last call (DF-019). The runtime submits each as
-    /// a `QuarantinePack` input for the next tick; a replay or shadow sim never calls this, so its own
-    /// timing cannot change what it simulates.
-    pub fn take_overruns(&mut self) -> Vec<crate::hooks::Overrun> {
-        self.services
-            .hooks
-            .as_mut()
-            .map(|h| h.take_overruns())
-            .unwrap_or_default()
-    }
-
-    /// `(hits, misses)` of the path cache.
-    pub fn path_cache_stats(&self) -> (u64, u64) {
-        self.services.paths.stats()
-    }
-
-    /// Records the ids of the systems that ran in each `TickReport`.
-    pub fn set_trace(&mut self, on: bool) {
-        self.trace = on;
-    }
-
-    pub fn world(&self) -> &WorldState {
-        &self.world
-    }
-
-    pub fn pipeline(&self) -> &Pipeline {
-        &self.pipeline
-    }
-
-    /// Inputs applied so far, in application order. This is the replay log's input list.
-    pub fn applied_inputs(&self) -> &[StampedInput] {
-        &self.applied
-    }
-
-    pub fn day_hashes(&self) -> &[DayHash] {
-        &self.day_hashes
-    }
-
-    /// Queues `input` to apply when the clock is at `tick`.
-    pub fn submit(&mut self, tick: u64, input: SimInput) -> Result<(), SubmitError> {
-        self.queue
-            .submit(self.world.clock.tick(), tick, input)
-            .map(|_| ())
-    }
-
-    /// Queues `input` for the very next step.
-    pub fn submit_now(&mut self, input: SimInput) -> Result<(), SubmitError> {
-        self.submit(self.world.clock.tick(), input)
-    }
-
-    pub fn snapshot(&self) -> SimSnapshot {
-        let (pending, next_seq) = self.queue.snapshot();
-        SimSnapshot {
-            world: self.world.clone(),
-            pending,
-            next_seq,
-        }
-    }
-
-    /// Resumes from a snapshot with the given pipeline (which must be configured like the original).
-    /// Derived state (occupancy, caches) is rebuilt.
-    pub fn restore(snapshot: SimSnapshot, pipeline: Pipeline) -> Sim {
-        let mut world = snapshot.world;
-        world.rebuild_derived();
-        let mut sim = Sim::new(world, pipeline);
-        sim.queue = InputQueue::restore(snapshot.next_seq, snapshot.pending);
-        sim
-    }
-
-    /// Advances the world by one tick.
-    pub fn step(&mut self) -> Result<TickReport, ClockOverflow> {
-        // 1. Apply the inputs due on the current tick.
-        let now = self.world.clock.tick();
-        let due = self.queue.drain_for(now);
-        let mut events = Vec::new();
-        let content = self.content.clone();
-        for stamped in &due {
-            apply_input(&mut self.world, content.as_deref(), stamped, &mut events);
-        }
-        self.applied.extend(due.iter().cloned());
-
-        // 2. Advance the clock; flags describe the tick just entered.
-        self.world.clock.advance()?;
-        let flags = flags_for(
-            self.world.clock.tick(),
-            self.world.game.settings.slot_minutes,
-        );
-
-        // 3. Systems.
-        let mut report = TickReport::new(flags);
-        report.inputs_applied = u32::try_from(due.len()).unwrap_or(u32::MAX);
-        report.events = events;
-        self.pipeline.run(
-            &mut self.world,
-            &flags,
-            &mut report,
-            &mut self.services,
-            self.trace,
-        );
-
-        // Debug builds check every event against the catalog (S-022): a drifting emitter fails fast.
-        #[cfg(debug_assertions)]
-        {
-            let problems = crate::events::EventCatalog::shared().validate_all(&report.events);
-            debug_assert!(problems.is_empty(), "invalid events: {problems:?}");
-        }
-
-        // 4. Day boundary: record the state hash.
-        if flags.new_day {
-            let tables = self.world.table_hashes();
-            let hash = combine_table_hashes(tables.iter().map(|(name, h)| (*name, *h)));
-            report.day_hash = Some(hash);
-            self.day_hashes.push(DayHash {
-                day: flags.day,
-                tick: flags.tick,
-                hash,
-                tables,
-            });
-        }
-        Ok(report)
-    }
-
-    /// Steps `ticks` times.
-    pub fn run_ticks(&mut self, ticks: u64) -> Result<(), ClockOverflow> {
-        for _ in 0..ticks {
-            self.step()?;
-        }
-        Ok(())
-    }
-}
-
-fn apply_input(
-    world: &mut WorldState,
-    content: Option<&ContentSet>,
-    stamped: &StampedInput,
-    events: &mut Vec<Event>,
-) {
-    let tick = stamped.tick;
-    match &stamped.input {
-        SimInput::SettingChange(SettingChange::SlotMinutes(m)) => match SlotMinutes::new(*m) {
-            Ok(slot) => {
-                let changed = world.game.settings.slot_minutes != slot;
-                world.game.settings.slot_minutes = slot;
-                if changed {
-                    // Commitments are agreed in slots, so a different slot length voids them; schedules
-                    // are replanned at the next slot boundary because their length no longer matches.
-                    for id in crate::commitment::cancel_live(world, "the slot length changed") {
-                        events.push(Event {
-                            tick,
-                            kind: "commitment.cancelled".into(),
-                            detail: Canon::map([("commitment", id.to_canon())]),
-                        });
-                    }
-                }
-                events.push(Event {
-                    tick,
-                    kind: "setting_changed".into(),
-                    detail: Canon::map([
-                        ("key", Canon::str("slot_minutes")),
-                        ("value", m.to_canon()),
-                    ]),
-                });
-            }
-            Err(e) => events.push(rejected(tick, &e.to_string())),
-        },
-        SimInput::Command { cmd, .. } => commands::apply(world, content, tick, cmd, events),
-    }
-}
-
-fn rejected(tick: u64, reason: &str) -> Event {
-    Event {
-        tick,
-        kind: "input_rejected".into(),
-        detail: Canon::map([("reason", Canon::str(reason))]),
+    fn path_cache_stats(&self) -> (u64, u64) {
+        self.services().paths.stats()
     }
 }
 
@@ -330,7 +42,7 @@ fn rejected(tick: u64, reason: &str) -> Event {
 mod tests {
     use super::*;
     use crate::id::{EntityId, Kind};
-    use crate::input::Command;
+    use crate::input::{Command, SettingChange, SimInput};
     use crate::time::TICKS_PER_DAY;
     use proptest::prelude::*;
 

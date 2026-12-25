@@ -1,13 +1,13 @@
 //! `pg events list | show`: the typed event catalog (suggestion S-022).
 
 use crate::content_cmds::describe_field;
-use pg_core::events::EventCatalog;
+use pg_core::events::catalog;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: pg events list [category] | show <kind>";
 
 pub fn events_cmd(args: &[String]) -> Result<ExitCode, String> {
-    let catalog = EventCatalog::shared();
+    let catalog = catalog();
     match args.first().map(String::as_str) {
         Some("list") | None => {
             let filter = args.get(1).map(String::as_str);

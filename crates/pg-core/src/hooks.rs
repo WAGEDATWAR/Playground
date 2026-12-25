@@ -1,29 +1,12 @@
-//! Where Playground asks packs for a bounded value, and how it hands them events.
+//! Where Playground asks packs for a bounded value.
 //!
-//! The mechanism ([`HookPoint`], [`HookHost`], combining and clamping) is the kernel's; the points are
-//! described once, in `pg-api`. This module names the ones Playground asks at.
-//!
-//! [`PackHost`] adds the other thing the core asks of scripts (API 0.2): the built-in EventSystem hands it the
-//! tick's events to deliver to pack event handlers. It joins the kernel with the tick context it needs, in
-//! Oberon step X5.
+//! The mechanism ([`HookPoint`], [`HookHost`], combining and clamping, and [`PackHost`], which also delivers
+//! events) is the kernel's; the points are described once, in `pg-api`. This module names the ones Playground
+//! asks at.
 
-use crate::pipeline::{Event, TickCtx};
-use crate::world::Playground;
-pub use ob_kernel::hooks::{resolved, HookEffect, HookHost, HookPoint, Overrun, PackComponent};
-
-/// Everything the core asks of the installed packs: answers to hook questions ([`HookHost`]) and the delivery
-/// of events. Both methods have a default that does nothing, so a host that only answers hooks stays short.
-pub trait PackHost: HookHost<Playground> {
-    /// Whether any pack handles events of `kind` (the EventSystem only collects those). Default: none.
-    fn listens(&self, _kind: &str) -> bool {
-        false
-    }
-
-    /// Delivers `events` (emitted earlier this tick, in emission order, already filtered by
-    /// [`PackHost::listens`]) to the pack handlers. Handlers write only through the core's validated paths;
-    /// what goes wrong is reported through `ctx`. Default: nothing.
-    fn deliver(&mut self, _ctx: &mut TickCtx<'_>, _events: &[Event]) {}
-}
+pub use ob_kernel::hooks::{
+    resolved, HookEffect, HookHost, HookPoint, Overrun, PackComponent, PackHost,
+};
 
 /// `need.decay_modifier`: permille scaling how fast needs fall.
 pub fn need_decay() -> Option<&'static HookPoint> {

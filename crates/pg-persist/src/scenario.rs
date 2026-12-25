@@ -37,7 +37,7 @@ use ob_host::{MemStorage, Storage};
 use pg_core::canon::{json, ToCanon};
 use pg_core::commands::Command;
 use pg_core::id::{EntityId, Kind};
-use pg_core::input::SimInput;
+use pg_core::input::{GameInput, SimInput};
 use pg_core::pipeline::Pipeline;
 use pg_core::read::{ReadError, Reader, Root};
 use pg_core::sim::{Sim, SimSnapshot};
@@ -930,6 +930,7 @@ pub fn run_text(text: &str) -> Result<ScenarioReport, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pg_core::world::Playground;
 
     const HEAD: &str =
         r#""format":"playground-scenario","version":1,"name":"t","world":{"name":"T","seed":"s"}"#;
@@ -1141,7 +1142,7 @@ mod tests {
         use std::sync::atomic::{AtomicU64, Ordering};
         static OUTSIDE: AtomicU64 = AtomicU64::new(0);
         struct Leaky;
-        impl System for Leaky {
+        impl System<Playground> for Leaky {
             fn id(&self) -> &str {
                 "test.leaky"
             }

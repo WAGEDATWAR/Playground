@@ -2031,11 +2031,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-conformance"
+version = "0.0.1"
+dependencies = [
+ "ob-kernel",
+]
+
+[[package]]
 name = "ob-content"
 version = "0.0.1"
 dependencies = [
  "blake3",
  "ob-canon",
+ "ob-host",
+ "ob-kernel",
  "pg-api",
 ]
 
@@ -2063,6 +2072,14 @@ dependencies = [
  "blake3",
  "ob-canon",
  "proptest",
+]
+
+[[package]]
+name = "ob-sample"
+version = "0.0.1"
+dependencies = [
+ "ob-conformance",
+ "ob-kernel",
 ]
 
 [[package]]
@@ -2513,6 +2530,7 @@ name = "pg-core"
 version = "0.0.1"
 dependencies = [
  "ob-canon",
+ "ob-conformance",
  "ob-content",
  "ob-host",
  "ob-kernel",

@@ -10,7 +10,7 @@ use pg_core::input::{Command, SettingChange, SimInput};
 use pg_core::map::Tile;
 use pg_core::pipeline::{Cadence, Pipeline};
 use pg_core::replay::{bisect, build_sim, diff_logs, replay, ReplayLog};
-use pg_core::sim::Sim;
+use pg_core::sim::{Sim, TownSim};
 use pg_core::time::{flags_for, DayClock, SlotMinutes, TICKS_PER_DAY};
 use pg_core::world::WorldState;
 use pg_runtime::exec::ScopedThreads;
@@ -383,7 +383,7 @@ pub fn sim_cmd(args: &[String]) -> Result<ExitCode, String> {
     } else {
         None
     };
-    let catalog = pg_core::events::EventCatalog::shared();
+    let catalog = pg_core::events::catalog();
     for _ in 0..total {
         let report = sim.step().map_err(|e| e.to_string())?;
         event_count += report.events.len();

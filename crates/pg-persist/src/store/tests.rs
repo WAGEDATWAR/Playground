@@ -4,7 +4,7 @@ use ob_host::{Faults, MemStorage};
 use pg_core::commands::Command;
 use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
-use pg_core::sim::Sim;
+use pg_core::sim::{Sim, TownSim};
 
 fn cmd(c: Command) -> SimInput {
     SimInput::Command {

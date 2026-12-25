@@ -6,6 +6,7 @@ use crate::sim_cmds::{build_demo, demo_from_flags, SIM_SPEC};
 use pg_core::action::{ActionRegistry, StepTemplate};
 use pg_core::id::EntityId;
 use pg_core::pawn::{Intent, Pawn};
+use pg_core::reason::Explain;
 use pg_core::schedule::DaySchedule;
 use pg_core::time::TICKS_PER_DAY;
 use std::process::ExitCode;

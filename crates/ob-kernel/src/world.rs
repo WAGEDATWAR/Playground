@@ -92,6 +92,13 @@ impl<G: Game> World<G> {
         self.game.rebuild_derived();
     }
 
+    /// The names of the game's own tables, in name order.
+    pub fn game_tables(&self) -> Vec<&'static str> {
+        let mut names: Vec<_> = self.game.tables().into_iter().map(|(n, _)| n).collect();
+        names.sort_unstable();
+        names
+    }
+
     /// Per-row hashes of a table, in table order, or `None` for a table that has no rows (S-023).
     pub fn row_hashes(&self, table: &str) -> Option<Vec<(String, StateHash)>> {
         if table == "ext" {

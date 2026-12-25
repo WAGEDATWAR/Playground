@@ -5,9 +5,14 @@
 //! by the script API, and each game decides where it asks. A hook can bias a decision but never replace a
 //! hard rule: whatever the packs answer, [`HookPoint::resolve`] clamps the combined value into the range the
 //! engine allows.
+//!
+//! [`PackHost`] adds the other thing a simulation asks of scripts (API 0.2): the tick's events are handed to it
+//! for the pack event handlers ([`crate::pipeline::EventSystem`]).
 
+use crate::event::Event;
 use crate::game::Game;
 use crate::id::EntityId;
+use crate::pipeline::TickCtx;
 use crate::world::World;
 
 /// How several packs' answers to one hook combine before the engine's clamp (Blueprint §23.9).
@@ -134,6 +139,21 @@ pub trait HookHost<G: Game>: Send {
     fn take_overruns(&mut self) -> Vec<Overrun> {
         Vec::new()
     }
+}
+
+/// Everything a simulation asks of the installed packs: answers to hook questions ([`HookHost`]) and the
+/// delivery of events. Both methods have a default that does nothing, so a host that only answers hooks stays
+/// short.
+pub trait PackHost<G: Game>: HookHost<G> {
+    /// Whether any pack handles events of `kind` (only those are collected). Default: none.
+    fn listens(&self, _kind: &str) -> bool {
+        false
+    }
+
+    /// Delivers `events` (emitted earlier this tick, in emission order, already filtered by
+    /// [`PackHost::listens`]) to the pack handlers. Handlers write only through the validated paths; what goes
+    /// wrong is reported through `ctx`. Default: nothing.
+    fn deliver(&mut self, _ctx: &mut TickCtx<'_, G>, _events: &[Event]) {}
 }
 
 /// A pack whose script call ran past the wall-clock watchdog.

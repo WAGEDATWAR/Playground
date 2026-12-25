@@ -6,7 +6,7 @@ use crate::id::Kind;
 use crate::input::SimInput;
 use crate::map::MapKind;
 use crate::pawn::{Route, Step, Task};
-use crate::sim::Sim;
+use crate::sim::{Sim, TownSim};
 use crate::social::Memory;
 use crate::time::DayClock;
 use crate::world::TownWorld;
@@ -25,7 +25,7 @@ fn data() -> Arc<GameData> {
 /// A system that does nothing, to switch the built-in behaviour off in a test.
 struct Off(&'static str);
 
-impl System for Off {
+impl System<Playground> for Off {
     fn id(&self) -> &str {
         self.0
     }

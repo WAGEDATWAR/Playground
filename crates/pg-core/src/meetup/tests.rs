@@ -2,7 +2,7 @@ use super::*;
 use crate::activity::{CommitmentSystem, PlanSource};
 use crate::content::{load_pack, ContentSet};
 use crate::map::MapKind;
-use crate::pipeline::{Event, Pipeline, SystemSlot};
+use crate::pipeline::{Event, Pipeline, SystemSlot, TownPipeline};
 use crate::schedule::PlanInputs;
 use crate::sim::Sim;
 use crate::social::{PairKey, Relationship};

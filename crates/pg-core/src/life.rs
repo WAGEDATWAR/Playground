@@ -20,10 +20,10 @@ use crate::gamedata::{GameData, MoodCond, PlaceKind, Tone};
 use crate::id::EntityId;
 use crate::map::Tile;
 use crate::pawn::{Intent, Replan, Step};
-use crate::pipeline::{Pipeline, System, SystemSlot, TickCtx};
+use crate::pipeline::{Pipeline, System, SystemSlot, TickCtx, TownPipeline};
 use crate::schedule::{DutyTemplate, LeisureOption, PlanInputs, UrgentNeed};
 use crate::time::{DayClock, TICKS_PER_GAME_MINUTE};
-use crate::world::{TownWorld, WorldState};
+use crate::world::{Playground, TownWorld, WorldState};
 use ob_content::ActionId;
 use std::sync::Arc;
 
@@ -71,7 +71,7 @@ struct Outcome {
     recovered: bool,
 }
 
-impl System for NeedsSystem {
+impl System<Playground> for NeedsSystem {
     fn id(&self) -> &str {
         "NeedsSystem"
     }
@@ -88,13 +88,9 @@ impl System for NeedsSystem {
             .collect();
         for id in pawn_ids(ctx.world) {
             // Packs may make a pawn's needs fall slower or faster (bounded; 1000 is normal).
-            let decay_permille = crate::hooks::resolved(
-                &mut ctx.services.hooks,
-                crate::hooks::need_decay(),
-                &*ctx.world,
-                id,
-            )
-            .unwrap_or(1000);
+            let decay_permille =
+                crate::hooks::resolved(ctx.hooks, crate::hooks::need_decay(), &*ctx.world, id)
+                    .unwrap_or(1000);
             let Some(p) = ctx.world.game.pawns.get_mut(id) else {
                 continue;
             };
@@ -273,7 +269,7 @@ fn holds(cond: &MoodCond, p: &crate::pawn::Pawn, data: &GameData, tick: u64, shi
     }
 }
 
-impl System for MoodSystem {
+impl System<Playground> for MoodSystem {
     fn id(&self) -> &str {
         "MoodSystem"
     }
@@ -283,14 +279,10 @@ impl System for MoodSystem {
         let rules = self.data.ordered_rules();
         for id in pawn_ids(ctx.world) {
             // Packs may nudge how well off a pawn feels (bounded).
-            let shift = crate::hooks::resolved(
-                &mut ctx.services.hooks,
-                crate::hooks::mood_comfort(),
-                &*ctx.world,
-                id,
-            )
-            .and_then(|v| i32::try_from(v).ok())
-            .unwrap_or(0);
+            let shift =
+                crate::hooks::resolved(ctx.hooks, crate::hooks::mood_comfort(), &*ctx.world, id)
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(0);
             let Some(p) = ctx.world.game.pawns.get_mut(id) else {
                 continue;
             };
