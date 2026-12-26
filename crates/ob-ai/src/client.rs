@@ -8,7 +8,7 @@
 
 use crate::breaker::{BreakerConfig, BreakerState, CircuitBreaker, Permit};
 use crate::error::AiError;
-use crate::provider::{adapter_for, AiTask, ConnectionInfo, Provider};
+use crate::provider::{adapter_for, AiTask, ConnectionInfo, KeyNames, Provider};
 use crate::settings::AiSettings;
 use ob_canon::Canon;
 use ob_host::{redact, CancelToken, Clock, Level, LogSink, Net, NetError, SecretStore};
@@ -73,6 +73,7 @@ struct Inner {
 pub struct AiClient {
     net: Arc<dyn Net>,
     secrets: Arc<dyn SecretStore>,
+    names: KeyNames,
     clock: Arc<dyn Clock>,
     log: Arc<dyn LogSink>,
     cfg: ClientConfig,
@@ -87,6 +88,7 @@ impl AiClient {
     pub fn new(
         net: Arc<dyn Net>,
         secrets: Arc<dyn SecretStore>,
+        names: KeyNames,
         clock: Arc<dyn Clock>,
         log: Arc<dyn LogSink>,
         cfg: ClientConfig,
@@ -94,6 +96,7 @@ impl AiClient {
         AiClient {
             net,
             secrets,
+            names,
             clock,
             log,
             cfg,
@@ -111,7 +114,7 @@ impl AiClient {
             return AiStatus::Disabled;
         }
         if !matches!(
-            self.secrets.get(&settings.provider.secret_name()),
+            self.secrets.get(&self.names.of(settings.provider)),
             Ok(Some(_))
         ) {
             return AiStatus::NoKey;
@@ -143,7 +146,7 @@ impl AiClient {
         // Providers with a free account endpoint (Player2) are checked there, without spending credits.
         let key = self
             .secrets
-            .get(&on.provider.secret_name())
+            .get(&self.names.of(on.provider))
             .map_err(|e| AiError::KeyStore(e.to_string()))?
             .ok_or(AiError::NoKey)?;
         let adapter = adapter_for(on.provider);
@@ -312,7 +315,7 @@ impl AiClient {
     ) -> Result<String, AiError> {
         let key = self
             .secrets
-            .get(&provider.secret_name())
+            .get(&self.names.of(provider))
             .map_err(|e| AiError::KeyStore(e.to_string()))?
             .ok_or(AiError::NoKey)?;
         let adapter = adapter_for(provider);

@@ -8,6 +8,7 @@
 //! traits, so a full session (create, play, save, quit, relaunch, continue) is tested without a window.
 
 use crate::control::{RunEvent, RunState, Speed};
+use crate::identity::AI_KEYS;
 use crate::keyframes::{SimFactory, TownFactory};
 use crate::pool::WorkerPool;
 use crate::profile::Profiler;
@@ -181,6 +182,7 @@ impl AppController {
             Arc::new(AiClient::new(
                 Arc::clone(&svc.net),
                 Arc::clone(&svc.secrets),
+                AI_KEYS,
                 Arc::clone(&svc.clock),
                 Arc::clone(&svc.log),
                 ClientConfig::default(),
@@ -343,7 +345,7 @@ impl AppController {
     }
 
     fn ai_state(&self) -> AiState {
-        let keys = KeyManager::new(self.svc.secrets.as_ref());
+        let keys = KeyManager::new(self.svc.secrets.as_ref(), AI_KEYS);
         let current = self.ai_settings();
         AiState {
             providers: Provider::ALL
@@ -843,7 +845,7 @@ impl AppController {
                 let Some(p) = Provider::from_id(&provider) else {
                     return vec![UiEvent::Failed("Unknown provider".to_owned())];
                 };
-                match KeyManager::new(self.svc.secrets.as_ref()).set_key(p, key.expose()) {
+                match KeyManager::new(self.svc.secrets.as_ref(), AI_KEYS).set_key(p, key.expose()) {
                     Ok(()) => vec![
                         UiEvent::AiLoaded(self.ai_state()),
                         UiEvent::Notice(self.text("ui.notice.key_saved", &[])),
@@ -853,7 +855,7 @@ impl AppController {
             }
             AppEffect::ClearKey(provider) => {
                 if let Some(p) = Provider::from_id(&provider) {
-                    let _ = KeyManager::new(self.svc.secrets.as_ref()).clear_key(p);
+                    let _ = KeyManager::new(self.svc.secrets.as_ref(), AI_KEYS).clear_key(p);
                 }
                 vec![UiEvent::AiLoaded(self.ai_state())]
             }
@@ -997,6 +999,7 @@ impl AppController {
         let client = AiClient::new(
             Arc::clone(&self.svc.net),
             Arc::clone(&self.svc.secrets),
+            AI_KEYS,
             Arc::clone(&self.svc.clock),
             Arc::clone(&self.svc.log),
             ClientConfig::default(),
@@ -1082,7 +1085,7 @@ impl AppController {
                         }
                     }
                     SessionState::Done(key) => {
-                        let r = store_key(secrets.as_ref(), p, &key);
+                        let r = store_key(secrets.as_ref(), AI_KEYS, p, &key);
                         let _ = tx.send(UiEvent::LoginFinished(r));
                         return;
                     }

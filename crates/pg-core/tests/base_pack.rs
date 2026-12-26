@@ -1,6 +1,6 @@
 //! The shipped base pack must always load, validate and resolve (Blueprint §17: "built-ins are tested in CI").
 
-use ob_content::{ComponentRegistry, DirPack, Limits, TemplateId};
+use ob_content::{DirPack, Limits, TemplateId};
 use pg_core::content::{load_pack, ContentSet};
 use std::path::PathBuf;
 
@@ -15,7 +15,7 @@ fn tid(s: &str) -> TemplateId {
 fn load_base() -> ContentSet {
     let pack = load_pack(&DirPack::new(base_dir()), &Limits::default())
         .unwrap_or_else(|r| panic!("the base pack must load:\n{r}"));
-    ContentSet::build(vec![pack], ComponentRegistry::builtin())
+    ContentSet::build(vec![pack], pg_core::components::registry())
         .unwrap_or_else(|r| panic!("the base pack must build:\n{r}"))
 }
 
@@ -145,7 +145,7 @@ fn the_dialogue_lint_flags_long_lines_unknown_placeholders_and_unreachable_tones
     let c = c.replace("\"priority\": 9", "\"priority\": 0");
     std::fs::write(&conv, c).unwrap();
     let pack = load_pack(&DirPack::new(&dir), &Limits::default()).unwrap();
-    let set = ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap();
+    let set = ContentSet::build(vec![pack], pg_core::components::registry()).unwrap();
     let text = set.warnings().to_string();
     assert!(text.contains("dialogue_too_long"), "{text}");
     assert!(

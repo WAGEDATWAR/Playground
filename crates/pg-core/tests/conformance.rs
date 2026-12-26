@@ -2,7 +2,7 @@
 //! shipped base pack.
 
 use ob_conformance::{check, Subject, CHECKS};
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 use pg_core::canon::ToCanon;
 use pg_core::content::{load_pack, ContentSet};
 use pg_core::id::{EntityId, Kind};
@@ -24,7 +24,7 @@ fn cmd(c: Command) -> SimInput {
 fn base() -> Arc<ContentSet> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/base");
     let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap();
-    Arc::new(ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap())
+    Arc::new(ContentSet::build(vec![pack], pg_core::components::registry()).unwrap())
 }
 
 /// A map counts its edits (the count keys the path cache) and marks edited chunks for the renderer. Neither is

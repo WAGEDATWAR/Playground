@@ -10,7 +10,7 @@
 //! game starts with the base pack alone and says so, rather than failing to start.
 
 use ob_content::manifest::Capability;
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 use ob_host::Storage;
 use pg_core::canon::{json, Canon};
 use pg_core::content::{load_pack, ContentSet};
@@ -298,7 +298,7 @@ pub fn build_content(
                 Err(r) => return Err(format!("cannot load pack '{}':\n{r}", dir.display())),
             }
         }
-        ContentSet::build(packs, ComponentRegistry::builtin())
+        ContentSet::build(packs, pg_core::components::registry())
             .map(Arc::new)
             .map_err(|r| format!("the content did not build:\n{r}"))
     };

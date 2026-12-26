@@ -8,7 +8,7 @@ use crate::input::SimInput;
 use crate::map::Tile;
 use crate::sim::{Sim, TownSim};
 use crate::world::{RestoreError, WorldState, SCHEMA_VERSION};
-use ob_content::{ComponentRegistry, Limits, MemoryPack};
+use ob_content::{Limits, MemoryPack};
 use proptest::prelude::*;
 use std::sync::Arc;
 
@@ -28,7 +28,7 @@ fn content() -> Arc<ContentSet> {
     Arc::new(
         ContentSet::build(
             vec![load_pack(&pack, &Limits::default()).unwrap()],
-            ComponentRegistry::builtin(),
+            crate::components::registry(),
         )
         .unwrap(),
     )

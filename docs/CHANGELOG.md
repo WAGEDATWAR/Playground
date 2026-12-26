@@ -5,6 +5,8 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-25
+- The engine crates name nothing of Playground any more (D-109, Blueprint v3.33, first part of Oberon X8): the names a player's AI keys are stored under, the Player2 client id, the prompt for conversation lines, the components for needs and interaction points, and the name in the JSON Schemas come from the game. Every value is the one it was, so stored keys are found as before. Closes DF-092.
+- Fixed: after a time scrub the journal window kept listing what happened after the chosen tick until the world ran again (S-082).
 - Oberon X7 (D-108, Blueprint v3.32): saves, scripts, the simulation loop and the building blocks of the screens now belong to the engine. New crates `ob-api`, `ob-script`, `ob-persist`, `ob-runtime` and `ob-ui-model`; the `pg-` crates of the same names keep what only Playground has. No engine crate depends on the game any more. No behaviour, save, log format, pack or hash changed, and no measurable cost.
 - `ob-sample` asks packs one question (how much a tree grows), and the engine's script, save and loop tests run on it.
 - API reference: Playground's own functions and types are listed after the engine's. Script errors about numbers and random draws name the `eng.*` functions.

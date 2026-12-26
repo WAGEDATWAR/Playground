@@ -99,15 +99,15 @@ pub fn params_schema(p: &ParamSchema) -> Canon {
     Canon::Map(out)
 }
 
-/// The schema for `pack.json`.
-pub fn manifest_schema() -> Canon {
+/// The schema for `pack.json`. `game` is the name shown in the title.
+pub fn manifest_schema(game: &str) -> Canon {
     let capabilities: Vec<Canon> = crate::manifest::Capability::ALL
         .iter()
         .map(|c| s(c.name()))
         .collect();
     obj([
         ("$schema", s(DRAFT)),
-        ("title", s("Playground pack manifest")),
+        ("title", s(&format!("{game} pack manifest"))),
         ("type", s("object")),
         ("additionalProperties", Canon::Bool(false)),
         (
@@ -174,7 +174,7 @@ pub fn manifest_schema() -> Canon {
 }
 
 /// The schema for a template file (one template object; a file may also hold a list of them).
-pub fn template_schema(registry: &ComponentRegistry) -> Canon {
+pub fn template_schema(game: &str, registry: &ComponentRegistry) -> Canon {
     let mut components = BTreeMap::new();
     for def in registry.iter() {
         let mut p = params_schema(&def.schema);
@@ -224,7 +224,7 @@ pub fn template_schema(registry: &ComponentRegistry) -> Canon {
     ]);
     obj([
         ("$schema", s(DRAFT)),
-        ("title", s("Playground template file")),
+        ("title", s(&format!("{game} template file"))),
         (
             "oneOf",
             Canon::List(vec![
@@ -242,13 +242,14 @@ mod tests {
     #[test]
     fn every_shape_has_a_schema_and_objects_are_closed() {
         let reg = ComponentRegistry::builtin();
-        let t = template_schema(&reg);
+        let t = template_schema("Orchard", &reg);
         let text = t.to_canonical_string();
         for def in reg.iter() {
             assert!(text.contains(&format!("\"{}\"", def.name)), "{}", def.name);
         }
         assert!(text.contains("additionalProperties"));
-        let m = manifest_schema();
+        let m = manifest_schema("Orchard");
+        assert_eq!(m.get("title"), Some(&s("Orchard pack manifest")));
         let props = m.get("properties").unwrap();
         for key in [
             "id",

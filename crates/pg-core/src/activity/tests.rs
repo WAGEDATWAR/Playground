@@ -619,10 +619,10 @@ fn no_plan_source_means_open_days_and_no_tasks() {
 
 fn outcome_data() -> Arc<GameData> {
     use crate::content::{load_pack, ContentSet};
-    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use ob_content::{DirPack, Limits};
     let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
     let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap_or_else(|r| panic!("{r}"));
-    let set = ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap();
+    let set = ContentSet::build(vec![pack], crate::components::registry()).unwrap();
     Arc::new(set.game().clone())
 }
 

@@ -29,7 +29,7 @@ mod tests {
     use crate::sim::{Sim, TownSim};
     use crate::time::TICKS_PER_DAY;
     use crate::world::WorldState;
-    use ob_content::{ComponentRegistry, Limits, MemoryPack};
+    use ob_content::{Limits, MemoryPack};
     use std::sync::Arc;
 
     fn cmd(c: Command) -> SimInput {
@@ -73,7 +73,7 @@ mod tests {
         Arc::new(
             ContentSet::build(
                 vec![load_pack(&pack, &Limits::default()).unwrap()],
-                ComponentRegistry::builtin(),
+                crate::components::registry(),
             )
             .unwrap(),
         )
@@ -241,7 +241,7 @@ mod tests {
         let other = Arc::new(
             ContentSet::build(
                 vec![load_pack(&other_pack, &Limits::default()).unwrap()],
-                ComponentRegistry::builtin(),
+                crate::components::registry(),
             )
             .unwrap(),
         );

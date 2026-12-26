@@ -7,13 +7,13 @@ use crate::ui::{
     centered_column, collect_keys, draw_inline, draw_tree, draw_widgets, Drawn, FocusTracker,
 };
 use egui::{Color32, Frame};
-use ob_ai::login::CLIENT_ID;
 use ob_ai::provider::allowed_hosts;
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 use ob_host::{AllowListNet, RedactingLog, SecretStore, StderrLog};
 use ob_host_os::{FsStorage, KeyringSecretStore, SystemClock, UreqNet};
 use pg_core::content::{load_pack, ContentSet};
 use pg_runtime::app::{AppController, AppServices};
+use pg_runtime::identity::{KEYRING_SERVICE, PLAYER2_CLIENT_ID};
 use pg_ui_model::types::UiEvent;
 use pg_ui_model::{AppEffect, AppModel, Screen};
 use std::collections::HashMap;
@@ -30,7 +30,7 @@ pub fn load_content(base: &Path, extra: &[PathBuf]) -> Result<Arc<ContentSet>, S
             Err(r) => return Err(format!("cannot load pack '{}':\n{r}", dir.display())),
         }
     }
-    ContentSet::build(packs, ComponentRegistry::builtin())
+    ContentSet::build(packs, pg_core::components::registry())
         .map(Arc::new)
         .map_err(|r| format!("the content did not build:\n{r}"))
 }
@@ -39,7 +39,7 @@ pub fn load_content(base: &Path, extra: &[PathBuf]) -> Result<Arc<ContentSet>, S
 pub fn real_services(data_dir: &Path) -> Result<AppServices, String> {
     let storage = FsStorage::new(data_dir)
         .map_err(|e| format!("cannot open the data folder {}: {e}", data_dir.display()))?;
-    let secrets: Arc<dyn SecretStore> = Arc::new(KeyringSecretStore::new());
+    let secrets: Arc<dyn SecretStore> = Arc::new(KeyringSecretStore::new(KEYRING_SERVICE));
     Ok(AppServices {
         storage: Arc::new(storage),
         clock: Arc::new(SystemClock::new()),
@@ -51,7 +51,8 @@ pub fn real_services(data_dir: &Path) -> Result<AppServices, String> {
         sleep: Arc::new(std::thread::sleep),
         data_dir: Some(data_dir.to_path_buf()),
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
-        client_id: std::env::var("PG_PLAYER2_CLIENT_ID").unwrap_or_else(|_| CLIENT_ID.to_owned()),
+        client_id: std::env::var("PG_PLAYER2_CLIENT_ID")
+            .unwrap_or_else(|_| PLAYER2_CLIENT_ID.to_owned()),
         dialogs: Some(Arc::new(ob_host_os::NativeDialogs::new("Playground world"))),
     })
 }

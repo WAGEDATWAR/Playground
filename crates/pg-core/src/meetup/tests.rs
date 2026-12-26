@@ -7,14 +7,14 @@ use crate::schedule::PlanInputs;
 use crate::sim::Sim;
 use crate::social::{PairKey, Relationship};
 use crate::world::{TownWorld, WorldState};
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 fn data() -> Arc<GameData> {
     let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
     let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap_or_else(|r| panic!("{r}"));
-    let set = ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap();
+    let set = ContentSet::build(vec![pack], crate::components::registry()).unwrap();
     Arc::new(set.game().clone())
 }
 

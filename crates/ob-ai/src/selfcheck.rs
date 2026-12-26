@@ -8,7 +8,7 @@
 //! one request that is sent to the provider. `pg ai selfcheck` runs it; `pg check` and CI call that.
 
 use crate::client::{AiClient, ClientConfig};
-use crate::provider::{allowed_hosts, AiTask, Provider};
+use crate::provider::{allowed_hosts, AiTask, KeyNames, Provider};
 use crate::settings::{AiSettings, DeviceSettings, KeyManager};
 use ob_host::{
     AllowListNet, CancelToken, FixedClock, HttpResponse, MemLog, MemSecretStore, MemStorage,
@@ -57,6 +57,7 @@ fn echo_body() -> String {
 pub fn run() -> SelfCheckReport {
     let mut report = SelfCheckReport::default();
     let storage = MemStorage::new();
+    let names = KeyNames::new("selfcheck");
     let secrets = Arc::new(MemSecretStore::new());
     let log = Arc::new(MemLog::new());
     let net = Arc::new(AllowListNet::new(ScriptedNet::new(), &allowed_hosts()));
@@ -64,13 +65,14 @@ pub fn run() -> SelfCheckReport {
     let client = AiClient::new(
         net.clone(),
         secrets.clone(),
+        names,
         clock.clone(),
         log.clone(),
         ClientConfig::default(),
     );
 
     // Setup: the key goes into the credential store; settings go to storage.
-    let keys = KeyManager::new(secrets.as_ref());
+    let keys = KeyManager::new(secrets.as_ref(), names);
     let mut results: Vec<String> = Vec::new();
     for p in Provider::ALL {
         if let Err(e) = keys.set_key(p, SENTINEL_KEY) {

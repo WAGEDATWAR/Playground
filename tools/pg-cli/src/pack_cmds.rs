@@ -11,7 +11,7 @@
 
 use crate::args::{parse, Spec};
 use crate::shared::short;
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 use pg_api::API;
 use pg_core::commands::Command;
 use pg_core::content::{load_pack, ContentSet, LoadedPack};
@@ -19,6 +19,7 @@ use pg_core::id::{EntityId, Kind};
 use pg_core::input::SimInput;
 use pg_core::time::TICKS_PER_DAY;
 use pg_core::world::WorldState;
+use pg_persist::{PlaygroundSaves, Saves};
 use pg_runtime::keyframes::{SimFactory, TownFactory};
 use pg_script::host::{ScriptHost, ScriptLimits, ScriptPackInput};
 use std::process::ExitCode;
@@ -46,8 +47,13 @@ pub fn pack_cmd(args: &[String]) -> Result<ExitCode, String> {
 
 pub fn schema_cmd(args: &[String]) -> Result<ExitCode, String> {
     let canon = match args.first().map(String::as_str) {
-        None | Some("manifest") => ob_content::jsonschema::manifest_schema(),
-        Some("templates") => ob_content::jsonschema::template_schema(&ComponentRegistry::builtin()),
+        None | Some("manifest") => {
+            ob_content::jsonschema::manifest_schema(PlaygroundSaves::NAMES.product)
+        }
+        Some("templates") => ob_content::jsonschema::template_schema(
+            PlaygroundSaves::NAMES.product,
+            &pg_core::components::registry(),
+        ),
         Some(other) => {
             return Err(format!(
                 "unknown schema '{other}' (try manifest or templates)"
@@ -99,7 +105,7 @@ fn build_set(dir: &str, p: &crate::args::Parsed) -> Result<Arc<ContentSet>, Stri
         packs.push(load(extra)?);
     }
     packs.push(load(dir)?);
-    ContentSet::build(packs, ComponentRegistry::builtin())
+    ContentSet::build(packs, pg_core::components::registry())
         .map(Arc::new)
         .map_err(|r| format!("content did not build:\n{r}"))
 }
@@ -568,7 +574,7 @@ fn bench(args: &[String]) -> Result<ExitCode, String> {
         packs.push(load(d)?);
     }
     let set = Arc::new(
-        ContentSet::build(packs, ComponentRegistry::builtin()).map_err(|r| r.to_string())?,
+        ContentSet::build(packs, pg_core::components::registry()).map_err(|r| r.to_string())?,
     );
     let with = SimFactory::dev(Some(Arc::clone(&set)), 1);
     let without = with.safe_mode();

@@ -1,7 +1,9 @@
 //! "Did you mean…?" hints must show up in the real validation messages authors read (S-012).
 
+use ob_content::schema::{Field, ParamSchema};
 use ob_content::{
-    load_pack, ComponentRegistry, ContentSet, Limits, LoadedPack, MemoryPack, ValidationReport,
+    load_pack, ComponentDef, ComponentRegistry, ContentSet, Limits, LoadedPack, MemoryPack, Origin,
+    ValidationReport,
 };
 
 fn pack(manifest: &str, templates: &str) -> MemoryPack {
@@ -24,7 +26,16 @@ fn base() -> LoadedPack {
 
 fn build_with(extra_manifest: &str, templates: &str) -> ValidationReport {
     let m = load_pack(&pack(extra_manifest, templates), &Limits::default()).unwrap();
-    ContentSet::build(vec![base(), m], ComponentRegistry::builtin()).unwrap_err()
+    let mut registry = ComponentRegistry::builtin();
+    registry
+        .register(ComponentDef {
+            name: "finish".parse().unwrap(),
+            schema: ParamSchema::new().field("wood", Field::required_enum(&["oak", "pine"])),
+            origin: Origin::Builtin,
+            doc: "A component of the game's own.".into(),
+        })
+        .unwrap();
+    ContentSet::build(vec![base(), m], registry).unwrap_err()
 }
 
 fn message_of(report: &ValidationReport, code: &str) -> String {
@@ -75,10 +86,10 @@ fn a_missing_parent_suggests_a_known_template() {
 fn a_bad_enum_value_suggests_the_allowed_one() {
     let r = build_with(
         r#"{"id":"m","name":"M","version":"1","depends":[{"id":"base"}]}"#,
-        r#"{"id":"m.x","schema":1,"extends":"base.item","components":{"needs_restore":{"effects":[{"need":"hungar","per_minute":5}]}}}"#,
+        r#"{"id":"m.x","schema":1,"extends":"base.item","components":{"finish":{"wood":"oka"}}}"#,
     );
     assert!(
-        message_of(&r, "bad_enum").contains("did you mean 'hunger'?"),
+        message_of(&r, "bad_enum").contains("did you mean 'oak'?"),
         "{r}"
     );
 }

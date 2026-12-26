@@ -3,7 +3,7 @@
 //! input, and the hostile corpus against the new surface. Real packs go through the pack loader and run in a
 //! generated town on the real pipeline; every run is checked under the VM-reload variant.
 
-use ob_content::{ActionId, ComponentRegistry, DirPack, Limits, MemoryPack, Origin};
+use ob_content::{ActionId, DirPack, Limits, MemoryPack, Origin};
 use pg_core::commands::Command;
 use pg_core::content::{load_pack, ContentSet};
 use pg_core::id::{EntityId, Kind};
@@ -52,7 +52,9 @@ fn pack(
 fn set(packs: Vec<pg_core::content::LoadedPack>) -> Arc<ContentSet> {
     let mut all = vec![base()];
     all.extend(packs);
-    Arc::new(ContentSet::build(all, ComponentRegistry::builtin()).unwrap_or_else(|r| panic!("{r}")))
+    Arc::new(
+        ContentSet::build(all, pg_core::components::registry()).unwrap_or_else(|r| panic!("{r}")),
+    )
 }
 
 fn inputs(c: &ContentSet) -> Vec<ScriptPackInput> {

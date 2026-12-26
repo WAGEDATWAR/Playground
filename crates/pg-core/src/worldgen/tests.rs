@@ -295,11 +295,11 @@ fn the_command_generates_through_the_input_log_and_a_second_one_is_refused() {
     use crate::content::{load_pack, ContentSet};
     use crate::input::SimInput;
     use crate::sim::Sim;
-    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use ob_content::{DirPack, Limits};
     let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
     let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap();
     let content =
-        std::sync::Arc::new(ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap());
+        std::sync::Arc::new(ContentSet::build(vec![pack], crate::components::registry()).unwrap());
     let cmd = |tone: &str| SimInput::Command {
         actor: None,
         cmd: Command::GenerateTown {

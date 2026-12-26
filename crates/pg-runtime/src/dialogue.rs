@@ -11,9 +11,10 @@
 //! Limits: one request per conversation, a cooldown per resident, a cap on requests in flight and, in the
 //! client, a requests-per-minute cap, a response cache and the circuit breaker.
 
+pub mod prompt;
+
 use crate::pool::{JobHandle, WorkerPool};
 use ob_ai::client::{AiClient, AiStatus};
-use ob_ai::dialogue::{build_task, parse_lines, ContentRules, DialogueRequest};
 use ob_ai::settings::AiSettings;
 use ob_host::CancelToken;
 use pg_core::conversation::dialogue as fallback_dialogue;
@@ -22,6 +23,7 @@ use pg_core::memory::{select_relevant_memories, Context};
 use pg_core::pipeline::Event;
 use pg_core::sim::Sim;
 use pg_core::time::{DayClock, TICKS_PER_GAME_MINUTE};
+use prompt::{build_task, parse_lines, ContentRules, DialogueRequest};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
@@ -411,7 +413,7 @@ pub fn describe(
             with: Some(b),
             topic: Some(&talk.topic),
         },
-        ob_ai::dialogue::MAX_MEMORIES,
+        prompt::MAX_MEMORIES,
     )
     .into_iter()
     .map(|r| memory_text(r.memory, &pb.name, strings))

@@ -34,7 +34,7 @@ pub fn stamp(world: &WorldState) -> (usize, Option<u64>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use ob_content::{DirPack, Limits};
     use pg_core::canon::ToCanon;
     use pg_core::commands::Command;
     use pg_core::content::{load_pack, ContentSet};
@@ -47,7 +47,7 @@ mod tests {
         let dir = format!("{}/../../data/base", env!("CARGO_MANIFEST_DIR"));
         let pack = load_pack(&DirPack::new(dir), &Limits::default()).unwrap();
         let content =
-            Arc::new(ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap());
+            Arc::new(ContentSet::build(vec![pack], pg_core::components::registry()).unwrap());
         let mut sim =
             Sim::new(WorldState::new("Town", seed), Pipeline::new()).with_content(content.clone());
         sim.submit(

@@ -695,7 +695,7 @@ mod tests {
     use crate::content::load_pack;
     use crate::map::MapKind;
     use crate::world::TownWorld;
-    use ob_content::{ComponentRegistry, Limits, MemoryPack};
+    use ob_content::{Limits, MemoryPack};
     use proptest::prelude::*;
 
     fn content() -> ContentSet {
@@ -720,7 +720,7 @@ mod tests {
             ]"#,
             );
         let loaded = load_pack(&pack, &Limits::default()).unwrap();
-        ContentSet::build(vec![loaded], ComponentRegistry::builtin()).unwrap()
+        ContentSet::build(vec![loaded], crate::components::registry()).unwrap()
     }
 
     fn tid(s: &str) -> TemplateId {

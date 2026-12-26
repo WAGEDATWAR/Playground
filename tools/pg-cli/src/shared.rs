@@ -1,6 +1,6 @@
 //! Helpers shared by the `pg` subcommands.
 
-use ob_content::{ComponentRegistry, DirPack, Limits};
+use ob_content::{DirPack, Limits};
 use pg_core::content::{load_pack, ContentSet};
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ pub fn load_content(dirs: &[String]) -> Result<Arc<ContentSet>, String> {
             Err(report) => return Err(format!("cannot load pack '{dir}':\n{report}")),
         }
     }
-    ContentSet::build(packs, ComponentRegistry::builtin())
+    ContentSet::build(packs, pg_core::components::registry())
         .map(Arc::new)
         .map_err(|report| format!("content did not build:\n{report}"))
 }

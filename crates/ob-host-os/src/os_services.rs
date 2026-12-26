@@ -9,8 +9,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-const SERVICE: &str = "Playground";
-
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -19,19 +17,25 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// the Linux Secret Service). Where the OS store cannot be used (no Secret Service on a minimal Linux
 /// install, a locked keychain), keys are kept in memory for the session only and
 /// [`SecretStore::is_persistent`] says so; nothing is ever written to disk in plaintext.
-#[derive(Default)]
 pub struct KeyringSecretStore {
+    service: &'static str,
     session: Mutex<BTreeMap<String, String>>,
     fell_back: AtomicBool,
 }
 
 impl KeyringSecretStore {
-    pub fn new() -> KeyringSecretStore {
-        KeyringSecretStore::default()
+    /// `service` is the name the entries are filed under in the store. It is the game's, and once released it
+    /// must not change: keys stored under another name are not found.
+    pub fn new(service: &'static str) -> KeyringSecretStore {
+        KeyringSecretStore {
+            service,
+            session: Mutex::default(),
+            fell_back: AtomicBool::new(false),
+        }
     }
 
-    fn entry(name: &str) -> Result<keyring::Entry, keyring::Error> {
-        keyring::Entry::new(SERVICE, name)
+    fn entry(&self, name: &str) -> Result<keyring::Entry, keyring::Error> {
+        keyring::Entry::new(self.service, name)
     }
 
     fn fall_back(&self) {
@@ -44,7 +48,7 @@ impl SecretStore for KeyringSecretStore {
         if let Some(v) = lock(&self.session).get(name) {
             return Ok(Some(Secret::new(v.clone())));
         }
-        match Self::entry(name).and_then(|e| e.get_password()) {
+        match self.entry(name).and_then(|e| e.get_password()) {
             Ok(v) => Ok(Some(Secret::new(v))),
             Err(keyring::Error::NoEntry) => Ok(None),
             // No usable OS store: behave as session-only, so "nothing stored" rather than an error.
@@ -61,7 +65,10 @@ impl SecretStore for KeyringSecretStore {
     }
 
     fn set(&self, name: &str, value: &Secret) -> Result<(), SecretError> {
-        match Self::entry(name).and_then(|e| e.set_password(value.expose())) {
+        match self
+            .entry(name)
+            .and_then(|e| e.set_password(value.expose()))
+        {
             Ok(()) => {
                 lock(&self.session).remove(name);
                 Ok(())
@@ -81,7 +88,7 @@ impl SecretStore for KeyringSecretStore {
 
     fn delete(&self, name: &str) -> Result<(), SecretError> {
         lock(&self.session).remove(name);
-        match Self::entry(name).and_then(|e| e.delete_credential()) {
+        match self.entry(name).and_then(|e| e.delete_credential()) {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(
                 keyring::Error::NoDefaultStore
@@ -279,8 +286,8 @@ mod tests {
     #[test]
     #[ignore = "touches the real OS credential store"]
     fn the_os_credential_store_round_trips() {
-        let s = KeyringSecretStore::new();
-        let name = format!("playground.test.{}", std::process::id());
+        let s = KeyringSecretStore::new("Oberon test");
+        let name = format!("oberon.test.{}", std::process::id());
         s.set(&name, &Secret::new("sentinel-value-123")).unwrap();
         assert_eq!(
             s.get(&name).unwrap().unwrap().expose(),

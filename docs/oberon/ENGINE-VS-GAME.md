@@ -176,7 +176,7 @@ Columns: verdict, Oberon destination (crate prefix `ob-`, ED-009), step.
 | `pg-content` | 8,856 | SERVICE + GAME | `ob-content` (schema, packs, validator, settings, strings, diff, report, template, tree, manifest) and `playground` content (`gamedata.rs`, 2,563) | **done (X3)**: split per S8; the game tables are in `pg-core` for now |
 | `pg-script` | 3,954 | SERVICE | `ob-script` | **done (X7)**, generic over `ScriptBinding`: the only crate that imports the Luau binding; Playground's binding stays in `pg-script` |
 | `pg-persist` | 4,797 | SERVICE | `ob-persist` | **done (X7)**, generic over `Saves`; migrations, fixtures and scenarios stay in `pg-persist` |
-| `pg-ai` | 3,892 | SERVICE | `ob-ai` | **done (X3)**, prompt text still Playground's (DF-092): provider abstraction and facts guard; both games treat the LLM as narrator only |
+| `pg-ai` | 3,892 | SERVICE | `ob-ai` | **done (X3)**, the prompt moved to `pg-runtime` (D-109): provider abstraction and facts guard; both games treat the LLM as narrator only |
 | `pg-runtime` | 9,206 | SHELL | `ob-runtime` + `pg-runtime` | **done (X7)**: loop, run states, autosave, keyframes, rewind, shadow check, worker pool, guard and profiler, generic over `LoopGame`; the app controller, dialogue, inspector data, settings, mods, thumbnails and tool registry stay. Budgets and detail levels are DF-094 |
 | `pg-ui-model` | 7,322 | SHELL | `ob-ui-model` + `pg-ui-model` | **done (X7)**: widgets, layout, overlay, console and the shared events and effects; screens, inspector, journal and palette stay |
 | `pg-render`, `pg-app` | 1,916 / 3,389 | SHELL | stay in games for now, shared in X8 | renderer is a game choice (ED-010) |

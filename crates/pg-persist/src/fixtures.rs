@@ -63,7 +63,7 @@ fn the_v4_fixture_loads_directly_to_its_recorded_hash_and_writes_back_identicall
 #[test]
 #[ignore = "writes the fixture; run on purpose when the schema changes"]
 fn regenerate_v4_fixture() {
-    use ob_content::{ComponentRegistry, DirPack, Limits};
+    use ob_content::{DirPack, Limits};
     use pg_core::commands::Command;
     use pg_core::content::{load_pack, ContentSet};
     use pg_core::input::SimInput;
@@ -72,8 +72,9 @@ fn regenerate_v4_fixture() {
     // memories, needs, moods, schedules and the town layout are all in it.
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/base");
     let pack = load_pack(&DirPack::new(base), &Limits::default()).unwrap();
-    let content =
-        std::sync::Arc::new(ContentSet::build(vec![pack], ComponentRegistry::builtin()).unwrap());
+    let content = std::sync::Arc::new(
+        ContentSet::build(vec![pack], pg_core::components::registry()).unwrap(),
+    );
     let mut sim =
         Sim::with_dev_systems(WorldState::new("Fixture Town", "fixture-v4")).with_content(content);
     sim.submit(
