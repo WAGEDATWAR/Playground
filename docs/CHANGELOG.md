@@ -5,6 +5,11 @@ Running list of changes to the project and its documentation, newest first. Star
 ## Unreleased
 
 ### 2026-12-25
+- Oberon X8 (D-110, Blueprint v3.34): the split is finished. The engine is in `oberon/` and the game in `playground/`; `pg-core` is now `pg-game`, and the empty `pg-worldgen` is gone. The engine crates are version 0.1.0 and have their own architecture document, `docs/oberon/ARCHITECTURE.md`. No behaviour, save, log format or hash changed, and no measurable cost. Report: `docs/gates/oberon-split.md`.
+- New crate `ob-cli`: the developer commands any game can use. `pg` is built from it and keeps every command; `ob` (`cargo run -p ob-cli -- help`) is the same tool for the sample game.
+- `pg help` lists the engine's commands first, and four that were missing: `ai login`, `ai dialogue-test`, `content hash` and `replay --rerecord`. A wrong call of `rand`, `hash` or `id` prints one line instead of the whole help.
+- New check `scripts/check_engine_alone.py`, also in CI: the engine builds, passes its tests and runs its tool in a copy of the tree without Playground.
+- The engine version packs can ask for (`engine` in `pack.json`) is 0.1.0, was 0.0.1. A pack that asks for `>=0.0.1` loads as before.
 - The engine crates name nothing of Playground any more (D-109, Blueprint v3.33, first part of Oberon X8): the names a player's AI keys are stored under, the Player2 client id, the prompt for conversation lines, the components for needs and interaction points, and the name in the JSON Schemas come from the game. Every value is the one it was, so stored keys are found as before. Closes DF-092.
 - Fixed: after a time scrub the journal window kept listing what happened after the chosen tick until the world ran again (S-082).
 - Oberon X7 (D-108, Blueprint v3.32): saves, scripts, the simulation loop and the building blocks of the screens now belong to the engine. New crates `ob-api`, `ob-script`, `ob-persist`, `ob-runtime` and `ob-ui-model`; the `pg-` crates of the same names keep what only Playground has. No engine crate depends on the game any more. No behaviour, save, log format, pack or hash changed, and no measurable cost.

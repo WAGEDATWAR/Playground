@@ -1,0 +1,9 @@
+[package]
+name = "ob-ui-model"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ob-host = { path = "../ob-host" }

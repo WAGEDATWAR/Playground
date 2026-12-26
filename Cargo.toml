@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "tools/*"]
+# The engine and the game that runs on it. Nothing in oberon/ may depend on playground/ (scripts/check_deps.py).
+members = ["oberon/*", "playground/*"]
 
 [workspace.package]
 edition = "2021"

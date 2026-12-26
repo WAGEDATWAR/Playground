@@ -81,10 +81,10 @@ class Notices(unittest.TestCase):
             return {"pkg": name, "dep_kinds": [{"kind": kind}]}
 
         metadata = {
-            "packages": [pkg("pg-app", None), pkg("pg-core", None), pkg("a"), pkg("b"), pkg("tests"), pkg("other")],
+            "packages": [pkg("pg-app", None), pkg("pg-game", None), pkg("a"), pkg("b"), pkg("tests"), pkg("other")],
             "resolve": {"nodes": [
-                {"id": "pg-app", "deps": [dep("pg-core"), dep("tests", "dev")]},
-                {"id": "pg-core", "deps": [dep("a")]},
+                {"id": "pg-app", "deps": [dep("pg-game"), dep("tests", "dev")]},
+                {"id": "pg-game", "deps": [dep("a")]},
                 {"id": "a", "deps": [dep("b", "build")]},
                 {"id": "b", "deps": []}, {"id": "tests", "deps": []}, {"id": "other", "deps": []},
             ]},

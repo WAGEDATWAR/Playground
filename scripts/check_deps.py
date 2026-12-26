@@ -22,28 +22,29 @@ ALLOWED = {
     "ob-api": {"ob-kernel"},          # the hook point types a game declares its points with
     "ob-content": {"ob-canon", "ob-kernel", "ob-host", "ob-api"},
     "ob-script": {"ob-api", "ob-content", "ob-kernel", "ob-host", "ob-sample"},
-    "pg-core": {"ob-canon", "ob-kernel", "ob-content", "ob-host", "pg-api",
+    "pg-game": {"ob-canon", "ob-kernel", "ob-content", "ob-host", "pg-api",
                 "ob-conformance"},
     "pg-api": {"ob-api"},
-    "pg-script": {"pg-core", "pg-api", "ob-api", "ob-content", "ob-script"},
+    "pg-script": {"pg-game", "pg-api", "ob-api", "ob-content", "ob-script"},
     "ob-persist": {"ob-content", "ob-kernel", "ob-host", "ob-sample"},
-    "pg-persist": {"pg-core", "ob-content", "ob-host", "ob-persist"},
+    "pg-persist": {"pg-game", "ob-content", "ob-host", "ob-persist"},
     "ob-runtime": {"ob-content", "ob-host", "ob-kernel", "ob-persist", "ob-script", "ob-sample"},
     "ob-ai": {"ob-canon", "ob-kernel", "ob-content", "ob-host"},
-    "pg-worldgen": {"pg-core", "ob-content"},
     "ob-ui-model": {"ob-host"},
-    "pg-ui-model": {"pg-core", "ob-host", "ob-ui-model"},
-    "pg-runtime": {"pg-core", "ob-content", "pg-script", "pg-persist", "ob-ai",
-                   "pg-worldgen", "pg-ui-model", "ob-host", "ob-runtime"},
+    "ob-cli": {"ob-ai", "ob-api", "ob-content", "ob-host", "ob-host-os", "ob-kernel", "ob-persist",
+               "ob-sample"},      # `ob` itself is the tool of the sample game
+    "pg-ui-model": {"pg-game", "ob-host", "ob-ui-model"},
+    "pg-runtime": {"pg-game", "ob-content", "pg-script", "pg-persist", "ob-ai",
+                   "pg-ui-model", "ob-host", "ob-runtime"},
     "pg-render": {"pg-ui-model"},
-    "pg-app": {"pg-runtime", "pg-render", "ob-host-os", "pg-ui-model", "ob-host", "pg-core",
+    "pg-app": {"pg-runtime", "pg-render", "ob-host-os", "pg-ui-model", "ob-host", "pg-game",
               "ob-content", "ob-ai"},
-    "pg-cli": {"pg-runtime", "ob-host-os", "pg-core", "ob-content", "pg-persist", "ob-host", "ob-ai",
-               "pg-script", "pg-api", "ob-api"},
+    "pg-cli": {"ob-cli", "pg-runtime", "ob-host-os", "pg-game", "ob-content", "pg-persist", "ob-host",
+               "ob-ai", "pg-script", "pg-api"},
 }
 
-# No Oberon crate may depend on a Playground crate (ED-016). These are the violations still to be undone;
-# the list only ever shrinks and is empty at Oberon X8. An entry that no longer happens must be removed.
+# No Oberon crate may depend on a Playground crate (ED-016). The split emptied this list (Oberon X8) and it stays
+# empty: an entry here means the engine no longer builds alone.
 KNOWN_VIOLATIONS = set()
 
 # External crates that only specific workspace crates may use.

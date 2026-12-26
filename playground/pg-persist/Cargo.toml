@@ -1,0 +1,12 @@
+[package]
+name = "pg-persist"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ob-content = { path = "../../oberon/ob-content" }
+ob-host = { path = "../../oberon/ob-host" }
+ob-persist = { path = "../../oberon/ob-persist" }
+pg-game = { path = "../pg-game" }
